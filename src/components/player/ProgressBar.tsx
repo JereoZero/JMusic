@@ -5,6 +5,13 @@ import { formatDuration } from '../../utils/format'
 import { usePlayerStore } from '../../stores/playerStore'
 import { APP_CONFIG } from '../../config'
 import { cn } from '../../utils/cn'
+import { cancelFrame, prefersReducedMotion, scheduleFrame } from '../../hooks/colorTransition'
+import {
+  accumulateWheelSeekImpulse,
+  applyInertiaStepToTime,
+  createWheelSeekInertiaState,
+  stepWheelSeekInertia,
+} from '../../utils/wheelSeekInertia'
 
 /** 滚轮停下后延迟多久才真正 seek（ms） */
 const WHEEL_SEEK_DELAY_MS = 200
@@ -55,6 +62,10 @@ function ProgressBar({
   // 每次滚轮/取消都会递增：旧 seek 的 Promise 晚到 settle 时不得解锁新一轮预览
   const wheelRequestIdRef = useRef(0)
   const wheelPendingRef = useRef(false)
+  // 滚轮滑行惯性：累积最近滚动速度，停下后继续向前滑一小段，最终只结算一次 seek
+  const wheelInertiaStateRef = useRef(createWheelSeekInertiaState())
+  const wheelInertiaRafRef = useRef<number | null>(null)
+  const wheelInertiaLastFrameRef = useRef(0)
   // 拖拽/点击/键盘等即时 seek 的待结算守卫：onSeek Promise 落定前忽略旧的 currentTime / 进度事件，
   // 避免松手后立刻被 store 里的旧位置覆盖出「回弹虚影」
   const seekRequestIdRef = useRef(0)
@@ -103,6 +114,27 @@ function ProgressBar({
     },
     [syncDom]
   )
+  const stopWheelInertia = useCallback(() => {
+    if (wheelInertiaRafRef.current !== null) {
+      cancelFrame(wheelInertiaRafRef.current)
+      wheelInertiaRafRef.current = null
+    }
+    wheelInertiaStateRef.current = createWheelSeekInertiaState()
+  }, [])
+
+  const cancelWheelPending = useCallback(() => {
+    wheelRequestIdRef.current += 1
+    if (wheelTimerRef.current) {
+      clearTimeout(wheelTimerRef.current)
+      wheelTimerRef.current = null
+    }
+    stopWheelInertia()
+    if (wheelPendingRef.current) {
+      wheelPendingRef.current = false
+      setIsWheelPending(false)
+    }
+  }, [stopWheelInertia])
+
   const thumbStyle = useMemo(() => {
     if (!thumbGlow) return { backgroundColor: primaryColor }
     // 自定义强调色仍是 hex，可算透明光晕；主题色走 CSS 变量时用 color-mix 派生，避免为取 hex 反订阅 store
@@ -148,15 +180,8 @@ function ProgressBar({
       const songPath = state.currentSong?.path
       if (songPath !== lastSongPath) {
         lastSongPath = songPath
-        // 切歌时丢弃上一首还没提交的滚轮延迟 seek，避免在新歌上执行旧位置
-        if (wheelTimerRef.current) {
-          clearTimeout(wheelTimerRef.current)
-          wheelTimerRef.current = null
-        }
-        if (wheelPendingRef.current) {
-          wheelPendingRef.current = false
-          setIsWheelPending(false)
-        }
+        // 切歌时丢弃上一首还没提交的滚轮延迟 seek 与滑行惯性，避免在新歌上执行旧位置
+        cancelWheelPending()
         // 切歌时作废旧歌的即时 seek 守卫，避免旧 Promise 在歌曲切换后回写位置
         seekRequestIdRef.current += 1
         seekPendingRef.current = false
@@ -168,29 +193,18 @@ function ProgressBar({
       updateDisplayTime(state.currentTime)
     })
     return unsubscribe
-  }, [updateDisplayTime])
+  }, [cancelWheelPending, updateDisplayTime])
 
-  // 卸载时清掉未触发的滚轮延迟 seek
+  // 卸载时清掉未触发的滚轮延迟 seek 与滑行惯性
   useEffect(() => {
     return () => {
       if (wheelTimerRef.current) {
         clearTimeout(wheelTimerRef.current)
         wheelTimerRef.current = null
       }
+      stopWheelInertia()
     }
-  }, [])
-
-  const cancelWheelPending = useCallback(() => {
-    wheelRequestIdRef.current += 1
-    if (wheelTimerRef.current) {
-      clearTimeout(wheelTimerRef.current)
-      wheelTimerRef.current = null
-    }
-    if (wheelPendingRef.current) {
-      wheelPendingRef.current = false
-      setIsWheelPending(false)
-    }
-  }, [])
+  }, [stopWheelInertia])
 
   const handleSeek = useCallback(
     (newTime: number) => {
@@ -274,43 +288,103 @@ function ProgressBar({
     onSeekRef.current = onSeek
   }, [onSeek])
 
+  /** 进度条滚轮停下（含惯性滑行结束）后延迟 WHEEL_SEEK_DELAY_MS 只提交一次 seek */
+  const scheduleWheelSeekCommit = useCallback(() => {
+    if (wheelTimerRef.current) {
+      clearTimeout(wheelTimerRef.current)
+      wheelTimerRef.current = null
+    }
+    const requestId = ++wheelRequestIdRef.current
+    wheelTimerRef.current = setTimeout(() => {
+      wheelTimerRef.current = null
+      if (requestId !== wheelRequestIdRef.current) return
+      const target = displayTimeRef.current
+      // 保持 pending 覆盖整个异步 seek，避免订阅回来的旧 currentTime 把进度条拽回去
+      Promise.resolve(onSeekRef.current(target))
+        .catch(() => {})
+        .finally(() => {
+          // 期间又有新的滚轮操作时由新的请求收尾；旧 Promise 晚到不得解锁/回写新预览
+          if (wheelTimerRef.current || requestId !== wheelRequestIdRef.current) return
+          wheelPendingRef.current = false
+          setIsWheelPending(false)
+          // 以 store 的实际位置为准：正常时即 target；seek 失败/被切歌打断时回到真实进度
+          const synced = usePlayerStore.getState().currentTime
+          updateDisplayTime(synced)
+        })
+    }, WHEEL_SEEK_DELAY_MS)
+  }, [updateDisplayTime])
+
+  const startWheelInertia = useCallback(() => {
+    if (wheelInertiaRafRef.current !== null) return
+    wheelInertiaLastFrameRef.current = performance.now()
+    const tick = () => {
+      const now = performance.now()
+      const dt = now - wheelInertiaLastFrameRef.current
+      wheelInertiaLastFrameRef.current = now
+      const step = stepWheelSeekInertia(wheelInertiaStateRef.current, dt)
+      wheelInertiaStateRef.current = {
+        ...wheelInertiaStateRef.current,
+        velocity: step.velocity,
+      }
+      if (step.distanceSecs !== 0) {
+        const nextTime = applyInertiaStepToTime(
+          displayTimeRef.current,
+          step.distanceSecs,
+          durationRef.current
+        )
+        updateDisplayTime(nextTime)
+      }
+      if (step.active) {
+        wheelInertiaRafRef.current = scheduleFrame(tick)
+        return
+      }
+      wheelInertiaRafRef.current = null
+      wheelInertiaStateRef.current = createWheelSeekInertiaState()
+      if (wheelPendingRef.current) scheduleWheelSeekCommit()
+    }
+    wheelInertiaRafRef.current = scheduleFrame(tick)
+  }, [scheduleWheelSeekCommit, updateDisplayTime])
+
   const handleWheel = useCallback(
     (e: WheelEvent) => {
       e.preventDefault()
       if (duration <= 0) return
-      const step =
-        e.deltaY > 0 ? -APP_CONFIG.player.seekWheelStepSecs : APP_CONFIG.player.seekWheelStepSecs
-      const newTime = Math.max(0, Math.min(duration, displayTimeRef.current + step))
+      const now = performance.now()
+      const impulse = accumulateWheelSeekImpulse(
+        wheelInertiaStateRef.current,
+        e.deltaY,
+        APP_CONFIG.player.seekWheelStepSecs,
+        now
+      )
+      wheelInertiaStateRef.current = impulse.state
       // 滚轮接管预览，作废尚未结算的即时 seek 守卫，避免旧 Promise 晚到把滚轮预览拉回
       seekRequestIdRef.current += 1
       seekPendingRef.current = false
-      // 1. 立即只更新进度条（本地预览），不发任何后端 seek，音频继续正常播
-      updateDisplayTime(newTime)
+      // 新输入会重置结算防抖；旧 attempt 立刻失效，等本次滑行结束后再统一结算
+      if (wheelTimerRef.current) {
+        clearTimeout(wheelTimerRef.current)
+        wheelTimerRef.current = null
+      }
+      wheelRequestIdRef.current += 1
       if (!wheelPendingRef.current) {
         wheelPendingRef.current = true
         setIsWheelPending(true)
       }
-      // 2. 每次滚轮都重置 200ms 防抖：等滚轮停下 200ms 后只 seek 一次
-      if (wheelTimerRef.current) clearTimeout(wheelTimerRef.current)
-      const requestId = ++wheelRequestIdRef.current
-      wheelTimerRef.current = setTimeout(() => {
-        wheelTimerRef.current = null
-        const target = displayTimeRef.current
-        // 保持 pending 覆盖整个异步 seek，避免订阅回来的旧 currentTime 把进度条拽回去
-        Promise.resolve(onSeekRef.current(target))
-          .catch(() => {})
-          .finally(() => {
-            // 期间又有新的滚轮操作时由新的请求收尾；旧 Promise 晚到不得解锁/回写新预览
-            if (wheelTimerRef.current || requestId !== wheelRequestIdRef.current) return
-            wheelPendingRef.current = false
-            setIsWheelPending(false)
-            // 以 store 的实际位置为准：正常时即 target；seek 失败/被切歌打断时回到真实进度
-            const synced = usePlayerStore.getState().currentTime
-            updateDisplayTime(synced)
-          })
-      }, WHEEL_SEEK_DELAY_MS)
+      // 1. 立即只更新进度条（本地预览），不发任何后端 seek，音频继续正常播
+      if (impulse.stepSecs !== 0) {
+        updateDisplayTime(
+          Math.max(0, Math.min(duration, displayTimeRef.current + impulse.stepSecs))
+        )
+      }
+      // 2. 有效滚动：启动轻微滑行惯性，停下后再延迟结算；无滚动量 / 减少动效时直接走原防抖
+      if (e.deltaY !== 0 && !prefersReducedMotion()) {
+        startWheelInertia()
+      } else {
+        wheelInertiaStateRef.current = createWheelSeekInertiaState()
+        scheduleWheelSeekCommit()
+      }
     },
-    [duration, updateDisplayTime]
+    [duration, updateDisplayTime, startWheelInertia, scheduleWheelSeekCommit]
   )
 
   // 键盘无障碍：←/→ ±5s，Ctrl+←/→ ±10%，Home/End 跳首尾

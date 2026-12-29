@@ -1,6 +1,6 @@
 import { createRef, useLayoutEffect } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import VirtualCoverGrid, { type VirtualCoverGridHandle } from '../VirtualCoverGrid'
 import { ViewActiveContext } from '../../app/viewActivity'
 
@@ -43,6 +43,7 @@ describe('VirtualCoverGrid', () => {
     layoutWidth = 900
     layoutHeight = 600
     resizeObservers = []
+    document.documentElement.classList.remove('low-performance')
     // 全局 afterEach 的 restoreAllMocks 会清掉 setup 里的 ResizeObserver mock，这里重新挂一个可控实现
     globalThis.ResizeObserver = ControlledResizeObserver as unknown as typeof ResizeObserver
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => layoutWidth)
@@ -169,5 +170,151 @@ describe('VirtualCoverGrid', () => {
     const firstGrid = container.querySelector<HTMLElement>('[data-grid-row] .grid')
     expect(firstGrid?.style.gridTemplateColumns).toContain('repeat(3')
     expect(onPrefetch).toHaveBeenCalled()
+  })
+
+  it('近邻 hover 按指针距离写内联样式，离开或滚动时清空且不触发重渲染', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+    const flushRaf = () => {
+      act(() => {
+        for (const cb of rafQueue.splice(0)) cb(0)
+      })
+    }
+    const mockRect = (el: HTMLElement, left: number, top: number, width = 160) => {
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({
+        left,
+        top,
+        width,
+        height: width,
+        right: left + width,
+        bottom: top + width,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect)
+    }
+
+    const items: Item[] = Array.from({ length: 12 }, (_, i) => ({ id: `item-${i}` }))
+    const renderItem = vi.fn((item: Item, index: number) => (
+      <div
+        data-testid={`cover-${index}`}
+        className={index === items.length - 1 ? undefined : 'grid-neighbor-cover'}
+      >
+        {item.id}
+      </div>
+    ))
+    const { container } = render(
+      <VirtualCoverGrid items={items} itemKey={(item) => item.id} renderItem={renderItem} />
+    )
+    const scroller = container.querySelector<HTMLElement>('[data-virtual-cover-grid]')!
+    const cover0 = screen.getByTestId('cover-0')
+    const cover1 = screen.getByTestId('cover-1')
+    const cover2 = screen.getByTestId('cover-2')
+    const cover5 = screen.getByTestId('cover-5')
+    const cover6 = screen.getByTestId('cover-6')
+    mockRect(cover0, 100, 100)
+    mockRect(cover1, 276, 100)
+    mockRect(cover2, 452, 100)
+    mockRect(cover5, 100, 355.6)
+    mockRect(cover6, 276, 355.6)
+
+    const rendersBefore = renderItem.mock.calls.length
+    fireEvent.pointerMove(scroller, { clientX: 180, clientY: 180, pointerType: 'mouse' })
+    flushRaf()
+
+    expect(parseFloat(cover0.style.scale)).toBeCloseTo(1.07, 4)
+    expect(cover0.style.translate).toContain('-4')
+    expect(cover0.style.filter).toBe('brightness(1.055)')
+    expect(parseFloat(cover1.style.scale)).toBeGreaterThan(1.01)
+    expect(parseFloat(cover1.style.scale)).toBeLessThan(1.02)
+    expect(cover5.style.scale).toBe('')
+    expect(cover2.style.scale).toBe('')
+    expect(cover6.style.scale).toBe('')
+    expect(renderItem).toHaveBeenCalledTimes(rendersBefore)
+
+    fireEvent.pointerMove(scroller, { clientX: 532, clientY: 180, pointerType: 'mouse' })
+    flushRaf()
+    expect(cover0.style.scale).toBe('')
+    expect(parseFloat(cover1.style.scale)).toBeCloseTo(1.0123, 3)
+    expect(parseFloat(cover2.style.scale)).toBeCloseTo(1.07, 4)
+
+    fireEvent.scroll(scroller)
+    expect(cover2.style.scale).toBe('')
+    expect(cover2.style.translate).toBe('')
+    expect(cover2.style.filter).toBe('')
+    expect(cover2.style.boxShadow).toBe('')
+
+    fireEvent.pointerMove(scroller, { clientX: 180, clientY: 180, pointerType: 'mouse' })
+    flushRaf()
+    expect(parseFloat(cover0.style.scale)).toBeCloseTo(1.07, 4)
+    fireEvent.pointerLeave(scroller)
+    expect(cover0.style.scale).toBe('')
+    expect(cover0.style.translate).toBe('')
+  })
+
+  it('触摸、低性能、减少动态或拖动排序时不启用近邻 hover', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    const flushRaf = () => {
+      act(() => {
+        for (const cb of rafQueue.splice(0)) cb(0)
+      })
+    }
+    const items: Item[] = Array.from({ length: 12 }, (_, i) => ({ id: `item-${i}` }))
+    const renderGrid = (
+      reorderPreview = null as null | { draggingKey: string; order: string[] }
+    ) => (
+      <VirtualCoverGrid
+        items={items}
+        itemKey={(item) => item.id}
+        reorderPreview={reorderPreview}
+        renderItem={(item, index) => (
+          <div data-testid={`cover-${index}`} className="grid-neighbor-cover">
+            {item.id}
+          </div>
+        )}
+      />
+    )
+    const { container, rerender } = render(renderGrid())
+    const scroller = container.querySelector<HTMLElement>('[data-virtual-cover-grid]')!
+    const cover0 = screen.getByTestId('cover-0')
+    vi.spyOn(cover0, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      top: 100,
+      width: 160,
+      height: 160,
+      right: 260,
+      bottom: 260,
+      x: 100,
+      y: 100,
+      toJSON: () => ({}),
+    } as DOMRect)
+
+    fireEvent.pointerMove(scroller, { clientX: 180, clientY: 180, pointerType: 'touch' })
+    flushRaf()
+    expect(cover0.style.scale).toBe('')
+
+    document.documentElement.classList.add('low-performance')
+    fireEvent.pointerMove(scroller, { clientX: 180, clientY: 180, pointerType: 'mouse' })
+    flushRaf()
+    expect(cover0.style.scale).toBe('')
+    document.documentElement.classList.remove('low-performance')
+
+    fireEvent.pointerMove(scroller, { clientX: 180, clientY: 180, pointerType: 'mouse' })
+    flushRaf()
+    expect(parseFloat(cover0.style.scale)).toBeCloseTo(1.07, 4)
+
+    rerender(renderGrid({ draggingKey: 'item-0', order: ['item-1', 'item-0'] }))
+    expect(cover0.style.scale).toBe('')
+    fireEvent.pointerMove(scroller, { clientX: 180, clientY: 180, pointerType: 'mouse' })
+    flushRaf()
+    expect(cover0.style.scale).toBe('')
   })
 })

@@ -60,6 +60,7 @@ const _RailPlaylistCover = memo(function RailPlaylistCover({
   const { cover } = useSongCover(playlist.cover_path ?? '', 'rail', true)
   return (
     <span
+      data-cover-visual=""
       className={cn(
         'flex h-full w-full items-center justify-center overflow-hidden rounded-[22%] border border-[color:var(--hairline)] bg-[var(--surface-2)]',
         active && 'border-transparent'

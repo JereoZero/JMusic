@@ -163,7 +163,12 @@ describe('useViewNavigation', () => {
 
     // 二级详情打开时退出歌词仍向左推
     act(() => result.current.handleToggleLyrics())
+    const closeSpy = vi.spyOn(window, 'dispatchEvent')
     act(() => result.current.handleToggleLyrics())
+    // 关闭先派发事件交给 LyricsView 播退场动画，事件触发 onClose 后再卸载
+    expect(hasDispatchedEvent(closeSpy, CLOSE_LYRICS_EVENT)).toBe(true)
+    expect(result.current.showLyrics).toBe(true)
+    act(() => result.current.handleLyricsClosed())
     expect(result.current.showLyrics).toBe(false)
     expect(result.current.viewEnterDir).toBe('left')
 
@@ -294,13 +299,18 @@ describe('useViewNavigation', () => {
     expect(result.current.viewEnterDir).toBe('right')
   })
 
-  it('handleToggleLyrics 切换歌词开合状态', () => {
+  it('handleToggleLyrics 切换歌词开合状态：关闭走关闭事件，等待退场后再卸载', () => {
     const { result } = setup()
+    const spy = vi.spyOn(window, 'dispatchEvent')
 
     act(() => result.current.handleToggleLyrics())
     expect(result.current.showLyrics).toBe(true)
 
     act(() => result.current.handleToggleLyrics())
+    expect(hasDispatchedEvent(spy, CLOSE_LYRICS_EVENT)).toBe(true)
+    expect(result.current.showLyrics).toBe(true)
+
+    act(() => result.current.handleLyricsClosed())
     expect(result.current.showLyrics).toBe(false)
   })
 

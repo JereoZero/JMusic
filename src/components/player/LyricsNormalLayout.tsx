@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent, ReactNode } from 'react'
+import type { CSSProperties, MouseEvent, ReactNode, RefObject } from 'react'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 import LyricsCoverArt from './lyrics/LyricsCoverArt'
@@ -32,6 +32,9 @@ interface LyricsNormalLayoutProps {
   artistNames: string[]
   primaryColor: string
   styleVars?: CSSProperties
+  /** 共享封面转场 / 高清封面就绪前禁用图片淡入，避免落点出现二次加载感 */
+  coverDisableFade?: boolean
+  coverButtonRef?: RefObject<HTMLButtonElement | null>
   lyricsPane: ReactNode
   fontSizeControls: ReactNode
   fontMenuPortal: ReactNode
@@ -59,6 +62,8 @@ export default function LyricsNormalLayout({
   artistNames,
   primaryColor,
   styleVars,
+  coverDisableFade = false,
+  coverButtonRef,
   lyricsPane,
   fontSizeControls,
   fontMenuPortal,
@@ -119,6 +124,7 @@ export default function LyricsNormalLayout({
                 动画改成纯 CSS transition 的 transform: scale（不再用 framer-motion + .m3-state，
                 后者的 transition: transform 会和 JS 逐帧写 transform 打架导致卡顿） */}
             <button
+              ref={coverButtonRef}
               type="button"
               onClick={onCoverClick}
               data-no-drag
@@ -147,6 +153,7 @@ export default function LyricsNormalLayout({
                 title={title}
                 imageClassName="absolute inset-0 h-full w-full object-cover"
                 placeholderIconClassName="w-20 h-20 text-zinc-700"
+                disableFade={coverDisableFade}
               />
               {/* 悬停 / 键盘聚焦时浮出播放/暂停图标，提示封面可点击 */}
               <LyricsCoverHoverBadge
@@ -157,7 +164,7 @@ export default function LyricsNormalLayout({
             </button>
 
             {/* 歌曲信息（歌手 / 专辑可点击跳转对应详情） */}
-            <div className="text-center" style={{ width: '300px' }}>
+            <div className="text-center" style={{ width: '300px' }} data-lyrics-normal-cover-info>
               <h2 className="text-xl font-bold text-white mb-2 truncate">{title}</h2>
               <p className="text-sm text-zinc-500 mb-1 flex items-center justify-center gap-1 min-w-0">
                 <span className="shrink-0">专辑：</span>

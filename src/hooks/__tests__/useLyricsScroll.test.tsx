@@ -267,3 +267,40 @@ describe('useLyricsScroll 非空歌词刷新复位（S3-14）', () => {
     expect(content.style.transform).toBe('translateY(-9px)')
   })
 })
+
+describe('useLyricsScroll 点击歌词停止滚轮惯性', () => {
+  it('非 Win 歌词样式点击行也立即取消惯性 rAF，避免 seek 后继续滑行', () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(777)
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+    const options = buildOptions(songA)
+    // classic 不属于 isWinLyricsStyle：修复前此分支不会调用 stopWheelInertia
+    ;(options.immersiveStyleRef as { current: string }).current = 'classic'
+
+    const { result } = renderHook(() => useLyricsScroll(options))
+    attachScrollDom(
+      result,
+      [
+        { index: 0, center: 50 },
+        { index: 1, center: 150 },
+        { index: 2, center: 250 },
+      ],
+      { containerHeight: 600, contentHeight: 900 }
+    )
+
+    // 滚轮事件会启动惯性帧；清掉挂载/调度器此前产生的取消调用
+    act(() => {
+      result.current.handleWheel({ deltaY: -80 } as ReactWheelEvent)
+    })
+    cancelSpy.mockClear()
+
+    const row = document.createElement('div')
+    row.dataset.time = '1000'
+    row.dataset.lineIndex = '1'
+    act(() => {
+      result.current.handleLyricClick({ currentTarget: row } as unknown as React.MouseEvent)
+    })
+
+    expect(cancelSpy).toHaveBeenCalledWith(777)
+  })
+})

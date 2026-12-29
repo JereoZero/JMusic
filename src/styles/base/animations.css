@@ -307,6 +307,77 @@ html.low-performance .detail-pane-enter {
   animation: none !important;
 }
 
+/* 播放栏左下角封面 / 歌曲信息 ↔ 普通歌词页进出过渡（#36）：
+   - 封面由 LyricsView 的 WAAPI FLIP overlay 从底栏 48px 飞到左侧 280px 封面（反向飞回）；
+   - 普通歌词页内容只做轻量淡入：背景先出现，歌曲信息与歌词区错开几十毫秒跟上；
+   - 减少动态效果 / 低性能模式跳过入场动画，只保留原有快速淡出。 */
+@keyframes lyrics-bg-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-cover-info-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lyrics-pane-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.lyrics-normal-entering [data-lyrics-background] {
+  animation: lyrics-bg-in 260ms var(--md-ease-gravity) both;
+}
+
+.lyrics-normal-entering [data-lyrics-normal-cover-info] {
+  animation: lyrics-cover-info-in 340ms var(--md-ease-gravity) 70ms both;
+}
+
+.lyrics-normal-entering [data-lyrics-pane='normal'] {
+  animation: lyrics-pane-in 300ms var(--md-ease-gravity) 50ms both;
+}
+
+/* 进出共享封面覆盖层：只动画 transform / border-radius，不逐帧触发布局 */
+.lyrics-cover-morph {
+  position: fixed;
+  z-index: 96;
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: top left;
+  background-color: rgba(255, 255, 255, 0.05);
+  box-shadow: 0 24px 52px -20px rgba(0, 0, 0, 0.85);
+  contain: layout style paint;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-normal-entering [data-lyrics-background],
+  .lyrics-normal-entering [data-lyrics-normal-cover-info],
+  .lyrics-normal-entering [data-lyrics-pane='normal'] {
+    animation: none !important;
+  }
+}
+
+html.low-performance .lyrics-normal-entering [data-lyrics-background],
+html.low-performance .lyrics-normal-entering [data-lyrics-normal-cover-info],
+html.low-performance .lyrics-normal-entering [data-lyrics-pane='normal'] {
+  animation: none !important;
+}
+
 /* mini 模式 ↔ 正常模式切换（方向 C：弹性交叉淡入强化；Windows / React 路径对齐 macOS 原生时序）：
    - 正常 → Mini：主层 160ms easeOut 淡出缩放，170ms 后窗口换形；Mini 层延迟 40ms 后再以
      220ms easeOut 淡入，同时 340ms easeOutBack 从 0.88 上浮 8px 弹性落位。
@@ -418,6 +489,42 @@ html.low-performance .detail-pane-enter {
   will-change: transform, opacity;
 }
 
+/* 底栏歌曲信息 / 单行歌词切换：旧内容立即让位，新内容轻微上移淡入，避免硬切闪跳 */
+@keyframes pb-track-info-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pb-lyric-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pb-track-info-swap {
+  animation: pb-track-info-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pb-lyric-line-swap {
+  animation: pb-lyric-line-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html.low-performance .pb-track-info-swap,
+html.low-performance .pb-lyric-line-swap {
+  animation: none;
+}
+
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
    避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
    主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
@@ -459,7 +566,9 @@ html.low-performance .detail-pane-enter {
   .mini-mode-leave,
   .mode-enter-normal,
   .native-mini-shell-out,
-  .mode-enter-native {
+  .mode-enter-native,
+  .pb-track-info-swap,
+  .pb-lyric-line-swap {
     animation: none !important;
   }
 }

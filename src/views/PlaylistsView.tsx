@@ -246,7 +246,7 @@ export default function PlaylistsView() {
         ariaLabel="歌单二级菜单"
         switchLabel="歌单"
       />
-      <div className="view-enter flex-1 min-w-0 h-full">
+      <div data-detail-content="" className="view-enter flex-1 min-w-0 h-full">
         <PlaylistDetail
           key={selectedPlaylist.id}
           playlist={selectedPlaylist}

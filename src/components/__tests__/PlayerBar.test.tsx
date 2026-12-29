@@ -145,6 +145,33 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     expect(infoBtn).not.toHaveClass('active:scale-[0.985]')
   })
 
+  it('切歌和歌词换行使用过渡容器重新挂载，不直接硬切文字', () => {
+    mockLyricState.line = '故事的小黄花'
+    const { rerender } = render(<PlayerBar onToggleLyrics={vi.fn()} />)
+
+    const infoBtn = screen.getByRole('button', { name: '打开歌词：晴天' })
+    const trackBefore = infoBtn.querySelector('.pb-track-info-swap') as HTMLElement
+    const lyricBefore = infoBtn.querySelector('.pb-lyric-line-swap') as HTMLElement
+    expect(trackBefore).toHaveTextContent('晴天')
+    expect(lyricBefore).toHaveTextContent('故事的小黄花')
+
+    act(() => {
+      usePlayerStore.setState({
+        currentSong: { ...SONG, id: '2', title: '稻香', artist: '周杰伦', path: '/music/2.mp3' },
+      })
+    })
+    const nextInfoBtn = screen.getByRole('button', { name: '打开歌词：稻香' })
+    const trackAfter = nextInfoBtn.querySelector('.pb-track-info-swap') as HTMLElement
+    expect(trackAfter).toHaveTextContent('稻香')
+    expect(trackAfter).not.toBe(trackBefore)
+
+    mockLyricState.line = '还记得你说家是唯一的城堡'
+    rerender(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const lyricAfter = nextInfoBtn.querySelector('.pb-lyric-line-swap') as HTMLElement
+    expect(lyricAfter).toHaveTextContent('还记得你说家是唯一的城堡')
+    expect(lyricAfter).not.toBe(lyricBefore)
+  })
+
   it('底栏左下角右键阻止 WebView 原生菜单，并打开当前歌曲的全局右键菜单', () => {
     render(<PlayerBar onToggleLyrics={vi.fn()} />)
     const coverBtn = screen.getByRole('button', { name: '打开歌词' })

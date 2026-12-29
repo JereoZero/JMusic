@@ -30,6 +30,19 @@ export interface CoverSnapshot {
   borderRadius: string
 }
 
+/** 安全读取计算样式：无 window / 测试环境的兜底空样式，供快照与动效来源抓取共用 */
+export function getComputedStyleSafe(element: Element): CSSStyleDeclaration {
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+    return {
+      borderRadius: '',
+      backgroundColor: '',
+      backgroundImage: '',
+      color: '',
+    } as unknown as CSSStyleDeclaration
+  }
+  return window.getComputedStyle(element)
+}
+
 export function toRectLike(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>): RectLike {
   return {
     left: rect.left,

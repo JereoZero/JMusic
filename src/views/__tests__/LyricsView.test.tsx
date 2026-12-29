@@ -16,30 +16,38 @@ import { loadLyricSource, resetLyricsCacheForTests } from '../../utils/lyricsCac
 import { resetParsedLyricsCacheForTests } from '../../utils/lyricsParser'
 import { IS_PRO_EDITION } from '../../config/edition'
 
-const { mockSong, mockTogglePlay, mockLyricsState } = vi.hoisted(() => ({
-  mockTogglePlay: vi.fn(),
-  mockLyricsState: {
-    content: '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词',
-  },
-  mockSong: {
-    id: '1',
-    title: 'Test Song',
-    artist: 'Test Artist',
-    album: 'Test Album',
-    duration: 180,
-    path: '/test/song.mp3',
-    created_at: '2024-01-01T00:00:00Z',
-  } as Song,
-}))
+const { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerStoreState } =
+  vi.hoisted(() => {
+    const mockSong = {
+      id: '1',
+      title: 'Test Song',
+      artist: 'Test Artist',
+      album: 'Test Album',
+      duration: 180,
+      path: '/test/song.mp3',
+      created_at: '2024-01-01T00:00:00Z',
+    } as Song
+    const mockTogglePlay = vi.fn()
+    const mockLyricsState = {
+      content: '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词',
+    }
+    const mockCoverState = {
+      cover: null as string | null,
+      isLoading: false,
+      isSettled: true,
+    }
+    const mockPlayerStoreState = {
+      currentSong: mockSong,
+      currentTime: 0,
+      isPlaying: true,
+      seek: vi.fn(),
+      togglePlay: mockTogglePlay,
+    }
+    return { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerStoreState }
+  })
 
 vi.mock('../../stores/playerStore', () => {
-  const storeState = {
-    currentSong: mockSong,
-    currentTime: 0,
-    isPlaying: true,
-    seek: vi.fn(),
-    togglePlay: mockTogglePlay,
-  }
+  const storeState = mockPlayerStoreState
   // 模拟 Zustand store 的调用签名 + subscribe（LyricsView 用 store.subscribe 订阅 currentTime）
   const usePlayerStore = Object.assign(
     vi.fn((selector?: (s: typeof storeState) => unknown) => {
@@ -55,7 +63,7 @@ vi.mock('../../stores/playerStore', () => {
 })
 
 vi.mock('../../hooks/useSongCover', () => ({
-  useSongCover: () => ({ cover: null, isLoading: false }),
+  useSongCover: () => mockCoverState,
 }))
 
 // LyricsView 用的是 `import api from '../api'`（default 导出），mock 这条路径。
@@ -322,6 +330,40 @@ describe('LyricsView', () => {
           colorsPath: prevState.colorsPath,
         })
       })
+    }
+  })
+
+  it('打开歌词后首张高清封面未就绪就切歌：后续新歌仍保留新旧封面淡入', async () => {
+    const prevSong = mockPlayerStoreState.currentSong
+    mockCoverState.cover = 'INITIAL_COVER'
+    mockCoverState.isLoading = false
+    mockCoverState.isSettled = false
+    try {
+      const { rerender } = render(<LyricsView onClose={vi.fn()} />)
+      await waitFor(() =>
+        expect(document.querySelectorAll('[data-lyrics-cover-art="image"]')).toHaveLength(1)
+      )
+
+      // 初始歌曲的高清封面还没 settle 就切到下一首：新歌不应继承「直出不淡入」保护
+      mockPlayerStoreState.currentSong = {
+        ...mockSong,
+        id: '2',
+        title: 'Next Test Song',
+        album: 'Next Album',
+        path: '/test/next-song.mp3',
+      }
+      mockCoverState.cover = 'NEXT_COVER'
+      mockCoverState.isSettled = false
+      rerender(<LyricsView onClose={vi.fn()} />)
+
+      await waitFor(() =>
+        expect(document.querySelectorAll('[data-lyrics-cover-art="image"]')).toHaveLength(2)
+      )
+    } finally {
+      mockPlayerStoreState.currentSong = prevSong
+      mockCoverState.cover = null
+      mockCoverState.isLoading = false
+      mockCoverState.isSettled = true
     }
   })
 
@@ -1018,6 +1060,116 @@ describe('LyricsView', () => {
       expect(document.querySelector('.lyrics-fx-sheen')).toBeNull()
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
+  })
+
+  it('打开/关闭普通歌词页：封面从底栏飞向大封面并可反向飞回，低性能模式跳过覆盖层', async () => {
+    const originalAnimateDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'animate')
+    const animations: Array<{
+      onfinish: (() => void) | null
+      cancel: ReturnType<typeof vi.fn>
+    }> = []
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => {
+        const anim = { onfinish: null as (() => void) | null, cancel: vi.fn() }
+        animations.push(anim)
+        return anim
+      }),
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hasAttribute('data-lyrics-normal-cover')) {
+        return { left: 200, top: 120, width: 280, height: 280 } as DOMRect
+      }
+      if (this.hasAttribute('data-playerbar-cover')) {
+        return { left: 20, top: 640, width: 48, height: 48 } as DOMRect
+      }
+      return { left: 0, top: 0, width: 0, height: 0 } as DOMRect
+    })
+    const playerCover = document.createElement('button')
+    playerCover.setAttribute('data-playerbar-cover', '')
+    document.body.appendChild(playerCover)
+    const onClose = vi.fn()
+    try {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+      // 模拟打开歌词前由 useViewNavigation 抓取底栏封面位置
+      const { captureLyricsEntryOrigin } = await import('../../utils/lyricsEntryMotion')
+      captureLyricsEntryOrigin()
+      render(<LyricsView onClose={onClose} />)
+
+      const overlay = document.querySelector('[data-lyrics-cover-morph="enter"]') as HTMLElement
+      expect(overlay).not.toBeNull()
+      const normalCover = document.querySelector('[data-lyrics-normal-cover]') as HTMLElement
+      expect(normalCover).toHaveClass('motion-cover-hidden')
+      expect(animations).toHaveLength(1)
+      const animateMock = Element.prototype.animate as unknown as ReturnType<typeof vi.fn>
+      const [frames, options] = animateMock.mock.calls[0] as [
+        Array<Record<string, string>>,
+        { duration: number; easing: string; fill: string },
+      ]
+      expect(frames[1].transform).toContain('translate3d(180px, -520px, 0)')
+      expect(frames[1].transform).toContain('scale(5.8333, 5.8333)')
+      expect(frames[1].borderRadius).toBe('4.114px')
+      expect(options).toMatchObject({
+        duration: 420,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'both',
+      })
+
+      act(() => animations[0].onfinish?.())
+      expect(document.querySelector('[data-lyrics-cover-morph]')).toBeNull()
+      expect(normalCover).not.toHaveClass('motion-cover-hidden')
+
+      // 关闭：普通页封面反向飞回底栏封面位置，内容同步淡出，动画时长后再卸载
+      act(() => {
+        window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+      })
+      const leaveOverlay = document.querySelector(
+        '[data-lyrics-cover-morph="leave"]'
+      ) as HTMLElement
+      expect(leaveOverlay).not.toBeNull()
+      expect(normalCover).toHaveClass('motion-cover-hidden')
+      expect(animations).toHaveLength(2)
+      const [leaveFrames, leaveOptions] = animateMock.mock.calls[1] as [
+        Array<Record<string, string>>,
+        { duration: number; easing: string; fill: string },
+      ]
+      expect(leaveFrames[1].transform).toContain('translate3d(-180px, 520px, 0)')
+      expect(leaveFrames[1].transform).toContain('scale(0.1714, 0.1714)')
+      expect(leaveFrames[1].borderRadius).toBe('70px')
+      expect(leaveOptions).toMatchObject({
+        duration: 320,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        fill: 'both',
+      })
+      expect(onClose).not.toHaveBeenCalled()
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 900 })
+    } finally {
+      playerCover.remove()
+      if (originalAnimateDescriptor) {
+        Object.defineProperty(Element.prototype, 'animate', originalAnimateDescriptor)
+      } else {
+        delete (Element.prototype as unknown as { animate?: unknown }).animate
+      }
+    }
+  })
+
+  it('低性能模式不创建歌词封面覆盖层，仍按原淡出退场', async () => {
+    const onClose = vi.fn()
+    document.documentElement.classList.add('low-performance')
+    try {
+      render(<LyricsView onClose={onClose} />)
+      expect(document.querySelector('[data-lyrics-cover-morph]')).toBeNull()
+      act(() => {
+        window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+      })
+      expect(onClose).not.toHaveBeenCalled()
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 600 })
+    } finally {
+      document.documentElement.classList.remove('low-performance')
     }
   })
 

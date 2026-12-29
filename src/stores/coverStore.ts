@@ -7,6 +7,7 @@ import { useThemeStore } from './themeStore'
 import {
   getCachedCover,
   setCachedCover,
+  requestSongCover,
   clearCoverCache,
   invalidateCachedCovers,
   getPendingCoverRequest,
@@ -145,11 +146,10 @@ async function loadCoverAndColors(path: string | null) {
   let xlargeCover: string | null = cachedXLarge
   const xlargeTask =
     !cachedXLarge && typeof api.getSongCoverXLarge === 'function'
-      ? Promise.resolve()
-          .then(() => api.getSongCoverXLarge(cachePath))
+      ? requestSongCover(cachePath, 'xlarge')
           .then((xlarge) => {
             if (!isValid()) return xlarge
-            if (xlarge) setCachedCover(cachePath, 'xlarge', xlarge)
+            // 缓存由 requestSongCover 统一写入；这里只同步 store 与系统「正在播放」封面
             xlargeCover = xlarge
             useCoverStore.setState({ xlargeCover: xlarge })
             if (xlarge) setSystemMediaArtwork(path, xlarge)

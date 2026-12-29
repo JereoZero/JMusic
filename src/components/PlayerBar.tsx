@@ -139,6 +139,7 @@ function PlayerBar({
                 ref={coverScaleRef}
                 type="button"
                 data-no-drag
+                data-playerbar-cover
                 {...coverScaleHandlers}
                 onClick={() => {
                   trigger('cover')
@@ -183,15 +184,21 @@ function PlayerBar({
             >
               <span aria-hidden="true" className="pb-song-info-bg bg-white/[0.08]" />
               <span className="relative z-10 min-w-0 flex-1">
-                <span className="block text-[13px] font-semibold text-white truncate leading-tight tracking-[-0.01em]">
-                  {currentSong?.title || '未在播放'}
-                </span>
-                <span className="block text-[11px] truncate text-zinc-500 mt-1">
-                  {currentSong?.artist || ''}
+                {/* 切歌时整组淡入上移，避免标题 / 歌手瞬间硬切；同一首歌内不重复触发 */}
+                <span key={currentSong?.path ?? 'empty'} className="pb-track-info-swap block">
+                  <span className="block text-[13px] font-semibold text-white truncate leading-tight tracking-[-0.01em]">
+                    {currentSong?.title || '未在播放'}
+                  </span>
+                  <span className="block text-[11px] truncate text-zinc-500 mt-1">
+                    {currentSong?.artist || ''}
+                  </span>
                 </span>
                 {/* 当前唱到的那一句歌词：只占一行，没有歌词时整行不渲染 */}
                 {lyricLine && (
-                  <span className="mt-0.5 block max-w-full min-w-0 truncate text-[11px] leading-tight text-zinc-400">
+                  <span
+                    key={lyricLine}
+                    className="pb-lyric-line-swap mt-0.5 block max-w-full min-w-0 truncate text-[11px] leading-tight text-zinc-400"
+                  >
                     {lyricLine}
                   </span>
                 )}

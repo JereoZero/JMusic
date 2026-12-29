@@ -5,13 +5,16 @@
  * 避免两处各写一套弹簧参数导致手感漂移。
  *
  * 设计要点：
- * - 使用欠阻尼弹簧解析解：接近目标时自然减速，尾部有轻微过冲再回弹落定
+ * - 歌词 / 轨道 / 列表定位都使用欠阻尼弹簧解析解：接近目标时自然减速，尾部有轻微过冲再回弹落定
+ * - 列表「正在播放」定位的 locate 预设保留「稍微越过一点再 Q 弹回正」的手感，同时收窄过冲幅度、
+ *   让末段完整回弹落定（不再靠硬截断把尾部吃掉）
  * - 过冲量随距离自适应：短距离保留小回弹，长距离用 maxOvershootPx 封顶，避免大幅甩动
  * - 返回纯函数 `positionAt(elapsedMs)`，调用方自行用 rAF 驱动并在用户手动滚动时直接丢弃 plan（可中断）
  * - prefers-reduced-motion / 低性能模式直接落到目标（durationMs = 0），不做运动
  */
 
-export type ScrollMotionPresetName = 'lyrics' | 'rail'
+export type ScrollMotionPresetName = 'lyrics' | 'rail' | 'locate'
+export type ScrollSpringPresetName = ScrollMotionPresetName
 
 export interface ScrollSpringPreset {
   /** 弹簧刚度（k），越大节奏越紧 */
@@ -33,11 +36,13 @@ export interface ScrollSpringPreset {
 }
 
 /**
- * 两个调用场景的共享预设：
+ * 三个调用场景的共享预设：
  * - lyrics：歌词长距离定位，节奏更舒缓（约 600–800ms），过冲最多 10px
  * - rail：专辑 / 歌手 / 歌单横向轨道选中，更紧促（约 450–650ms），过冲最多 7px
+ * - locate：「正在播放」歌曲列表定位（#37），比 rail 稍快、过冲收窄到 5px，
+ *   保留可见的轻微过冲 + 回弹，同时把落定窗口放宽到 900ms，保证长列表也完整回弹而不是中途截断
  */
-export const SCROLL_SPRING_PRESETS: Record<ScrollMotionPresetName, ScrollSpringPreset> = {
+export const SCROLL_SPRING_PRESETS: Record<ScrollSpringPresetName, ScrollSpringPreset> = {
   lyrics: {
     stiffness: 130,
     mass: 1,
@@ -57,6 +62,16 @@ export const SCROLL_SPRING_PRESETS: Record<ScrollMotionPresetName, ScrollSpringP
     restDeltaPx: 0.35,
     restVelocityPxPerSec: 8,
     maxDurationMs: 650,
+  },
+  locate: {
+    stiffness: 260,
+    mass: 1,
+    overshootRatio: 0.018,
+    minOvershootPx: 1.5,
+    maxOvershootPx: 5,
+    restDeltaPx: 0.25,
+    restVelocityPxPerSec: 14,
+    maxDurationMs: 900,
   },
 }
 
@@ -114,8 +129,9 @@ export function resolveScrollMotionTransition(
     return { transition: 'none', durationMs: 0, animated: false }
   }
   const property = options.property ?? 'transform'
+  const ease = SCROLL_SPRING_CSS_EASE
   return {
-    transition: `${property} ${plan.durationMs}ms ${SCROLL_SPRING_CSS_EASE}`,
+    transition: `${property} ${plan.durationMs}ms ${ease}`,
     durationMs: plan.durationMs,
     animated: true,
   }
@@ -161,7 +177,7 @@ export function resolveScrollMotion(
     return instantPlan(from, to)
   }
 
-  const preset = SCROLL_SPRING_PRESETS[presetName]
+  const preset = SCROLL_SPRING_PRESETS[presetName as ScrollSpringPresetName]
   const absDistance = Math.abs(distance)
   const targetOvershoot = Math.min(
     preset.maxOvershootPx,

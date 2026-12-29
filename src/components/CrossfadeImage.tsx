@@ -6,6 +6,11 @@ type CrossfadeImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
   src: string
   /** 单层图片切换时的淡入时长；与 index.css 中 .crossfade-image-enter 保持一致 */
   fadeMs?: number
+  /**
+   * 切换 src 时直接替换为最新图层，不做淡入/保留旧层。
+   * 用于共享封面转场或封面降级图升级高清图的阶段：避免落地瞬间再叠一次 460ms 淡入造成「加载一下」的观感。
+   */
+  disableFade?: boolean
 }
 
 interface Layer {
@@ -22,6 +27,7 @@ export default function CrossfadeImage({
   className,
   alt = '',
   fadeMs = 460,
+  disableFade = false,
   draggable,
   ...rest
 }: CrossfadeImageProps) {
@@ -32,14 +38,18 @@ export default function CrossfadeImage({
   useLayoutEffect(() => {
     setLayers((prev) => {
       const active = prev[prev.length - 1]
-      if (active?.src === src) return prev
+      if (active?.src === src) {
+        // 从淡入模式切到立即替换模式时，收敛掉还没淡完的旧图层
+        if (disableFade && prev.length > 1) return [active]
+        return prev
+      }
       const next: Layer = { id: nextIdRef.current++, src }
-      // 减少动态效果：不做淡入，直接替换
-      if (reducedMotion) return [next]
+      // 减少动态效果或转场/高清图升级阶段：不做淡入，直接替换
+      if (reducedMotion || disableFade) return [next]
       // 最多保留上一层作为底图，快速连续切歌也不会堆积图层
       return [...prev.slice(-1), next]
     })
-  }, [src, reducedMotion])
+  }, [src, reducedMotion, disableFade])
 
   // 运行中开启减少动态效果：立即移除淡入中的旧图层，不等淡入计时器结束
   useEffect(() => {

@@ -54,8 +54,9 @@ export function useSongListScroll({
       if (index < 0 || index >= songsRef.current.length) return false
       const scroller = scrollerRef.current
       if (scroller && itemHeight > 0) {
-        // 固定行高虚拟列表直接计算目标 scrollTop：复用共享弹簧曲线，接近目标先减速、
-        // 轻微过冲再回弹；不交给浏览器原生 smooth（速度不可控且不同平台手感不一致）。
+        // 固定行高虚拟列表直接计算目标 scrollTop：使用「正在播放」专用弹簧惯性定位，
+        // 保持有限时长与精确落点，末段保留轻微过冲回弹（Q 弹回正）；
+        // 不交给浏览器原生 smooth（速度不可控且不同平台手感不一致）。
         const total = virtualizer.getTotalSize()
         const viewport = scroller.clientHeight || 0
         const itemTop = index * itemHeight
@@ -78,7 +79,7 @@ export function useSongListScroll({
           target = itemTop + itemHeight / 2 - viewport / 2
         }
         const max = Math.max(0, total - viewport)
-        animateElasticScroll(scroller, Math.max(0, Math.min(target, max)), { preset: 'rail' })
+        animateElasticScroll(scroller, Math.max(0, Math.min(target, max)), { preset: 'locate' })
       } else {
         virtualizer.scrollToIndex(index, {
           align: options?.align ?? 'center',
