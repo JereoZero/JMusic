@@ -564,14 +564,14 @@ export function useLyricsScroll(options: UseLyricsScrollOptions) {
       const timeStr = target.dataset.time
       const rawIdx = Number(target.dataset.lineIndex)
       const clickedIndex = Number.isFinite(rawIdx) ? rawIdx : -1
+      // 任意歌词样式下点击某行都先结束滚轮惯性：否则非 Win 歌词样式在 seek 后仍会继续滑行一小段
+      stopWheelInertia()
       const lockFocus =
         isWinLyricsStyle(immersiveStyleRef.current) &&
         clickedIndex >= 0 &&
         !!lyricLinesRef.current[clickedIndex]
 
       if (lockFocus) {
-        // 用户点击歌词行定位：立即结束尚未衰减完的滚轮惯性
-        stopWheelInertia()
         // 样式 2/3/4：点击后焦点/选中行固定在被点击行，hero 与可见范围按该行渲染；
         // 播放行后续追上时不触发范围重算 / hero 跳变 / 位置回弹；6s 或手动归位后焦点回到播放行。
         focusLockedRef.current = true
