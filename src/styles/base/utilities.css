@@ -469,22 +469,15 @@
   isolation: isolate;
 }
 
-.play-cover-orb::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  box-shadow: 0 0 0 0 var(--primary-color);
-}
-
-.play-cover-orb.is-flash-a::after {
-  animation: pb-ring-a var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
-}
-
-.play-cover-orb.is-flash-b::after {
-  animation: pb-ring-b var(--press-flash-duration, 480ms) var(--md-ease-emphasized) forwards;
+/* 详情大封面悬停遮罩：低对比底部渐变，避免整张封面平铺变黑的突兀感；
+   只在 hover / focus / press 时淡入，不再出现向外扩散的主题色色环。 */
+.play-cover-scrim {
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.02) 0%,
+    rgba(0, 0, 0, 0.14) 58%,
+    rgba(0, 0, 0, 0.34) 100%
+  );
 }
 
 /* 封面外框的清晰悬停缩放（底栏封面 / 歌词底栏退出封面共用）：
@@ -624,9 +617,7 @@
   .play-all-pill.is-flash-a .play-icon-pop,
   .play-all-pill.is-flash-b .play-icon-pop,
   .play-cover-trigger.is-flash-a::after,
-  .play-cover-trigger.is-flash-b::after,
-  .play-cover-orb.is-flash-a::after,
-  .play-cover-orb.is-flash-b::after {
+  .play-cover-trigger.is-flash-b::after {
     animation: none;
   }
 }
@@ -694,8 +685,6 @@ html.low-performance .play-all-pill.is-flash-b .play-all-pill-bg,
 html.low-performance .play-all-pill.is-flash-a::after,
 html.low-performance .play-all-pill.is-flash-b::after,
 html.low-performance .play-cover-trigger.is-flash-a::after,
-html.low-performance .play-cover-trigger.is-flash-b::after,
-html.low-performance .play-cover-orb.is-flash-a::after,
-html.low-performance .play-cover-orb.is-flash-b::after {
+html.low-performance .play-cover-trigger.is-flash-b::after {
   animation: none;
 }

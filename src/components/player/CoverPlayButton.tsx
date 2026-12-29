@@ -1,5 +1,4 @@
 import { Play } from 'lucide-react'
-import { usePressFlash } from '../../hooks/usePressFlash'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
 
@@ -21,7 +20,8 @@ interface CoverPlayButtonProps {
 
 /**
  * 专辑 / 歌手详情与歌单详情共用的封面播放触发器：
- * 悬停提示 + 缩放父按钮 + 遮罩 + 歌词大封面同款毛玻璃播放圆 + 点击脉冲环。
+ * 悬停提示 + 缩放父按钮 + 柔和底部渐变遮罩 + 毛玻璃播放圆。
+ * 点击只保留缩放与播放圆反馈，不再播放向外扩散的主题色色环。
  */
 function CoverPlayButton({
   tooltipLabel,
@@ -32,16 +32,11 @@ function CoverPlayButton({
   disabled = false,
   onContextMenu,
 }: CoverPlayButtonProps) {
-  const { flashClass, flashStyle, trigger } = usePressFlash()
-
   return (
     <Tooltip label={tooltipLabel} side="bottom" align="left">
       <button
         type="button"
-        onClick={() => {
-          trigger('cover-play')
-          onPlay()
-        }}
+        onClick={onPlay}
         disabled={disabled}
         aria-label={ariaLabel}
         data-detail-cover=""
@@ -56,17 +51,11 @@ function CoverPlayButton({
         <span
           aria-hidden="true"
           className={cn(
-            'pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors duration-300 group-hover:bg-black/25 group-focus-visible:bg-black/25 group-active:bg-black/40',
+            'play-cover-scrim pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100 group-focus-visible:opacity-100 group-active:opacity-100',
             shapeClassName
           )}
         >
-          <span
-            className={cn(
-              'play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full text-white opacity-0 shadow-lg backdrop-blur-xs transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100',
-              flashClass('cover-play')
-            )}
-            style={flashStyle}
-          >
+          <span className="play-cover-orb flex h-12 w-12 translate-y-1 scale-75 items-center justify-center rounded-full text-white opacity-0 shadow-lg backdrop-blur-xs transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)] group-hover:translate-y-0 group-hover:scale-[1.04] group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:scale-[1.04] group-focus-visible:opacity-100">
             <Play size={20} fill="currentColor" className="translate-x-[1px]" />
           </span>
         </span>
