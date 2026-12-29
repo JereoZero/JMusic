@@ -78,6 +78,19 @@ describe('useMiniWindow', () => {
     expect({ x: pos.x, y: pos.y }).toEqual({ x: 720, y: 330 })
   })
 
+  it('启动即 Mini 时，隐藏窗口冻结 requestAnimationFrame 也会在超时后放行首帧', async () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1)
+    try {
+      const { result } = renderHook(() => useMiniWindow(true, undefined, { initialMini: true }))
+      expect(result.current.initialMiniFrameReady).toBe(false)
+      await waitFor(() => expect(result.current.initialMiniFrameReady).toBe(true), {
+        timeout: 1000,
+      })
+    } finally {
+      rafSpy.mockRestore()
+    }
+  })
+
   it('非启动即 Mini 且无保存位置：保持主窗口原左上角，不强制居中', async () => {
     const { rerender } = renderHook(({ mini }) => useMiniWindow(mini), {
       initialProps: { mini: false },

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Aura (Beta)",
+  "identifier": "com.jlocalmusic.aura.beta",
+  "build": {
+    "beforeDevCommand": "npm run dev:aura -- --port 5174",
+    "beforeBuildCommand": "npm run gen:types && npm run build:aura",
+    "devUrl": "http://localhost:5174"
+  },
+  "bundle": {
+    "icon": [
+      "icons/aura/32x32.png",
+      "icons/aura/128x128.png",
+      "icons/aura/128x128@2x.png",
+      "icons/aura/icon.icns",
+      "icons/aura/icon.png",
+      "icons/aura/icon.ico"
+    ],
+    "fileAssociations": [],
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis-aura-hooks.nsh",
+        "installerIcon": "icons/aura/icon.ico"
+      }
+    }
+  }
+}

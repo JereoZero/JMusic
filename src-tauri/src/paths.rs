@@ -167,7 +167,7 @@ pub fn library_db_path(root: &Path) -> PathBuf {
 
 /// 曲库指针所在目录。
 ///
-/// 标准版使用自身应用数据目录；Pro 版沿用标准版应用数据目录，让两版始终指向同一主音乐文件夹，
+/// 标准版使用自身应用数据目录；Pro 与 Aura Beta 沿用标准版应用数据目录，让各版始终指向同一主音乐文件夹，
 /// 共享 `<主音乐文件夹>/.jlocal/music.db` 与 `JlocalData`。`JLOCAL_DATA_DIR` 优先，避免
 /// 开发/测试写入正式数据目录。
 fn library_root_pointer_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -175,7 +175,7 @@ fn library_root_pointer_dir(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(dir));
     }
     let app_dir = get_app_data_dir(app)?;
-    #[cfg(feature = "pro-formats")]
+    #[cfg(any(feature = "pro-formats", feature = "aura-beta"))]
     {
         if let Some(base) = app_dir.parent() {
             return Ok(base.join(crate::branding::STANDARD_APP_IDENTIFIER));

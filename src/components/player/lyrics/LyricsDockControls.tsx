@@ -210,6 +210,9 @@ interface LyricsDockControlsProps {
   /** 播放按钮光晕色（classic / windows 用） */
   accentGlow?: string
   onExit: () => void
+  /** 底栏封面缩略图退出按钮的 tooltip / aria 文案（缺省沿用标准“返回普通歌词页”） */
+  exitLabel?: string
+  exitAriaLabel?: string
   onPrev: () => void
   onNext: () => void
   onTogglePlay: () => void
@@ -232,6 +235,8 @@ export default function LyricsDockControls({
   playBg,
   accentGlow,
   onExit,
+  exitLabel = '返回普通歌词页',
+  exitAriaLabel = '退出全屏歌词，返回普通歌词页',
   onPrev,
   onNext,
   onTogglePlay,
@@ -260,7 +265,7 @@ export default function LyricsDockControls({
 
   return (
     <>
-      <Tooltip label="返回普通歌词页" side="top">
+      <Tooltip label={exitLabel} side="top">
         <span
           className={cn(
             'relative inline-flex shrink-0 items-center justify-center',
@@ -273,7 +278,7 @@ export default function LyricsDockControls({
             data-no-drag
             {...(variant === 'wild' ? {} : exitCoverHandlers)}
             onClick={onExit}
-            aria-label="退出全屏歌词，返回普通歌词页"
+            aria-label={exitAriaLabel}
             onContextMenu={onContextMenu}
             className={cn(
               'group relative flex items-center justify-center overflow-hidden p-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70',

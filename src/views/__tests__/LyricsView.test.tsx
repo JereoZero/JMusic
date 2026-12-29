@@ -486,6 +486,45 @@ describe('LyricsView', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it('Aura 模式锁定样式 1 沉浸歌词，右上角与底栏退出按钮都直接返回小窗', async () => {
+    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+    const onClose = vi.fn()
+    render(<LyricsView onClose={onClose} mode="aura" />)
+
+    expect(screen.getByText('LIQUID LYRICS')).toBeInTheDocument()
+    expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '退出全屏歌词' })).not.toBeInTheDocument()
+    const exits = screen.getAllByRole('button', { name: '返回小窗' })
+    expect(exits).toHaveLength(2)
+    fireEvent.click(exits[exits.length - 1])
+    await waitFor(
+      () => {
+        expect(onClose).toHaveBeenCalledTimes(1)
+      },
+      { timeout: 2200 }
+    )
+    // Aura 锁定样式不读写播放器持久化的样式偏好
+    expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
+    localStorage.removeItem('jlocal:lyrics-immersive-style')
+  })
+
+  it('Aura 模式按 Esc 直接返回小窗，不落到普通歌词页', async () => {
+    const onClose = vi.fn()
+    render(<LyricsView onClose={onClose} mode="aura" />)
+    expect(screen.getByText('LIQUID LYRICS')).toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    await waitFor(
+      () => {
+        expect(onClose).toHaveBeenCalledTimes(1)
+      },
+      { timeout: 2200 }
+    )
+    expect(screen.queryByRole('button', { name: '全屏歌词' })).not.toBeInTheDocument()
+  })
+
   it('点击歌手 / 专辑名跳转到对应详情，沉浸模式同样可点', async () => {
     useEntityNavStore.setState({ request: null })
     render(<LyricsView onClose={() => {}} />)
