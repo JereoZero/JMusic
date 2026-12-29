@@ -392,19 +392,44 @@ export default function LyricsView({
   }, [])
 
   // 歌词区右键：在指针处打开字号 / 偏移调节浮层（夹到视口内，不被窗口边缘裁掉）
-  const handleLyricsContextMenu = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
+  const openLyricsContextMenuAt = useCallback(
+    (clientX: number, clientY: number) => {
       const MENU_W = 236
       const MENU_H = isImmersiveRef.current ? 204 : 176
       setFontMenu({
-        x: Math.max(8, Math.min(e.clientX, window.innerWidth - MENU_W - 8)),
-        y: Math.max(8, Math.min(e.clientY, window.innerHeight - MENU_H - 8)),
+        x: Math.max(8, Math.min(clientX, window.innerWidth - MENU_W - 8)),
+        y: Math.max(8, Math.min(clientY, window.innerHeight - MENU_H - 8)),
       })
     },
     [isImmersiveRef]
   )
+
+  const handleLyricsContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      openLyricsContextMenuAt(e.clientX, e.clientY)
+    },
+    [openLyricsContextMenuAt]
+  )
+
+  // 沉浸歌词整屏覆盖窗口（Aura 始终处于这一形态）：在 window 捕获阶段兜底处理整屏右键，
+  // 避免个别子控件拦截冒泡、或 React 合成事件在跨 portal 边界时漏触发；
+  // 菜单自身、窗口系统三键等不在沉浸根内的区域不受影响。
+  useEffect(() => {
+    if (!isImmersive && !directExitToClose) return
+    const onWindowContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return
+      const target = e.target as HTMLElement | null
+      if (!target || typeof target.closest !== 'function') return
+      if (!target.closest('[data-lyrics-mode="immersive"]')) return
+      e.preventDefault()
+      e.stopPropagation()
+      openLyricsContextMenuAt(e.clientX, e.clientY)
+    }
+    window.addEventListener('contextmenu', onWindowContextMenu, true)
+    return () => window.removeEventListener('contextmenu', onWindowContextMenu, true)
+  }, [isImmersive, directExitToClose, openLyricsContextMenuAt])
 
   // 点击菜单外部关闭字号浮层
   useEffect(() => {

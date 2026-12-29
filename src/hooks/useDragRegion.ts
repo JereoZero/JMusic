@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { MAC_FULLSCREEN_ATTR } from '../utils/fullscreenExit'
 import { isInteractiveDragTarget } from '../utils/windowDrag'
+import { isMacOS } from '../utils/platform'
 import {
   DRAG_START_THRESHOLD_PX,
   TITLEBAR_CLICK_JITTER_PX,
@@ -82,8 +83,9 @@ export function useDragRegion(enabled = true) {
     const handleMouseDown = (e: MouseEvent) => {
       pending = null
       pendingToggle = null
-      // 只响应左键
-      if (e.button !== 0) {
+      // 只响应左键；macOS 的 Ctrl+点击是系统右键手势（WebKit 给的是 button=0 + ctrlKey），
+      // 不能抢去启动窗口拖动，否则 contextmenu 会被原生拖动循环吞掉。
+      if (e.button !== 0 || (isMacOS && e.ctrlKey)) {
         lastTitlebarDown = null
         return
       }
@@ -205,7 +207,7 @@ export function useDragRegion(enabled = true) {
     // 兜底：某些 WebView 在拖动手势后不会给第二下 mousedown 标 detail=2，
     // 仍可由浏览器原生 dblclick 触发；与上面的 mouseup 路径用时间戳去重。
     const handleDoubleClick = (e: MouseEvent) => {
-      if (e.button !== 0) return
+      if (e.button !== 0 || (isMacOS && e.ctrlKey)) return
       const target = e.target as HTMLElement | null
       if (!target) return
       const dragRegion = target.closest('[data-drag-region]') as HTMLElement | null

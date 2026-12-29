@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isWindows } from '../utils/platform'
 import { showMiniSongMenu } from '../utils/miniContextMenu'
@@ -26,9 +26,12 @@ export function useMiniSongContextMenu(
     }
   }, [])
 
+  const openingRef = useRef(false)
   const handleContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       event.preventDefault()
+      if (openingRef.current) return
+      openingRef.current = true
       const canMinimize = variant !== 'compact' || isWindows
       void showMiniSongMenu(song, {
         x: event.clientX,
@@ -47,6 +50,8 @@ export function useMiniSongContextMenu(
               },
             }
           : {}),
+      }).finally(() => {
+        openingRef.current = false
       })
     },
     [song, onExit, variant, versionLabel]

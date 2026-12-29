@@ -121,8 +121,10 @@ describe('showMiniSongMenu', () => {
     expect(visibleTexts(items.slice(3))).toEqual(['加入歌单', '最小化', '返回主界面'])
     expect(items.some((item) => item.id === 'reveal-in-folder')).toBe(false)
     expect(items[items.length - 1]?.id).toBe('back-to-main')
-    expect(popupMock).toHaveBeenCalledWith()
-    expect(popupMock.mock.calls[0]).toEqual([])
+    expect(popupMock).toHaveBeenCalledTimes(1)
+    const popupPosition = popupMock.mock.calls[0]?.[0] as { x?: number; y?: number } | undefined
+    expect(popupPosition?.x).toBe(10)
+    expect(popupPosition?.y).toBe(20)
     expect(closeMock).toHaveBeenCalledTimes(1)
     expect(useSongMenuStore.getState().menu).toBeNull()
   })

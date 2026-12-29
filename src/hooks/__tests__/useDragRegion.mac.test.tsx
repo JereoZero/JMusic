@@ -61,4 +61,14 @@ describe('useDragRegion - macOS 原生拖动', () => {
       await Promise.resolve()
     })
   })
+  it('macOS Ctrl+点击是系统右键手势，不启动窗口拖动也不阻止 contextmenu', () => {
+    render(<Harness />)
+    const region = screen.getByTestId('region')
+
+    fireEvent.mouseDown(region, { button: 0, ctrlKey: true, detail: 1, clientX: 300, clientY: 30 })
+    fireEvent.mouseUp(window, { button: 0, ctrlKey: true, clientX: 300, clientY: 30 })
+
+    expect(mocks.invoke).not.toHaveBeenCalled()
+    expect(mocks.startDragging).not.toHaveBeenCalled()
+  })
 })

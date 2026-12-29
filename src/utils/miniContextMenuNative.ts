@@ -1,4 +1,5 @@
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu'
+import { LogicalPosition } from '@tauri-apps/api/dpi'
 import { toast } from 'sonner'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -20,12 +21,28 @@ function nativeLabel(zh: string): string {
   return getLanguage() === 'en' ? translateUiText(zh) : zh
 }
 
+/** 原生菜单为阻塞式弹出：同一时间只允许一个构造/弹出流程，避免快速连点叠出多个菜单 */
+let nativeMenuShowing = false
+
 /**
  * macOS / Linux 的 mini 歌曲右键菜单：使用系统原生菜单（Tauri Menu.popup），
- * 不传坐标时在鼠标当前位置弹出，菜单可超出 mini 窗口边界，「加入歌单」为原生子菜单；
- * 创建失败时退回窗口内的 SongContextMenu。
+ * 显式传入右键时的窗口内逻辑坐标（异步构造菜单期间鼠标移动也不会飘走），
+ * 菜单可超出 mini 窗口边界，「加入歌单」为原生子菜单；创建失败时退回窗口内的 SongContextMenu。
  */
 export async function showMiniSongMenuNative(
+  song: Song | null,
+  options: MiniSongMenuOptions
+): Promise<void> {
+  if (nativeMenuShowing) return
+  nativeMenuShowing = true
+  try {
+    await buildAndShowMiniSongMenuNative(song, options)
+  } finally {
+    nativeMenuShowing = false
+  }
+}
+
+async function buildAndShowMiniSongMenuNative(
   song: Song | null,
   options: MiniSongMenuOptions
 ): Promise<void> {
@@ -197,8 +214,9 @@ export async function showMiniSongMenuNative(
 
     const menu = await Menu.new({ items })
     try {
-      // 不传坐标：系统在当前鼠标位置弹出，菜单可突破 mini 窗口边界
-      await menu.popup()
+      // 用右键事件坐标定位，菜单可突破 mini 窗口边界；
+      // 异步构造菜单期间即使指针移动，菜单也不会跑到别处或看起来没出现。
+      await menu.popup(new LogicalPosition(Math.round(x), Math.round(y)))
     } finally {
       await menu.close().catch(() => {})
     }
