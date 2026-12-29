@@ -371,8 +371,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     (e: React.MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      const MENU_W = 208
-      const MENU_H = isImmersiveRef.current ? 364 : 284
+      const MENU_W = 248
+      const MENU_H = isImmersiveRef.current ? 280 : 216
       setFontMenu({
         x: Math.max(8, Math.min(e.clientX, window.innerWidth - MENU_W - 8)),
         y: Math.max(8, Math.min(e.clientY, window.innerHeight - MENU_H - 8)),
@@ -587,7 +587,6 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
       styleVars={immersiveVars}
       useFlatBg={useFlatFontMenuBg}
       playerBarSurface={playerBarSurface}
-      playBg={immersivePlayBg}
       lyricFontSize={lyricFontSize}
       lyricOffsetMs={lines.lyricOffsetMs}
       songPath={songPath ?? undefined}
