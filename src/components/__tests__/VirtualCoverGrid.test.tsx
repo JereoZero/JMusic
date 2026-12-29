@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { createRef, useLayoutEffect } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import VirtualCoverGrid, { type VirtualCoverGridHandle } from '../VirtualCoverGrid'
@@ -84,6 +84,37 @@ describe('VirtualCoverGrid', () => {
     expect(ref.current?.scrollToKey('missing')).toBe(false)
     expect(ref.current?.scrollToKey('item-110', { align: 'center', behavior: 'smooth' })).toBe(true)
     expect(Element.prototype.scrollTo).toHaveBeenCalled()
+  })
+
+  it('网格刚挂载的首帧 layout effect 内 scrollToKey 按实时列数计算行号', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(100000)
+    const items: Item[] = Array.from({ length: 120 }, (_, i) => ({ id: `item-${i}` }))
+    const ref = createRef<VirtualCoverGridHandle>()
+
+    function FirstFrameScrollProbe() {
+      useLayoutEffect(() => {
+        ref.current?.scrollToKey('item-110', { align: 'center', behavior: 'auto' })
+      }, [])
+      return null
+    }
+
+    const { container } = render(
+      <>
+        <VirtualCoverGrid
+          ref={ref}
+          items={items}
+          itemKey={(item) => item.id}
+          renderItem={(item) => <div>{item.id}</div>}
+        />
+        <FirstFrameScrollProbe />
+      </>
+    )
+
+    // 900 宽下应为 5 列（非首帧闭包的 1 列）：item-110 位于第 22 行，
+    // 目标 scrollTop ≈ 20 + 22 * 255.6 + 231.6 / 2 - 300 = 5459
+    const scroller = container.querySelector<HTMLElement>('[data-virtual-cover-grid]')
+    expect(scroller?.scrollTop).toBeCloseTo(5459, 1)
   })
 
   it('隐藏时保留有效视口与已渲染行，恢复时按新尺寸重新分列', () => {

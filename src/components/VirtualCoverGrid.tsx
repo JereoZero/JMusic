@@ -150,18 +150,40 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       virtualizer.measure()
     }, [viewActive, columns, rowStride, virtualizer])
 
+    // 从滚动容器当前 DOM 宽度实时计算列数 / 行高：网格刚挂载（如从歌手切到专辑网格）时
+    // React state 里的 viewport 仍是首帧 0，若用闭包 columns=1 计算行号会把目标滚到错误位置。
+    const readLiveLayout = useCallback(() => {
+      const scroller = scrollRef.current
+      const outerWidth = scroller?.offsetWidth || scroller?.clientWidth || 0
+      const width = outerWidth > 0 ? Math.max(0, outerWidth - 10) : viewport.width
+      if (width <= 0) return { columns, rowHeight, rowStride }
+      const liveContentWidth = Math.max(0, width - paddingX * 2)
+      const liveColumns = Math.max(
+        1,
+        Math.floor((liveContentWidth + gapX) / (minColumnWidth + gapX))
+      )
+      const liveColumnWidth = (liveContentWidth - gapX * (liveColumns - 1)) / liveColumns
+      const liveRowHeight = Math.max(1, liveColumnWidth + CARD_TEXT_HEIGHT)
+      return {
+        columns: liveColumns,
+        rowHeight: liveRowHeight,
+        rowStride: liveRowHeight + gapY,
+      }
+    }, [columns, gapX, gapY, minColumnWidth, paddingX, rowHeight, rowStride, viewport.width])
+
     // 专辑 / 歌手 / 歌单卡片定位：与列表、EntityRail 共用同一套弹性滚动曲线。
     // 行高固定，可直接由行号算出目标 scrollTop；无布局尺寸的测试环境退回原逻辑。
     const scrollToGridRow = useCallback(
       (
         rowIndex: number,
-        options?: { align?: 'start' | 'center' | 'end' | 'auto'; behavior?: ScrollBehavior }
+        options?: { align?: 'start' | 'center' | 'end' | 'auto'; behavior?: ScrollBehavior },
+        layout?: { rowHeight: number; rowStride: number }
       ) => {
         const scroller = scrollRef.current
         if (!scroller) return
         const align = options?.align ?? 'center'
-        const viewport = scroller.clientHeight
-        if (viewport <= 0 || scroller.scrollHeight <= 0) {
+        const viewportHeight = scroller.clientHeight
+        if (viewportHeight <= 0 || scroller.scrollHeight <= 0) {
           const mountedRow = scroller.querySelector<HTMLElement>(`[data-grid-row="${rowIndex}"]`)
           const behavior = options?.behavior ?? 'smooth'
           if (mountedRow && typeof mountedRow.scrollIntoView === 'function') {
@@ -171,19 +193,22 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
           virtualizer.scrollToIndex(rowIndex, { align, behavior })
           return
         }
-        const rowTop = paddingY + rowIndex * rowStride
+        const liveLayout = layout ?? readLiveLayout()
+        const { rowHeight: liveRowHeight, rowStride: liveRowStride } = liveLayout
+        const rowTop = paddingY + rowIndex * liveRowStride
         let target: number
         if (align === 'start') {
           target = rowTop - paddingY
         } else if (align === 'end') {
-          target = rowTop + rowHeight - viewport + paddingY
+          target = rowTop + liveRowHeight - viewportHeight + paddingY
         } else if (align === 'auto') {
           const current = scroller.scrollTop
-          if (rowTop >= current && rowTop + rowHeight <= current + viewport) target = current
+          if (rowTop >= current && rowTop + liveRowHeight <= current + viewportHeight)
+            target = current
           else if (rowTop < current) target = rowTop
-          else target = rowTop + rowHeight - viewport
+          else target = rowTop + liveRowHeight - viewportHeight
         } else {
-          target = rowTop + rowHeight / 2 - viewport / 2
+          target = rowTop + liveRowHeight / 2 - viewportHeight / 2
         }
         animateElasticScroll(scroller, Math.max(0, target), {
           preset: 'rail',
@@ -191,7 +216,7 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
           animate: options?.behavior !== 'auto',
         })
       },
-      [paddingY, rowHeight, rowStride, virtualizer]
+      [paddingY, readLiveLayout, virtualizer]
     )
 
     useImperativeHandle(
@@ -200,12 +225,14 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         scrollToKey: (key, options) => {
           const index = items.findIndex((item) => itemKey(item) === key)
           if (index < 0) return false
-          scrollToGridRow(Math.floor(index / columns), options)
+          const layout = readLiveLayout()
+          scrollToGridRow(Math.floor(index / layout.columns), options, layout)
           return true
         },
         scrollToIndex: (index, options) => {
           if (index < 0 || index >= items.length) return
-          scrollToGridRow(Math.floor(index / columns), options)
+          const layout = readLiveLayout()
+          scrollToGridRow(Math.floor(index / layout.columns), options, layout)
         },
         getScrollElement: () => scrollRef.current,
         getSlotIndexAtPoint: (clientX, clientY, itemCount) => {
@@ -223,7 +250,18 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
           return Math.min(itemCount - 1, row * columns + col)
         },
       }),
-      [items, itemKey, columns, columnWidth, gapX, rowStride, paddingX, paddingY, scrollToGridRow]
+      [
+        items,
+        itemKey,
+        columns,
+        columnWidth,
+        gapX,
+        rowStride,
+        paddingX,
+        paddingY,
+        readLiveLayout,
+        scrollToGridRow,
+      ]
     )
 
     const previewOrderIndex = new Map<string, number>()
