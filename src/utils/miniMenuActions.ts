@@ -76,6 +76,12 @@ export async function selectMiniMusicFolder(): Promise<boolean> {
     const result = await api.scanFolder(selected)
     await useLibraryStore.getState().fetchSongsAfterScan(result)
     toast.success('已更新音乐文件夹')
+    // 首次选择文件夹后 Aura 没有主界面列表可点：若当前空闲且已有可播放本地歌曲，直接开始本地播放
+    if (!usePlayerStore.getState().currentSong) {
+      const { songs, hiddenPaths } = useLibraryStore.getState()
+      const hasLocalSongs = songs.some((song) => !hiddenPaths.has(song.path))
+      if (hasLocalSongs) await switchMiniPlaylist({ kind: 'local' })
+    }
     return true
   } catch (error) {
     toast.error(error instanceof Error ? error.message : '选择文件夹失败')

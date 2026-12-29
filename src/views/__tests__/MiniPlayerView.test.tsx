@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, createEvent, act } from '../../test/utils'
+import { render, screen, fireEvent, createEvent, act, waitFor } from '../../test/utils'
 import MiniPlayerView, {
   MINI_EXIT_FEEDBACK_MS,
   MINI_EXIT_HINT_DELAY_MS,
@@ -24,6 +24,11 @@ const popupMocks = vi.hoisted(() => ({
   prewarmMiniPopup: vi.fn().mockResolvedValue(undefined),
   hideMiniPopup: vi.fn().mockResolvedValue(undefined),
 }))
+const miniMenuActionMocks = vi.hoisted(() => ({
+  selectMiniMusicFolder: vi.fn(),
+  switchMiniPlaylist: vi.fn(),
+}))
+vi.mock('../../utils/miniMenuActions', () => miniMenuActionMocks)
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => windowMocks,
@@ -101,6 +106,8 @@ describe('MiniPlayerView', () => {
     localStorage.clear()
     windowMocks.minimize.mockReset().mockResolvedValue(undefined)
     menuMocks.showMiniSongMenu.mockReset().mockResolvedValue(undefined)
+    miniMenuActionMocks.selectMiniMusicFolder.mockReset().mockResolvedValue(true)
+    miniMenuActionMocks.switchMiniPlaylist.mockReset().mockResolvedValue(true)
     lyric.lines = []
     lyric.activeIndex = -1
     lyric.hasLyrics = false
@@ -744,6 +751,60 @@ describe('MiniPlayerView', () => {
       expect(options.variant).toBe('compact')
       expect(options.onBackToMain).toBeUndefined()
       expect(options.onMinimize).toBeUndefined()
+    })
+
+    it('Aura 空曲库显示「选择音乐文件夹」入口，点击直接打开选择器且不触发展开歌词', async () => {
+      const onExit = vi.fn()
+      usePlayerStore.setState({ currentSong: null, isPlaying: false })
+      useLibraryStore.setState({ songs: [], hiddenPaths: new Set(), isLoading: false })
+      render(
+        <MiniPlayerView
+          onExit={onExit}
+          activationMode="lyrics"
+          contextMenuVariant="compact"
+          versionLabel={AURA_VERSION_LABEL}
+        />
+      )
+
+      const button = screen.getByRole('button', { name: '选择音乐文件夹' })
+      expect(button).toHaveAttribute('data-mini-empty-action', 'choose-folder')
+      fireEvent.click(button)
+
+      await waitFor(() =>
+        expect(miniMenuActionMocks.selectMiniMusicFolder).toHaveBeenCalledTimes(1)
+      )
+      expect(miniMenuActionMocks.switchMiniPlaylist).not.toHaveBeenCalled()
+      expect(onExit).not.toHaveBeenCalled()
+    })
+
+    it('Aura 已有曲库但未播放时显示「播放本地音乐」入口', async () => {
+      usePlayerStore.setState({ currentSong: null, isPlaying: false })
+      useLibraryStore.setState({ songs: [SONG], hiddenPaths: new Set(), isLoading: false })
+      render(
+        <MiniPlayerView
+          onExit={vi.fn()}
+          activationMode="lyrics"
+          contextMenuVariant="compact"
+          versionLabel={AURA_VERSION_LABEL}
+        />
+      )
+
+      const button = screen.getByRole('button', { name: '播放本地音乐' })
+      expect(button).toHaveAttribute('data-mini-empty-action', 'play-local')
+      fireEvent.click(button)
+
+      await waitFor(() =>
+        expect(miniMenuActionMocks.switchMiniPlaylist).toHaveBeenCalledWith({ kind: 'local' })
+      )
+    })
+
+    it('标准版 Mini 空曲库不显示 Aura 专用首启入口', () => {
+      usePlayerStore.setState({ currentSong: null, isPlaying: false })
+      useLibraryStore.setState({ songs: [], hiddenPaths: new Set(), isLoading: false })
+      render(<MiniPlayerView />)
+
+      expect(screen.queryByRole('button', { name: '选择音乐文件夹' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '播放本地音乐' })).not.toBeInTheDocument()
     })
   })
 

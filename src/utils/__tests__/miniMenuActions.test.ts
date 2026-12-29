@@ -114,6 +114,14 @@ describe('miniMenuActions', () => {
       expect.objectContaining({ normal: 3, encrypted: 1 })
     )
     expect(toastMock.success).toHaveBeenCalledWith('已更新音乐文件夹')
+    expect(playSong).not.toHaveBeenCalled()
+  })
+
+  it('选择新文件夹后若当前未播放，自动开始本地可见歌曲播放', async () => {
+    usePlayerStore.setState({ currentSong: null, playSong })
+    await expect(selectMiniMusicFolder()).resolves.toBe(true)
+    expect(playSong).toHaveBeenCalledWith(SONG_A, [SONG_A], 'local', null)
+    expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('本地'))
   })
 
   it('取消选择或选择当前文件夹时不写入设置、不扫描', async () => {

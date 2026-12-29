@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { coverDataUrl } from '../utils/coverImage'
 import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
-import { Disc3, Heart } from 'lucide-react'
+import { Disc3, FolderOpen, Heart, Play } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import {
@@ -27,6 +27,7 @@ import { useCurrentLyricWindow } from '../hooks/useCurrentLyricLine'
 import { cn } from '../utils/cn'
 import { isWindows } from '../utils/platform'
 import { toggleSongLike } from '../utils/songActions'
+import { selectMiniMusicFolder, switchMiniPlaylist } from '../utils/miniMenuActions'
 import Tooltip from '../components/Tooltip'
 import MiniLyricsOverlay from '../components/player/MiniLyricsOverlay'
 import MiniProgressBar from '../components/player/MiniProgressBar'
@@ -303,6 +304,30 @@ export default function MiniPlayerView({
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
+  // Aura 首启没有主界面列表可点：无当前歌曲时给出最小入口（空曲库选文件夹 / 已有曲库直接播放本地）
+  const librarySongs = useLibraryStore((s) => s.songs)
+  const libraryLoading = useLibraryStore((s) => s.isLoading)
+  const [emptyActionBusy, setEmptyActionBusy] = useState(false)
+  const emptyAction =
+    contextMenuVariant === 'compact' && !currentSong && !libraryLoading
+      ? (librarySongs?.length ?? 0) > 0
+        ? 'play-local'
+        : 'choose-folder'
+      : null
+  const handleEmptyAction = useCallback(
+    async (event: ReactMouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation()
+      if (!emptyAction || emptyActionBusy) return
+      setEmptyActionBusy(true)
+      try {
+        if (emptyAction === 'choose-folder') await selectMiniMusicFolder()
+        else await switchMiniPlaylist({ kind: 'local' })
+      } finally {
+        setEmptyActionBusy(false)
+      }
+    },
+    [emptyAction, emptyActionBusy]
+  )
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const { cover } = useRetainedSongCover(
@@ -789,11 +814,42 @@ export default function MiniPlayerView({
                     'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 42%, transparent), rgb(28, 28, 33))',
                 }}
               >
-                <Disc3
-                  className="h-[21vw] max-h-[168px] min-h-[42px] w-[21vw] max-w-[168px] min-w-[42px]"
-                  strokeWidth={1.5}
-                  style={{ color: 'rgba(255, 255, 255, 0.72)' }}
-                />
+                {emptyAction ? (
+                  <div className="flex flex-col items-center justify-center gap-2.5">
+                    <Disc3
+                      className="h-[18vw] max-h-[144px] min-h-[40px] w-[18vw] max-w-[144px] min-w-[40px] opacity-60"
+                      strokeWidth={1.5}
+                      style={{ color: 'rgba(255, 255, 255, 0.72)' }}
+                    />
+                    <button
+                      type="button"
+                      data-no-drag
+                      data-mini-empty-action={emptyAction}
+                      disabled={emptyActionBusy}
+                      onClick={(event) => void handleEmptyAction(event)}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                      aria-label={
+                        emptyAction === 'choose-folder' ? '选择音乐文件夹' : '播放本地音乐'
+                      }
+                      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 py-1.5 text-[11px] font-medium text-white shadow-[0_8px_24px_-10px_rgba(0,0,0,0.8)] transition-colors hover:bg-black/60 disabled:opacity-60"
+                    >
+                      {emptyAction === 'choose-folder' ? (
+                        <FolderOpen size={14} aria-hidden="true" />
+                      ) : (
+                        <Play size={14} fill="currentColor" aria-hidden="true" />
+                      )}
+                      <span>
+                        {emptyAction === 'choose-folder' ? '选择音乐文件夹' : '播放本地音乐'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <Disc3
+                    className="h-[21vw] max-h-[168px] min-h-[42px] w-[21vw] max-w-[168px] min-w-[42px]"
+                    strokeWidth={1.5}
+                    style={{ color: 'rgba(255, 255, 255, 0.72)' }}
+                  />
+                )}
               </div>
             )}
           </div>
