@@ -1,6 +1,6 @@
 import {
   CheckCircle,
-  Download,
+  Copy,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -10,8 +10,10 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import * as api from '../../api/modules'
 import { APP_CONFIG } from '../../config'
+import { UPDATE_PROMPT } from '../../config/updatePrompt'
 import {
   BRIEF_VERSION_HISTORY,
   VERSION_HISTORY,
@@ -19,6 +21,7 @@ import {
 } from '../../config/versionHistory'
 import { getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
+import { copyTextToClipboard } from '../../utils/clipboard'
 import { SettingCard } from './index'
 import { settingsSectionTitleClass } from './settingsCardStyles'
 
@@ -53,7 +56,6 @@ interface SettingsAboutSectionProps {
   isChecking: boolean
   updateError: string | null
   checkUpdate: (force?: boolean) => void | Promise<unknown>
-  clearUpdateInfo: () => void
   dataStatus: api.DataProtectionStatus | null
   latestDataBackup: api.DataProtectionStatus['backups'][number] | null
   dataBackupBusy: boolean
@@ -69,7 +71,6 @@ export default function SettingsAboutSection({
   isChecking,
   updateError,
   checkUpdate,
-  clearUpdateInfo,
   dataStatus,
   latestDataBackup,
   dataBackupBusy,
@@ -78,6 +79,14 @@ export default function SettingsAboutSection({
   handleOpenBackupFolder,
 }: SettingsAboutSectionProps) {
   const sectionTitleClass = settingsSectionTitleClass
+  const handleCopyUpdatePrompt = async () => {
+    const ok = await copyTextToClipboard(UPDATE_PROMPT)
+    if (ok) {
+      toast.success('升级提示词已复制，请粘贴给 AI')
+    } else {
+      toast.error('复制失败')
+    }
+  }
   return (
     <>
       {/* 关于 */}
@@ -130,34 +139,26 @@ export default function SettingsAboutSection({
                   {isChecking ? '检查中...' : '检查更新'}
                 </button>
               ) : updateInfo.hasUpdate ? (
-                <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+                <div
+                  className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+                  data-testid="update-available"
+                >
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <Sparkles size={16} className="text-yellow-400" />
                     <span className="text-white font-medium">
                       发现新版本 v{updateInfo.latestVersion}
                     </span>
                     <span className="text-zinc-600">(当前 v{updateInfo.currentVersion})</span>
-                    {updateInfo.isPrerelease && (
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300">
-                        预发布
-                      </span>
-                    )}
-                    {updateInfo.source === 'tag' && (
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-zinc-400">
-                        Git Tag
-                      </span>
-                    )}
                   </div>
-                  {updateInfo.releaseNotes && (
-                    <div className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-[var(--surface-0)] px-3 py-2 text-xs leading-relaxed text-zinc-400">
-                      {updateInfo.releaseNotes}
-                    </div>
-                  )}
+                  <p className="text-xs leading-relaxed text-zinc-500">
+                    {
+                      '复制升级提示词交给 AI：由 AI 说明标准版、Pro 版与 Aura 的差异，检查本机已安装的版本，并确认要升级或新装哪些产品、使用哪种安装方式。三个版本可同时使用，升级不会清空曲库。'
+                    }
+                  </p>
                   <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={updateInfo.releaseUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyUpdatePrompt()}
                       className={cn(
                         'm3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold'
                       )}
@@ -166,29 +167,19 @@ export default function SettingsAboutSection({
                         color: getOnPrimary(primaryColor),
                       }}
                     >
-                      <Download size={16} />
-                      前往下载
-                    </a>
+                      <Copy size={16} />
+                      复制升级提示词
+                    </button>
                     <button
+                      type="button"
                       onClick={() => checkUpdate(true)}
                       disabled={isChecking}
-                      className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06]"
+                      className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06] disabled:opacity-50"
                     >
                       <RefreshCw size={14} className={cn(isChecking && 'animate-spin')} />
                       {isChecking ? '检查中...' : '重新检查'}
                     </button>
-                    <button
-                      onClick={clearUpdateInfo}
-                      className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06]"
-                    >
-                      忽略
-                    </button>
                   </div>
-                  {updateInfo.publishedAt && (
-                    <p className="text-xs text-zinc-600">
-                      发布于 {new Date(updateInfo.publishedAt).toLocaleDateString('zh-CN')}
-                    </p>
-                  )}
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">

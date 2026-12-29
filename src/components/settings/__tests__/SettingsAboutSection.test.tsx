@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '../../../test/utils'
+import SettingsAboutSection from '../SettingsAboutSection'
+import { UPDATE_PROMPT } from '../../../config/updatePrompt'
+import { copyTextToClipboard } from '../../../utils/clipboard'
+import { toast } from 'sonner'
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+vi.mock('../../../utils/clipboard', () => ({
+  copyTextToClipboard: vi.fn(),
+}))
+
+const copyMock = vi.mocked(copyTextToClipboard)
+const toastSuccessMock = vi.mocked(toast.success)
+const toastErrorMock = vi.mocked(toast.error)
+
+function makeProps(
+  updateInfo: {
+    hasUpdate: boolean
+    latestVersion: string
+    currentVersion: string
+    releaseUrl?: string
+    releaseNotes?: string
+  } | null
+) {
+  return {
+    primaryColor: '#3b82f6',
+    language: 'zh' as const,
+    updateInfo,
+    isChecking: false,
+    updateError: null,
+    checkUpdate: vi.fn(),
+    dataStatus: null,
+    latestDataBackup: null,
+    dataBackupBusy: false,
+    dataFolderBusy: false,
+    handleBackupDatabaseNow: vi.fn(),
+    handleOpenBackupFolder: vi.fn(),
+  }
+}
+
+describe('SettingsAboutSection 更新入口', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('发现新版本时只展示版本提示与复制提示词，不展示下载链接和更新日志', () => {
+    render(
+      <SettingsAboutSection
+        {...makeProps({
+          hasUpdate: true,
+          latestVersion: '1.15.0',
+          currentVersion: '1.14.4',
+          releaseUrl: 'https://github.com/JereoZero/JMusic/releases/tag/v1.15.0',
+          releaseNotes: '不应展示的更新日志',
+        })}
+      />
+    )
+
+    expect(screen.getByText('发现新版本 v1.15.0')).toBeInTheDocument()
+    expect(screen.getByText('(当前 v1.14.4)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制升级提示词' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重新检查' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /前往下载|1.15.0/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('前往下载')).not.toBeInTheDocument()
+    expect(screen.queryByText('不应展示的更新日志')).not.toBeInTheDocument()
+  })
+
+  it('点击复制升级提示词会写入剪贴板并提示成功', async () => {
+    copyMock.mockResolvedValue(true)
+    render(
+      <SettingsAboutSection
+        {...makeProps({ hasUpdate: true, latestVersion: '1.15.0', currentVersion: '1.14.4' })}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '复制升级提示词' }))
+
+    await waitFor(() => {
+      expect(copyMock).toHaveBeenCalledWith(UPDATE_PROMPT)
+      expect(toastSuccessMock).toHaveBeenCalledWith('升级提示词已复制，请粘贴给 AI')
+    })
+  })
+
+  it('复制失败时提示失败，不误报成功', async () => {
+    copyMock.mockResolvedValue(false)
+    render(
+      <SettingsAboutSection
+        {...makeProps({ hasUpdate: true, latestVersion: '1.15.0', currentVersion: '1.14.4' })}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '复制升级提示词' }))
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith('复制失败')
+    })
+    expect(toastSuccessMock).not.toHaveBeenCalled()
+  })
+
+  it('没有新版本时不显示复制升级提示词按钮', () => {
+    render(
+      <SettingsAboutSection
+        {...makeProps({ hasUpdate: false, latestVersion: '1.14.4', currentVersion: '1.14.4' })}
+      />
+    )
+
+    expect(screen.getByText('已是最新版本 v1.14.4')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制升级提示词' })).not.toBeInTheDocument()
+  })
+})

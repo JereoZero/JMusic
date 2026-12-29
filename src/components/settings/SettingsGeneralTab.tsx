@@ -112,7 +112,6 @@ export default function SettingsGeneralTab({
   isChecking,
   updateError,
   checkUpdate,
-  clearUpdateInfo,
   onShowShortcuts,
   setLanguage,
   handleRemoveSecondaryFolder,
@@ -400,7 +399,6 @@ export default function SettingsGeneralTab({
         isChecking={isChecking}
         updateError={updateError}
         checkUpdate={checkUpdate}
-        clearUpdateInfo={clearUpdateInfo}
         dataStatus={dataStatus}
         latestDataBackup={latestDataBackup}
         dataBackupBusy={dataBackupBusy}

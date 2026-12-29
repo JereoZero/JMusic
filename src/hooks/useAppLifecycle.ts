@@ -195,7 +195,7 @@ export function useAppLifecycle() {
     if (toastedUpdateRef.current === updateInfo.latestVersion) return
     toastedUpdateRef.current = updateInfo.latestVersion
     toast(`发现新版本 v${updateInfo.latestVersion}`, {
-      description: '前往「设置 → 关于」查看更新内容并下载',
+      description: '前往「设置 → 关于」复制升级提示词',
       duration: 8000,
     })
   }, [updateInfo])

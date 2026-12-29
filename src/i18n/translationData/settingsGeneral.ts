@@ -90,6 +90,11 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   前往下载: 'Download',
   忽略: 'Dismiss',
   发布于: 'Published',
+  复制升级提示词: 'Copy update prompt',
+  '升级提示词已复制，请粘贴给 AI': 'Update prompt copied. Paste it into your AI to continue.',
+  '前往「设置 → 关于」复制升级提示词': 'Go to Settings → About and copy the update prompt',
+  '复制升级提示词交给 AI：由 AI 说明标准版、Pro 版与 Aura 的差异，检查本机已安装的版本，并确认要升级或新装哪些产品、使用哪种安装方式。三个版本可同时使用，升级不会清空曲库。':
+    'Copy the update prompt and give it to your AI. The AI will explain how Standard, Pro, and Aura differ, check which editions are installed, and confirm what to upgrade or install and how. All three can be used side by side; updating never clears your library.',
   版本历史: 'Version history',
   '检测到新版本时只提示、不自动安装。安装新版本（版本号变化或有数据库结构迁移）前，会先自动备份现有曲库数据；如果迁移失败，会隔离异常数据库并尝试恢复最近一份自动备份。':
     'New versions are only announced, never installed automatically. Before installing a version with a version change or database migration, existing library data is backed up automatically; if migration fails, the database is isolated and the latest backup is restored.',
