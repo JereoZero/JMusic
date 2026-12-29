@@ -227,3 +227,20 @@ python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-
 - **`.thd` 暂缓（高置信度，FFmpeg 9.1 实测）**：`-c:a truehd` 生成的样本 `ffprobe` 为 `format_name=truehd`、codec=truehd，但 stream/format 均无 duration/duration_ts，当前 `probe_file` 会返回 `InvalidMediaInfo`，按原规划不加入白名单与开关，也不纳入扫描占位（`.thd` 文件静默忽略）。
 - **截断裸流限制（实测推断，中置信度）**：裸流没有权威总长度字段，截断文件会被 FFprobe 按现有字节估算更短时长并正常播放剩余部分（不会报错）；DTSHDHDR 封装若截断 STRMDATA，头部仍声明原始样本数，剩余尾部由产品静音补齐。因此本步不新增截断负样本断言。
 
+
+## 10. 基础格式 P0 高采样率 M4A 回归夹具（2026-12-29）
+
+- 用途：回归「MP4/M4A `stsd` 16.16 采样率字段对 >65535 Hz 写入降倍值，Symphonia 只取该字段导致 88.2/96/176.4/192k AAC/ALAC 播放变慢」问题；夹具由 FFmpeg/FFprobe 9.1 生成并校验，均为 0.25s 合成正弦（左 440Hz 0.5 幅度 / 右 660Hz 0.25 幅度），无第三方素材。
+- 生成命令（PowerShell，FFmpeg 9.1）：
+  - `ffmpeg -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t)|0.25*sin(2*PI*660*t):s=96000:d=0.25:c=stereo" -c:a aac -b:a 128k -map_metadata -1 hi_rate_aac_96.m4a`
+  - 同上输入 `-c:a alac -sample_fmt s32p -map_metadata -1 hi_rate_alac_96.m4a`
+  - `s=176400` 输入 `-c:a alac -sample_fmt s32p -map_metadata -1 hi_rate_alac_176.m4a`
+- 夹具清单（FFprobe 9.1 均确认 `sample_rate`/`duration`；`bits_per_raw_sample` 仅 ALAC 为 24）：
+
+| 文件 | 字节 | FFprobe 关键结果 | SHA-256 |
+|---|---:|---|---|
+| `hi_rate_aac_96.m4a` | 5540 | aac，96000Hz，2ch，0.250000s（AAC 有编码 priming，解码帧数含填充） | `26e7e0fec2420c80e64cdad7103b92d486b84d8be8737302ebae7034b23ca5ee` |
+| `hi_rate_alac_96.m4a` | 71761 | alac，96000Hz，2ch，24-bit，0.250000s，24000 帧 | `8e60d5cdd0f7bd24e2219d29cec18d5cafa05fdfe783441aba3744887ef61c44` |
+| `hi_rate_alac_176.m4a` | 125708 | alac，176400Hz，2ch，24-bit，0.250000s，44100 帧 | `058f4d0c3a3e8330dc94c5368bcfdc1786a4bc77c8a26b2ca59a145f771f3278` |
+
+- 回归断言：`dsd_decoder::tests::symphonia_decodes_high_rate_m4a_fixtures` 校验三个夹具的 `sample_rate`、时长/ALAC 精确帧数、全量解码峰值与中点 seek；`audio_decoder::tests::high_rate_m4a_reports_actual_sample_rate_through_audio_decoder` 校验统一播放入口在标准版/Pro 均返回真实采样率；`dsd_decoder::tests::resolves_high_sample_rate_from_codec_config` 覆盖 AAC-LC 88.2/96k、HE-AAC 核心率/扩展率保护与 ALAC 176.4/192k 的解析/向上修正逻辑。

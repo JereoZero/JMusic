@@ -274,6 +274,19 @@ mod tests {
     }
 
     #[test]
+    fn high_rate_m4a_reports_actual_sample_rate_through_audio_decoder() {
+        for (name, expected_rate) in [
+            ("hi_rate_aac_96.m4a", 96_000u32),
+            ("hi_rate_alac_96.m4a", 96_000),
+            ("hi_rate_alac_176.m4a", 176_400),
+        ] {
+            let decoder = AudioDecoder::open(&fixture_path(name))
+                .unwrap_or_else(|error| panic!("open high-rate M4A {name} failed: {error}"));
+            assert_eq!(decoder.sample_rate(), expected_rate, "fixture {name}");
+        }
+    }
+
+    #[test]
     fn open_nonexistent_file_returns_symphonia_error() {
         let result = AudioDecoder::open("/nonexistent/path/to/file.flac");
         assert!(matches!(
