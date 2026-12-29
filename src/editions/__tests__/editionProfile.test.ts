@@ -6,6 +6,9 @@ import { EDITION_PROFILE as aura } from '../aura/profile'
 describe('edition profile 能力表', () => {
   it('标准 / Pro 保留完整主界面、原生 Mini 与更新检查', () => {
     for (const profile of [standard, pro]) {
+      expect(profile.displayName).toBe(
+        profile.id === 'pro' ? 'JlocalMusic Pro (Beta)' : 'JlocalMusic'
+      )
       expect(profile.capabilities.mainInterface).toBe(true)
       expect(profile.capabilities.nativeMini).toBe(true)
       expect(profile.capabilities.updateCheck).toBe(true)
@@ -16,6 +19,7 @@ describe('edition profile 能力表', () => {
   })
 
   it('Aura 是极简听歌端：进入即 Mini、Mini 进歌词、歌词直接回小窗、无更新检查且强制关闭到托盘', () => {
+    expect(aura.displayName).toBe('Aura (Beta)')
     expect(aura.capabilities.mainInterface).toBe(false)
     expect(aura.capabilities.nativeMini).toBe(false)
     expect(aura.capabilities.updateCheck).toBe(false)

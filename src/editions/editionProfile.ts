@@ -33,6 +33,8 @@ export interface EditionCapabilities {
 
 export interface EditionProfile {
   id: AppEdition
+  /** 应用显示名（标准 / Pro / Aura 各自独立，安装包与数据目录标识仍由各端品牌常量维护） */
+  displayName: string
   capabilities: EditionCapabilities
 }
 
