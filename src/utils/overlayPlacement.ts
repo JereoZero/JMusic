@@ -8,6 +8,9 @@
 /** 浮层距视口边缘的最小留白（px） */
 export const OVERLAY_EDGE_GAP = 8
 
+/** Mini 小窗等紧凑视口高度阈值（低于该高度时优先保证浮层完整放进视口） */
+const COMPACT_VIEWPORT_HEIGHT = 420
+
 /** 浮层与触发锚点之间的间隙（px） */
 export const ANCHOR_GAP = 8
 
@@ -87,6 +90,14 @@ export function placeAnchorRect(
   const spaceAbove = anchor.top - ANCHOR_GAP - OVERLAY_EDGE_GAP
   const fitsBelow = naturalHeight <= spaceBelow
   const fitsAbove = naturalHeight <= spaceAbove
+  // 紧凑视口（如 240px Mini 小窗）里上下单侧都放不下，但整个视口放得下时，
+  // 不按单侧空间压扁浮层（否则内部表单/底部按钮会被裁切），改为贴近锚点后夹回视口内。
+  if (vh < COMPACT_VIEWPORT_HEIGHT && !fitsBelow && !fitsAbove && naturalHeight <= maxViewportH) {
+    const desiredTop = spaceBelow >= spaceAbove ? belowTop : anchor.top - ANCHOR_GAP - naturalHeight
+    const maxTop = Math.max(OVERLAY_EDGE_GAP, vh - OVERLAY_EDGE_GAP - naturalHeight)
+    const top = Math.min(Math.max(OVERLAY_EDGE_GAP, desiredTop), maxTop)
+    return { left, top, maxHeight: maxViewportH }
+  }
   // 优先在按钮下方展开；下方不够且上方也不够时，选空间更大的一侧并限制浮层高度
   const placeBelow = fitsBelow || (!fitsAbove && spaceBelow >= spaceAbove)
   const available = Math.max(0, placeBelow ? spaceBelow : spaceAbove)
