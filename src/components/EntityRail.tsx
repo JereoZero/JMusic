@@ -95,10 +95,13 @@ export default function EntityRail<T>({
   playingKeys,
 }: EntityRailProps<T>) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const thumbRef = useRef<HTMLDivElement>(null)
   const rafRef = useRef<number | null>(null)
   const scrollRafRef = useRef<number | null>(null)
+  const scrollFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT)
+  const [scrolling, setScrolling] = useState(false)
   const [selectionPulseKey, setSelectionPulseKey] = useState<string | null>(null)
   const selectPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -155,6 +158,37 @@ export default function EntityRail<T>({
     RAIL_PADDING * 2 +
     filteredItems.length * SMALL_ITEM_HEIGHT +
     (selectedIndex >= 0 ? BIG_ITEM_HEIGHT - SMALL_ITEM_HEIGHT : 0)
+  const totalHeightRef = useRef(totalHeight)
+  totalHeightRef.current = totalHeight
+
+  // 自绘滚动条：仅滚动/悬停时显现，位置和高度每帧按真实滚动进度更新，不占布局宽度、
+  // 不改变封面列中轴；静止且指针离开后淡出。
+  const syncScrollThumb = useCallback(() => {
+    const thumb = thumbRef.current
+    if (!thumb) return
+    const el = scrollRef.current
+    const viewH = el?.clientHeight || viewportHeightRef.current || FALLBACK_VIEWPORT_HEIGHT
+    const contentH = Math.max(el?.scrollHeight || 0, totalHeightRef.current)
+    if (contentH <= viewH + 0.5) return
+    const thumbH = Math.max(28, Math.min(viewH - 8, Math.round(viewH * (viewH / contentH))))
+    const maxScroll = Math.max(1, contentH - viewH)
+    const travel = Math.max(0, viewH - thumbH)
+    const top = Math.max(0, Math.min(1, (el?.scrollTop ?? 0) / maxScroll)) * travel
+    const nextHeight = `${thumbH}px`
+    const nextTransform = `translateY(${Math.round(top)}px)`
+    if (thumb.style.height !== nextHeight) thumb.style.height = nextHeight
+    if (thumb.style.transform !== nextTransform) thumb.style.transform = nextTransform
+  }, [])
+
+  const markScrolling = useCallback(() => {
+    // 滚动中保持高亮，停下来 650ms 后再交给悬停 / 淡出状态
+    setScrolling(true)
+    if (scrollFeedbackTimerRef.current !== null) clearTimeout(scrollFeedbackTimerRef.current)
+    scrollFeedbackTimerRef.current = setTimeout(() => {
+      scrollFeedbackTimerRef.current = null
+      setScrolling(false)
+    }, 650)
+  }, [])
 
   // 监听容器高度；测试 / 无布局环境中退回固定高度
   useLayoutEffect(() => {
@@ -187,6 +221,10 @@ export default function EntityRail<T>({
       if (selectPulseTimerRef.current) {
         clearTimeout(selectPulseTimerRef.current)
         selectPulseTimerRef.current = null
+      }
+      if (scrollFeedbackTimerRef.current !== null) {
+        clearTimeout(scrollFeedbackTimerRef.current)
+        scrollFeedbackTimerRef.current = null
       }
     }
   }, [])
@@ -400,7 +438,13 @@ export default function EntityRail<T>({
     startScaleLoop()
   }, [selectedKey, startScaleLoop])
 
+  // 条目筛选 / 详情切换 / 视口尺寸变化后同步自定义滚动条高度与位置
+  useLayoutEffect(() => {
+    syncScrollThumb()
+  }, [filteredItems.length, selectedIndex, viewportHeight, syncScrollThumb])
+
   const handleScroll = () => {
+    markScrolling()
     // 滚动事件当下就排入下一帧的放大 tick，与浏览器滚动同帧执行，避免多等一帧
     startScaleLoop()
     if (scrollRafRef.current !== null) return
@@ -409,6 +453,7 @@ export default function EntityRail<T>({
       const el = scrollRef.current
       if (!el) return
       const nextTop = el.scrollTop
+      syncScrollThumb()
       if (pointerClientYRef.current !== null) {
         if (scrollViewTopRef.current === null) {
           scrollViewTopRef.current = el.getBoundingClientRect().top
@@ -506,7 +551,8 @@ export default function EntityRail<T>({
   return (
     <nav
       aria-label={ariaLabel}
-      className="entity-rail h-full min-h-0 w-[184px] shrink-0 border-r border-[color:var(--hairline)] bg-black/[0.12]"
+      data-rail-scrolling={scrolling ? 'true' : 'false'}
+      className="entity-rail relative h-full min-h-0 w-[184px] shrink-0 border-r border-[color:var(--hairline)] bg-black/[0.12]"
     >
       <div
         ref={scrollRef}
@@ -638,6 +684,14 @@ export default function EntityRail<T>({
           </div>
         )}
       </div>
+      {!railFitsWithoutScrollbar && (
+        <div
+          ref={thumbRef}
+          aria-hidden="true"
+          data-rail-scroll-thumb
+          className="entity-rail-scroll-thumb"
+        />
+      )}
     </nav>
   )
 }
