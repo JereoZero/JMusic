@@ -1,9 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  SCROLL_LOCATE_PRESET,
   SCROLL_SPRING_CSS_EASE,
   SCROLL_SPRING_PRESETS,
-  resolveLocateDurationMs,
   resolveScrollMotion,
   resolveScrollMotionTransition,
   type ScrollMotionPlan,
@@ -121,47 +119,49 @@ describe('scrollMotion 共享弹性滚动规范', () => {
     expect(samplePeak(plan)).toBeGreaterThan(300)
   })
 
-  it('locate 长距离定位无过冲、时长封顶且末段持续移动不原地拖尾', () => {
-    const plan = resolveScrollMotion(0, 8000, 'locate')
+  it('locate 定位保留轻微过冲与回弹，长距离过冲封顶并完整落定', () => {
+    const plan = resolveScrollMotion(0, 5000, 'locate')
     expect(plan.durationMs).toBeGreaterThan(0)
-    expect(plan.durationMs).toBeLessThanOrEqual(SCROLL_LOCATE_PRESET.maxDurationMs)
-    expect(plan.overshootPx).toBe(0)
-    expect(plan.dampingRatio).toBe(1)
-    expect(samplePeak(plan)).toBeLessThanOrEqual(8000 + 1e-6)
-    expect(plan.positionAt(plan.durationMs)).toBe(8000)
+    expect(plan.durationMs).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxDurationMs)
+    expect(plan.durationMs).toBeLessThan(SCROLL_SPRING_PRESETS.locate.maxDurationMs)
+    expect(plan.dampingRatio).toBeLessThan(1)
+    expect(plan.overshootPx).toBeGreaterThan(0)
+    expect(plan.overshootPx).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxOvershootPx + 0.5)
+    const peak = samplePeak(plan)
+    expect(peak).toBeGreaterThan(5000)
+    expect(peak - 5000).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxOvershootPx + 0.5)
+    expect(plan.positionAt(plan.durationMs)).toBe(5000)
     expect(plan.isDone(plan.durationMs)).toBe(true)
 
-    // 单调推进，不掉头回拉
-    let previous = -1
+    // 过冲峰出现在中后段，随后回弹落定（不是无过冲直线，也不是落定前硬切）
+    let peakAt = 0
+    let maxPos = -Infinity
     for (let t = 0; t <= plan.durationMs; t += 4) {
       const pos = plan.positionAt(t)
-      expect(pos).toBeGreaterThanOrEqual(previous - 1e-6)
-      previous = pos
+      if (pos > maxPos) {
+        maxPos = pos
+        peakAt = t
+      }
     }
-    // 末段仍有可见位移，同时已明显减速，不会「先停住再慢慢收回」
-    const at75 = plan.positionAt(plan.durationMs * 0.75)
-    const at95 = plan.positionAt(plan.durationMs * 0.95)
-    expect(8000 - at75).toBeGreaterThan(10)
-    expect(8000 - at95).toBeLessThan(8000 - at75)
-    expect(plan.positionAt(plan.durationMs - 16)).toBeLessThan(8000)
+    expect(peakAt).toBeGreaterThan(plan.durationMs * 0.45)
+    expect(peakAt).toBeLessThan(plan.durationMs * 0.8)
+    expect(plan.positionAt(plan.durationMs - 4)).toBeGreaterThan(5000 - 1)
   })
 
-  it('locate 时长随距离平方根增长并封顶；短距离、反向与降级同样正确', () => {
-    expect(resolveLocateDurationMs(0)).toBe(0)
-    expect(resolveLocateDurationMs(300)).toBeGreaterThanOrEqual(SCROLL_LOCATE_PRESET.minDurationMs)
-    expect(resolveLocateDurationMs(1200)).toBeGreaterThan(resolveLocateDurationMs(300))
-    expect(resolveLocateDurationMs(8000)).toBeGreaterThan(resolveLocateDurationMs(1200))
-    expect(resolveLocateDurationMs(50000)).toBe(SCROLL_LOCATE_PRESET.maxDurationMs)
+  it('locate 短距离仍有轻微 q 弹，反向定位对称过冲，降级模式直接落位', () => {
+    const shortPlan = resolveScrollMotion(0, 50, 'locate')
+    expect(shortPlan.durationMs).toBeGreaterThan(0)
+    expect(shortPlan.overshootPx).toBeGreaterThan(0)
+    expect(shortPlan.overshootPx).toBeLessThanOrEqual(
+      SCROLL_SPRING_PRESETS.locate.minOvershootPx + 0.5
+    )
 
     const reverse = resolveScrollMotion(5000, 1200, 'locate')
     expect(reverse.positionAt(0)).toBe(5000)
     expect(reverse.positionAt(reverse.durationMs)).toBe(1200)
-    let low = 5000
-    for (let t = 0; t <= reverse.durationMs; t += 4) {
-      const pos = reverse.positionAt(t)
-      expect(pos).toBeLessThanOrEqual(low + 1e-6)
-      low = pos
-    }
+    const trough = sampleTrough(reverse)
+    expect(trough).toBeLessThan(1200)
+    expect(1200 - trough).toBeLessThanOrEqual(SCROLL_SPRING_PRESETS.locate.maxOvershootPx + 0.5)
 
     expect(resolveScrollMotion(0, 8000, 'locate', { reducedMotion: true }).durationMs).toBe(0)
     expect(resolveScrollMotion(0, 8000, 'locate', { lowPerformance: true }).positionAt(0)).toBe(

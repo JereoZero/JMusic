@@ -54,8 +54,8 @@ export function useSongListScroll({
       if (index < 0 || index >= songsRef.current.length) return false
       const scroller = scrollerRef.current
       if (scroller && itemHeight > 0) {
-        // 固定行高虚拟列表直接计算目标 scrollTop：使用「正在播放」专用惯性落位曲线，
-        // 长距离也保持有限时长与精确落点，不会像弹簧那样在末端长时间拖尾或回拉；
+        // 固定行高虚拟列表直接计算目标 scrollTop：使用「正在播放」专用弹簧惯性定位，
+        // 保持有限时长与精确落点，末段保留轻微过冲回弹（Q 弹回正）；
         // 不交给浏览器原生 smooth（速度不可控且不同平台手感不一致）。
         const total = virtualizer.getTotalSize()
         const viewport = scroller.clientHeight || 0
