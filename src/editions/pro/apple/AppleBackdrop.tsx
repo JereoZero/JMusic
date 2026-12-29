@@ -42,17 +42,17 @@ interface BackdropScene {
   washImage: string
   primary: string
   secondary: string
-  /** 新场景入场时置为 true 并终身保留：后续新场景入栈时，上一幕不能因失去 is-entering 而瞬间跳到 opacity:1 */
+  /** 仅切歌产生的新场景入场时为 true；同一首歌的颜色平滑帧只原地更新，不叠加新层 */
   entering: boolean
 }
 
 /**
  * Apple 全屏歌词 6/7 共用的流体背景。
  *
- * 切歌时封面模糊底图、专辑色渐变 wash 与两团流体色会同时变化；以前直接原地替换，
- * 不仅三部分颜色硬切，而且背景封面自身的 28s 呼吸动画会覆盖 CrossfadeImage 的淡入动画，
- * 导致新图瞬间替换旧图。这里以「整幕背景」为单位保留旧场景并在上层淡入新场景，
- * 让封面、色彩与色团作为同一束氛围光连续过渡；减少动态效果时直接替换。
+ * 切歌时以「整幕背景」为单位直接交叉淡化：底层保留当前稳定场景，上层只放最新目标场景；
+ * 快速连续切歌会丢弃中间歌曲，避免逐首排队回放。同一首歌的颜色平滑（约 25fps）只原地
+ * 更新当前场景的 wash / 色团，不再每帧追加一层全屏场景，避免 WebView2/Chromium 大面积
+ * 合成层堆积导致的分块撕裂与性能塌陷。减少动态效果时直接替换。
  */
 export default function AppleBackdrop({ coverSrc, coverWash, panelColor }: AppleBackdropProps) {
   const reducedMotion = useReducedMotionPreference()
@@ -85,6 +85,18 @@ export default function AppleBackdrop({ coverSrc, coverWash, panelColor }: Apple
       ) {
         return prev
       }
+      if (active && active.coverSrc === coverSrc) {
+        // 同一首歌封面未变：颜色平滑帧只更新当前场景，保持场景 id 不变（不重挂载封面、不重启动画）
+        return [
+          ...prev.slice(0, -1),
+          {
+            ...active,
+            washImage,
+            primary: coverWash.primary,
+            secondary: coverWash.secondary,
+          },
+        ]
+      }
       const next: BackdropScene = {
         id: nextIdRef.current++,
         coverSrc,
@@ -94,10 +106,22 @@ export default function AppleBackdrop({ coverSrc, coverWash, panelColor }: Apple
         entering: !reducedMotion,
       }
       if (reducedMotion) return [next]
-      // 切歌时封面与配色可能分多步到达（标题 / 封面 / 色彩 / panelColor 各自更新）：
-      // 在最后一次更新后的 1.08s 清理定时器触发前保留全部场景，保证最底层始终有一幕完全不透明；
-      // 如果按固定层数提前丢掉最旧场景，而新场景刚开始淡入，就会露出深色底造成暗闪
-      return [...prev, next]
+      if (prev.length === 0) return [next]
+      // 切回底层正在显示的旧歌时无需再叠一层，直接恢复为单场景并更新颜色
+      const base = prev[0]
+      if (base.coverSrc === coverSrc) {
+        return [
+          {
+            ...base,
+            washImage,
+            primary: coverWash.primary,
+            secondary: coverWash.secondary,
+            entering: false,
+          },
+        ]
+      }
+      // 最多保留「稳定底层 + 最新目标层」：连续切歌丢弃中间场景，只做一次从旧到最终目标的淡入
+      return [base, next]
     })
   }, [coverSrc, washImage, coverWash.primary, coverWash.secondary, reducedMotion])
 
@@ -110,13 +134,15 @@ export default function AppleBackdrop({ coverSrc, coverWash, panelColor }: Apple
     )
   }, [reducedMotion])
 
+  const sceneCount = scenes.length
+  const topSceneId = scenes[scenes.length - 1]?.id
   useEffect(() => {
-    if (scenes.length <= 1) return
+    if (sceneCount <= 1 || topSceneId === undefined) return
     const timer = window.setTimeout(() => {
       setScenes((prev) => prev.slice(-1))
     }, BACKDROP_FADE_CLEANUP_MS)
     return () => window.clearTimeout(timer)
-  }, [scenes])
+  }, [sceneCount, topSceneId])
 
   return (
     <div aria-hidden="true" className="lyrics-apple-backdrop">

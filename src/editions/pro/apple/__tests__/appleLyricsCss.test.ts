@@ -114,6 +114,14 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     )
     // 背景封面改为预模糊小图放大，不再对整屏使用 CSS blur（WebView2 分块光栅化会产生拼接缝）
     expect(css).not.toContain('filter: blur(150px)')
+    // 色团改用径向透明遮罩，不再使用大面积 blur + screen 混合（快速切歌时会产生分块撕裂）
+    const blobBlock = (css.match(/\.lyrics-apple-backdrop-blob \{([^}]*)\}/)?.[1] ?? '').replace(
+      /\/\*[\s\S]*?\*\//g,
+      ''
+    )
+    expect(blobBlock).not.toContain('filter: blur')
+    expect(blobBlock).not.toContain('mix-blend-mode')
+    expect(blobBlock).toContain('mask-image: radial-gradient(')
     // 封面交叉淡化与背景共用 smoothstep，520ms 内完成并早于 CrossfadeImage 的 540ms 清理定时器
     expect(css).toMatch(
       /\.lyrics-apple-cover \.crossfade-image-enter \{[^}]*animation: crossfade-image-enter 520ms var\(--apple-smooth-ease\) both;/
