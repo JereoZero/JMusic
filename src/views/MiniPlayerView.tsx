@@ -310,10 +310,11 @@ export default function MiniPlayerView({ onExit, activationMode = 'exit' }: Mini
       ? '双击专辑封面进入歌词'
       : '双击专辑封面返回正常模式'
     : undefined
-  // Aura 没有可见主界面，右键菜单不提供“返回主界面”
+  // Aura 没有可见主界面，右键菜单不提供“返回主界面”，并使用精简菜单口径
   const { handleContextMenu } = useMiniSongContextMenu(
     currentSong ?? null,
-    enteringLyrics ? undefined : onExit
+    enteringLyrics ? undefined : onExit,
+    enteringLyrics ? 'aura' : 'standard'
   )
 
   // 歌词 / 正在播放列表开关（共享 store；歌词进入 mini 时恢复上次记忆，播放列表默认收起）

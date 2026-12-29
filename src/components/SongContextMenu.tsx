@@ -138,7 +138,15 @@ export default function SongContextMenu() {
               onClick={() => run(() => menu.onToggleMiniLyrics?.())}
             >
               <MicVocal size={15} className="text-zinc-400 shrink-0" />
-              <span>{menu.miniLyricsOpen ? '关闭歌词' : '显示歌词'}</span>
+              <span>
+                {menu.miniVariant === 'aura'
+                  ? menu.miniLyricsOpen
+                    ? '隐藏小窗歌词'
+                    : '显示小窗歌词'
+                  : menu.miniLyricsOpen
+                    ? '关闭歌词'
+                    : '显示歌词'}
+              </span>
             </button>
           )}
           {menu.onShowMiniQueue && (

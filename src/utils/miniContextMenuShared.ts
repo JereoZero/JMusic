@@ -4,6 +4,9 @@ import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import type { Song } from '../types'
 
+/** Mini 右键菜单版本：标准版 / Aura 精简版 */
+export type MiniContextMenuVariant = 'standard' | 'aura'
+
 export interface MiniSongMenuOptions {
   /** 点击处的窗口内坐标：用于 HTML 兜底菜单定位与「新建歌单…」浮层的锚点 */
   x: number
@@ -17,17 +20,20 @@ export interface MiniSongMenuOptions {
    * 未提供时沿用默认的窗口内新建表单（普通 React Mini）。
    */
   onCreatePlaylist?: () => void
+  /** 菜单版本：Aura 精简菜单（小窗歌词文案、Mac 不显示最小化、收藏按第一歌单呈现） */
+  variant?: MiniContextMenuVariant
 }
 
 /** 原生菜单 / Windows 弹出窗口都失败时，退回窗口内 SongContextMenu */
 export function openMiniFallbackMenu(song: Song | null, options: MiniSongMenuOptions): void {
-  const { x, y, onBackToMain, onMinimize } = options
+  const { x, y, onBackToMain, onMinimize, variant } = options
   useSongMenuStore.getState().open({
     songs: song ? [song] : [],
     x,
     y,
     ...(onBackToMain ? { onBackToMain } : {}),
     ...(onMinimize ? { onMinimize } : {}),
+    ...(variant && variant !== 'standard' ? { miniVariant: variant } : {}),
     onShowMiniQueue: toggleMiniQueuePanel,
     onToggleMiniLyrics: toggleMiniLyricsPanel,
     miniLyricsOpen: useMiniLyricsStore.getState().open,

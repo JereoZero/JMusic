@@ -21,6 +21,8 @@ const SONG: Song = {
 
 const PAYLOAD: MiniPopupPayload = {
   song: SONG,
+  variant: 'standard',
+  liked: false,
   canMinimize: true,
   canBackToMain: true,
   lyricsOpen: false,
@@ -72,6 +74,59 @@ describe('MiniPopupMenuPanel', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单…' }))
     expect(onOpenPlaylist).toHaveBeenCalledTimes(1)
   })
+
+  it('Aura 菜单使用小窗歌词文案，只保留小窗歌词 / 播放列表 / 加入歌单 / 最小化，分隔线在最小化之前', () => {
+    const onAction = vi.fn()
+    const onOpenPlaylist = vi.fn()
+    const auraPayload: MiniPopupPayload = {
+      ...PAYLOAD,
+      variant: 'aura',
+      canMinimize: true,
+      canBackToMain: false,
+    }
+    render(
+      <MiniPopupMenuPanel
+        payload={auraPayload}
+        song={SONG}
+        t={t}
+        onAction={onAction}
+        onOpenPlaylist={onOpenPlaylist}
+      />
+    )
+
+    const items = screen.getAllByRole('menuitem').map((el) => el.textContent)
+    expect(items).toEqual(['显示小窗歌词', '显示播放列表', '加入歌单…', '最小化'])
+    expect(screen.getAllByRole('separator')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('menuitem', { name: '显示小窗歌词' }))
+    expect(onAction).toHaveBeenCalledWith({ type: 'toggle-lyrics' })
+  })
+
+  it('Aura 菜单打开小窗歌词时文案切为隐藏小窗歌词，Windows 无歌曲时仍保留最小化', () => {
+    const auraPayload: MiniPopupPayload = {
+      ...PAYLOAD,
+      variant: 'aura',
+      song: null,
+      lyricsOpen: true,
+      queueOpen: true,
+      canMinimize: true,
+      canBackToMain: false,
+    }
+    render(
+      <MiniPopupMenuPanel
+        payload={auraPayload}
+        song={null}
+        t={t}
+        onAction={vi.fn()}
+        onOpenPlaylist={vi.fn()}
+      />
+    )
+
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '隐藏小窗歌词',
+      '隐藏播放列表',
+      '最小化',
+    ])
+  })
 })
 
 describe('MiniPopupPlaylistPanel', () => {
@@ -121,5 +176,19 @@ describe('MiniPopupPlaylistPanel', () => {
 
     fireEvent.submit(screen.getByRole('textbox', { name: '歌单名称' }).closest('form')!)
     expect(baseProps.onSubmitCreate).toHaveBeenCalledTimes(1)
+  })
+
+  it('Aura 歌单面板把「我喜欢」作为第一歌单，已收藏时显示勾选并禁用', () => {
+    const { rerender } = render(<MiniPopupPlaylistPanel {...baseProps} />)
+    expect(screen.getByRole('button', { name: /我喜欢/ })).toBeEnabled()
+
+    rerender(
+      <MiniPopupPlaylistPanel
+        {...baseProps}
+        payload={{ ...PAYLOAD, variant: 'aura', liked: true }}
+      />
+    )
+    const likedRow = screen.getByRole('button', { name: '我喜欢 · 已收藏' })
+    expect(likedRow).toBeDisabled()
   })
 })

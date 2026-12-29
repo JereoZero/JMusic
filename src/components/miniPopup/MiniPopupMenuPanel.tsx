@@ -19,6 +19,14 @@ export function MiniPopupMenuPanel({
   onOpenPlaylist,
 }: MiniPopupMenuPanelProps) {
   const hasLowerMenuItems = Boolean(song || payload.canMinimize || payload.canBackToMain)
+  const aura = payload.variant === 'aura'
+  const lyricsLabel = aura
+    ? payload.lyricsOpen
+      ? t('隐藏小窗歌词')
+      : t('显示小窗歌词')
+    : payload.lyricsOpen
+      ? t('关闭歌词')
+      : t('显示歌词')
   return (
     <div role="menu" aria-label={t('mini 播放器操作')} className="p-1.5">
       <button
@@ -28,7 +36,7 @@ export function MiniPopupMenuPanel({
         onClick={() => onAction({ type: 'toggle-lyrics' })}
       >
         <MicVocal size={15} className="text-zinc-400 shrink-0" />
-        <span>{payload.lyricsOpen ? t('关闭歌词') : t('显示歌词')}</span>
+        <span>{lyricsLabel}</span>
       </button>
       <button
         type="button"
@@ -51,17 +59,22 @@ export function MiniPopupMenuPanel({
         </button>
       )}
       {payload.canMinimize && (
-        <button
-          type="button"
-          role="menuitem"
-          className={MENU_ITEM_CLASS}
-          onClick={() => onAction({ type: 'minimize' })}
-        >
-          <Minus size={15} className="text-zinc-400 shrink-0" />
-          <span>{t('最小化')}</span>
-        </button>
+        <>
+          {aura && song && (
+            <div role="separator" className="my-1 h-px bg-[color:var(--hairline)]" />
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className={MENU_ITEM_CLASS}
+            onClick={() => onAction({ type: 'minimize' })}
+          >
+            <Minus size={15} className="text-zinc-400 shrink-0" />
+            <span>{t('最小化')}</span>
+          </button>
+        </>
       )}
-      {payload.canBackToMain && (
+      {payload.canBackToMain && !aura && (
         <button
           type="button"
           role="menuitem"

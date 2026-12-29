@@ -1,4 +1,4 @@
-import { Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu'
+import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu'
 import { toast } from 'sonner'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { useLibraryStore } from '../stores/libraryStore'
@@ -13,7 +13,7 @@ import { anchorFromPoint } from './anchor'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from './songActions'
 import type { PlaylistSummary, Song } from '../types'
 
-type NativeMenuEntry = MenuItem | Submenu | PredefinedMenuItem
+type NativeMenuEntry = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem
 
 /** 原生菜单文本不走 DOM 翻译，按当前语言手动取词 */
 function nativeLabel(zh: string): string {
@@ -29,7 +29,8 @@ export async function showMiniSongMenuNative(
   song: Song | null,
   options: MiniSongMenuOptions
 ): Promise<void> {
-  const { x, y, onBackToMain, onMinimize, onCreatePlaylist } = options
+  const { x, y, onBackToMain, onMinimize, onCreatePlaylist, variant = 'standard' } = options
+  const aura = variant === 'aura'
 
   try {
     const items: NativeMenuEntry[] = []
@@ -46,14 +47,19 @@ export async function showMiniSongMenuNative(
       )
     }
 
+    const lyricsOpen = useMiniLyricsStore.getState().open
+    const lyricsToggleText = aura
+      ? lyricsOpen
+        ? nativeLabel('隐藏小窗歌词')
+        : nativeLabel('显示小窗歌词')
+      : lyricsOpen
+        ? nativeLabel('关闭歌词')
+        : nativeLabel('显示歌词')
+
     // 分割线上固定 2 项：显示歌词置顶，播放列表第二；返回主界面固定放最底
-    await addItem(
-      'toggle-mini-lyrics',
-      useMiniLyricsStore.getState().open ? nativeLabel('关闭歌词') : nativeLabel('显示歌词'),
-      () => {
-        toggleMiniLyricsPanel()
-      }
-    )
+    await addItem('toggle-mini-lyrics', lyricsToggleText, () => {
+      toggleMiniLyricsPanel()
+    })
 
     await addItem(
       'show-mini-queue',
@@ -74,25 +80,36 @@ export async function showMiniSongMenuNative(
         .catch(() => {})
 
       const playlistItems: NativeMenuEntry[] = []
+      const likedAction = () => {
+        useSongMenuStore.getState().close()
+        if (useLibraryStore.getState().likedPaths.has(path)) {
+          toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
+          return
+        }
+        void setSongsLiked([path], true, { silent: true })
+          .then(() => {
+            toast.success('已添加到「我喜欢」')
+          })
+          .catch((err: unknown) => {
+            toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
+          })
+      }
+      // Aura 表面把收藏按第一歌单呈现：已收藏时打勾并禁用，避免重复添加。
+      const liked = useLibraryStore.getState().likedPaths.has(path)
       playlistItems.push(
-        await MenuItem.new({
-          id: 'mini-add-liked',
-          text: nativeLabel('我喜欢'),
-          action: () => {
-            useSongMenuStore.getState().close()
-            if (useLibraryStore.getState().likedPaths.has(path)) {
-              toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
-              return
-            }
-            void setSongsLiked([path], true, { silent: true })
-              .then(() => {
-                toast.success('已添加到「我喜欢」')
-              })
-              .catch((err: unknown) => {
-                toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
-              })
-          },
-        })
+        aura
+          ? await CheckMenuItem.new({
+              id: 'mini-add-liked',
+              text: nativeLabel('我喜欢'),
+              checked: liked,
+              enabled: !liked,
+              action: likedAction,
+            })
+          : await MenuItem.new({
+              id: 'mini-add-liked',
+              text: nativeLabel('我喜欢'),
+              action: likedAction,
+            })
       )
       playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
 
@@ -145,13 +162,14 @@ export async function showMiniSongMenuNative(
       )
     }
 
-    if (onMinimize) {
+    // Aura 精简菜单不提供最小化与返回主界面；标准版按调用方传入的动作追加。
+    if (onMinimize && !aura) {
       await addItem('minimize-window', nativeLabel('最小化'), () => {
         onMinimize()
       })
     }
 
-    if (onBackToMain) {
+    if (onBackToMain && !aura) {
       await addItem('back-to-main', nativeLabel('返回主界面'), () => {
         onBackToMain()
       })

@@ -25,6 +25,8 @@ export interface SongMenuState {
   miniLyricsOpen?: boolean
   /** mini 模式提供：当前正在播放列表面板是否已展开，用于决定菜单文案 */
   miniQueueOpen?: boolean
+  /** mini 菜单版本：Aura 下使用“小窗歌词”文案 */
+  miniVariant?: 'standard' | 'aura'
   /** 隐藏页右键：只保留「恢复」，不显示播放 / 队列 / 歌单 / 喜欢等完整菜单 */
   restoreOnly?: boolean
 }
