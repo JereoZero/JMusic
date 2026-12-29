@@ -384,6 +384,20 @@
   border-color: rgba(255, 255, 255, 0.32);
 }
 
+/* 样式 1 上一曲/下一曲：复用歌词 6 的双三角图标、hover/press 缩放与 360ms 方向滚动反馈，
+   仅按样式 1 的 36px 播放键体量把图标与点击区收小 */
+[data-lyrics-style='classic'] .lyrics-classic-skip {
+  width: 34px;
+  height: 34px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+[data-lyrics-style='classic'] .lyrics-classic-skip .lyrics-apple-skip-glyph,
+[data-lyrics-style='classic'] .lyrics-classic-skip .lyrics-apple-skip-icon {
+  width: 22px;
+  height: 22px;
+}
+
 [data-lyrics-style='classic'] .lyrics-progress-track {
   background: linear-gradient(
     180deg,
