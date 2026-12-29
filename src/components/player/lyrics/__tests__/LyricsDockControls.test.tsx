@@ -36,6 +36,17 @@ describe('LyricsDockControls', () => {
     expect(baseProps.onExit).toHaveBeenCalledTimes(1)
   })
 
+  it('样式1 播放键为薄玻璃圆钮 + 实心图标，进度条使用中性白而不是高饱和主题色', () => {
+    render(<LyricsDockControls variant="classic" {...baseProps} isPlaying={false} />)
+    const play = screen.getByRole('button', { name: '继续播放' })
+    expect(play.className).toContain('lyrics-classic-play')
+    expect(play.className).toContain('lg-glass')
+    expect(play.style.backgroundColor).toBe('')
+    expect(play.querySelector('svg')?.getAttribute('fill')).toBe('currentColor')
+    const fill = document.querySelector('.lyrics-progress-fill') as HTMLElement
+    expect(fill.style.backgroundColor).toBe('rgba(255, 255, 255, 0.92)')
+  })
+
   it('暂停态播放按钮文案切换为继续播放', () => {
     render(<LyricsDockControls variant="windows" {...baseProps} isPlaying={false} />)
     expect(screen.getByRole('button', { name: '继续播放' })).toBeInTheDocument()

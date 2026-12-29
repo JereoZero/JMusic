@@ -59,6 +59,8 @@ import { toggleSongLike } from '../utils/songActions'
 
 /** 样式 2（flat-fx）场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
 const FX_COLOR_TRANSITION_MS = 320
+/** 样式 1 无可用专辑色时的中性银白强调色：不与全局主题蓝硬绑，避免和封面主色冲突 */
+const CLASSIC_NEUTRAL_ACCENT = '#e5e5ea'
 
 interface LyricsViewProps {
   onClose: () => void
@@ -161,30 +163,31 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   // 在通用护栏之上再压一档强调色与色板饱和度，只保留专辑色相和深浅层次。
   const isFxScene = immersiveStyle === 'flat-fx'
 
-  // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时回退主题色），
+  // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时：样式 1 回退中性银白，其余回退主题色），
   // 让线条、光晕、当前歌词高亮都和当前专辑封面联动。
-  let immersiveAccent = primaryColor
+  const fallbackAccent = immersiveStyle === 'classic' ? CLASSIC_NEUTRAL_ACCENT : primaryColor
+  let immersiveAccent = fallbackAccent
   try {
     const albumBase = colord(bgColor)
     if (albumBase.isValid() && albumBase.toHsl().s >= 6) {
       immersiveAccent = albumBase.lighten(0.28).saturate(0.22).toHex()
     }
   } catch {
-    immersiveAccent = primaryColor
+    immersiveAccent = fallbackAccent
   }
   immersiveAccent = calmLyricsAccent(immersiveAccent, isFxScene ? 0.36 : 0.6)
   const immersiveAccentSoft = colord(immersiveAccent).alpha(0.14).toRgbString()
   const immersiveAccentGlow = colord(immersiveAccent).alpha(0.3).toRgbString()
   // 大尺寸装饰层（焦散 / 玻璃带 / 液态光球）不做逐帧取色：直接用新封面解析出的静态强调色，
   // 避免 25fps 颜色过渡持续重绘大面积 blur / backdrop-filter 层导致 Mac WKWebView 切歌卡顿。
-  let decorAccent = primaryColor
+  let decorAccent = fallbackAccent
   try {
     const decorBase = colord(colorTarget ?? bgColor)
     if (decorBase.isValid() && decorBase.toHsl().s >= 6) {
       decorAccent = decorBase.lighten(0.28).saturate(0.22).toHex()
     }
   } catch {
-    decorAccent = primaryColor
+    decorAccent = fallbackAccent
   }
   decorAccent = calmLyricsAccent(decorAccent, 0.6)
   const decorAccentSoft = colord(decorAccent).alpha(0.14).toRgbString()
@@ -238,14 +241,15 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   // 这里的回退值仅用于变量缺失时兜底，不随平滑取色逐帧变化，避免 memo 失效。
   const paneFallback = useMemo(() => {
     const fallbackBase = '#181818'
-    let fallbackAccent = primaryColor
+    const neutralFallback = immersiveStyle === 'classic' ? CLASSIC_NEUTRAL_ACCENT : primaryColor
+    let fallbackAccent = neutralFallback
     try {
       const parsed = colord(fallbackBase)
       if (parsed.isValid() && parsed.toHsl().s >= 6) {
         fallbackAccent = parsed.lighten(0.28).saturate(0.22).toHex()
       }
     } catch {
-      fallbackAccent = primaryColor
+      fallbackAccent = neutralFallback
     }
     fallbackAccent = calmLyricsAccent(fallbackAccent, isFxScene ? 0.36 : 0.6)
     return {
@@ -261,7 +265,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         0.5
       ),
     }
-  }, [isFxScene, primaryColor])
+  }, [immersiveStyle, isFxScene, primaryColor])
 
   // 歌词页封面是 280×280，coverStore 里的 200px 图会被放大而发糊：
   // 单独取 512px 高清档，拿到前先用 200px 顶上（避免空白闪烁）
@@ -420,6 +424,39 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
   const renderFontSizeControls = (variant: 'classic' | 'flat' | 'wild' | 'apple' | 'normal') => {
     const isWild = variant === 'wild'
     const isApple = variant === 'apple'
+    // 样式 1：拆成两个与右上角退出键同尺寸、同材质的独立圆形玻璃按钮
+    if (variant === 'classic') {
+      const classicBtnClass =
+        'lyrics-classic-font-btn dock-hover-scale [--dock-hover-scale:1.04] [--dock-press-scale:0.96] lg-glass relative flex h-9 w-9 items-center justify-center rounded-full border border-white/20 p-0 text-white/90 transition-[background-color,border-color,color,transform] duration-150 hover:text-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 disabled:opacity-30 disabled:pointer-events-none'
+      return (
+        <div data-no-drag className="lyrics-classic-font-controls flex items-center gap-2">
+          <Tooltip label="缩小歌词">
+            <button
+              type="button"
+              data-no-drag
+              aria-label="缩小歌词"
+              disabled={lyricFontSize <= MIN_LYRIC_FONT_SIZE}
+              onClick={() => changeLyricFontSize(lyricFontSize - 2)}
+              className={classicBtnClass}
+            >
+              <Minus size={16} />
+            </button>
+          </Tooltip>
+          <Tooltip label="放大歌词">
+            <button
+              type="button"
+              data-no-drag
+              aria-label="放大歌词"
+              disabled={lyricFontSize >= MAX_LYRIC_FONT_SIZE}
+              onClick={() => changeLyricFontSize(lyricFontSize + 2)}
+              className={classicBtnClass}
+            >
+              <Plus size={16} />
+            </button>
+          </Tooltip>
+        </div>
+      )
+    }
     const btnClass = isApple
       ? // Apple 6/7：与左侧「隐藏 / 添加歌单」同尺寸同材质的两个独立圆形按钮
         'm3-state gravity-press h-7 w-7 flex items-center justify-center rounded-full border bg-white/[0.06] hover:bg-white/[0.16] text-white/90 hover:text-white transition-colors duration-200 disabled:opacity-30 disabled:pointer-events-none'
@@ -435,10 +472,7 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
         data-no-drag
         className={cn(
           'relative flex items-center transition-colors duration-300',
-          (variant === 'classic' || variant === 'flat') &&
-            'gap-0.5 rounded-full border border-white/20 p-1',
-          variant === 'classic' && 'lg-glass',
-          variant === 'flat' && 'bg-black/20',
+          variant === 'flat' && 'gap-0.5 rounded-full border border-white/20 p-1 bg-black/20',
           // 样式4：彻底去掉字号控件外圈亮框与内边距，只保留裸图标按钮
           isWild && 'gap-1 p-0',
           isApple && 'lyrics-apple-font-control',

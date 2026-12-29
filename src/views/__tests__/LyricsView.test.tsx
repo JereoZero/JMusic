@@ -423,6 +423,18 @@ describe('LyricsView', () => {
     expect(screen.queryByRole('button', { name: '关闭歌词' })).not.toBeInTheDocument()
     expect(screen.getByText('这是第一句歌词')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
+    const classicFontControls = document.querySelector(
+      '.lyrics-classic-font-controls'
+    ) as HTMLElement
+    expect(classicFontControls).toBeInTheDocument()
+    expect(classicFontControls.className).not.toContain('border')
+    const classicFontButtons = classicFontControls.querySelectorAll('.lyrics-classic-font-btn')
+    expect(classicFontButtons).toHaveLength(2)
+    expect(classicFontButtons[0].className).toContain('rounded-full')
+    expect(classicFontButtons[0].className).toContain('lg-glass')
+    expect(
+      screen.getByRole('button', { name: '放大歌词' }).closest('.lyrics-classic-controls')
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '退出全屏歌词' }))
     await waitFor(

@@ -548,8 +548,8 @@ export default function LyricsClassicImmersive({
         </div>
       </div>
 
-      {/* 右下角：风格切换（原版 / Win 版）+ 字号减 / 加；矮窗口时由 CSS 挪到左下角避让歌词卡 */}
-      <div className="lyrics-classic-controls absolute bottom-6 right-[4.5vw] z-20" data-no-drag>
+      {/* 右下角：两个独立圆形字号按钮；垂直中心与底部 dock 对齐，矮窗口时由 CSS 挪到左下角避让歌词卡 */}
+      <div className="lyrics-classic-controls absolute bottom-8 right-[4.5vw] z-20" data-no-drag>
         {controls}
       </div>
 

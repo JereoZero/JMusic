@@ -74,15 +74,17 @@ const VARIANT_CONFIG: Record<DockVariant, DockVariantConfig> = {
     play: {
       sizeClass: 'h-9 w-9',
       radiusClass: 'rounded-full',
-      borderClass: 'border',
+      borderClass: 'border border-white/20',
       bgClass: '',
-      color: null,
-      iconSize: 17,
-      filled: false,
-      strokeWidth: 2.4,
-      transitionClass: 'transition-[transform,filter,box-shadow] duration-150',
-      glow: true,
-      solidBg: true,
+      color: '#ffffff',
+      iconSize: 16,
+      filled: true,
+      strokeWidth: 1.6,
+      extraClass: 'lyrics-classic-play lg-glass relative',
+      transitionClass:
+        'transition-[transform,background-color,border-color,box-shadow] duration-150',
+      glow: false,
+      solidBg: false,
     },
     dividerClass: 'h-6 w-px shrink-0 bg-white/10',
     dividerAfterExit: true,
@@ -333,7 +335,8 @@ export default function LyricsDockControls({
             aria-label={isPlaying ? '暂停播放' : '继续播放'}
             onClick={onTogglePlay}
             className={cn(
-              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center hover:brightness-110 active:brightness-95',
+              'dock-hover-scale [--dock-hover-scale:1.06] [--dock-press-scale:0.92] flex items-center justify-center',
+              variant !== 'classic' && 'hover:brightness-110 active:brightness-95',
               cfg.play.sizeClass,
               cfg.play.radiusClass,
               cfg.play.borderClass,
@@ -405,7 +408,7 @@ export default function LyricsDockControls({
         <ProgressBar
           duration={duration}
           onSeek={onSeek}
-          accentColor={playBg}
+          accentColor={variant === 'classic' ? 'rgba(255,255,255,0.92)' : playBg}
           tone={tone}
           thumbGlow={thumbGlow}
         />
