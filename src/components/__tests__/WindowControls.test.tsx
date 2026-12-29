@@ -51,6 +51,15 @@ describe('WindowControls', () => {
     expect(mocks.win.close).toHaveBeenCalledTimes(1)
   })
 
+  it('传入 onWindowsMaximize 时最大化按钮走自定义行为，不再切换系统最大化', () => {
+    const onMaximize = vi.fn()
+    render(<WindowControls onWindowsMaximize={onMaximize} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '最大化' }))
+    expect(onMaximize).toHaveBeenCalledTimes(1)
+    expect(mocks.win.toggleMaximize).not.toHaveBeenCalled()
+  })
+
   it('窗口最大化后按钮切换为「还原窗口」', async () => {
     mocks.win.isMaximized.mockResolvedValue(true)
     render(<WindowControls />)

@@ -57,11 +57,39 @@ impl DeckVocalHandle {
 #[cfg(feature = "pro-formats")]
 struct DeckRoute {
     track: TrackHandle,
+    /// 每条 Deck 独立低通：短重叠交接时旧曲 Deck 保持低通淡出，新曲 Deck 干声淡入，
+    /// 互不串扰；常规播放时保持纯干声（Mix::DRY）。
+    filter: DeckFilterHandle,
     vocal: DeckVocalHandle,
 }
 
-/// Pro 版播放引擎：所有曲目走两条独立 Deck 子轨，主轨只保留全局低通滤波与过渡期限幅器。
-/// AutoMix 叠合时旧曲与新曲分处不同 Deck，因此可以只对旧曲的人声频段做自动化衰减。
+/// 单条 Deck 的低通滤波句柄：AutoMix 只自动化旧曲所在 Deck，新曲 Deck 始终干声。
+#[cfg(feature = "pro-formats")]
+#[derive(Clone)]
+pub(super) struct DeckFilterHandle {
+    inner: Arc<StdMutex<FilterHandle>>,
+}
+
+#[cfg(feature = "pro-formats")]
+impl DeckFilterHandle {
+    pub(super) fn with<R>(&self, f: impl FnOnce(&mut FilterHandle) -> R) -> Option<R> {
+        let mut handle = self.inner.lock().ok()?;
+        Some(f(&mut handle))
+    }
+
+    pub(super) fn reset_dry(&self) {
+        self.with(|fh| {
+            fh.set_mode(FilterMode::LowPass);
+            fh.set_cutoff(20_000.0, Tween::default());
+            fh.set_resonance(0.0, Tween::default());
+            fh.set_mix(Mix::DRY, Tween::default());
+        });
+    }
+}
+
+/// Pro 版播放引擎：所有曲目走两条独立 Deck 子轨，主轨只保留过渡期限幅器。
+/// 每条 Deck 自带独立低通与人声频段均衡；AutoMix 叠合时旧曲与新曲分处不同 Deck，
+/// 因此低通扫频/淡出只作用于旧曲 Deck，新曲 Deck 始终干声进入。
 #[cfg(feature = "pro-formats")]
 pub(super) struct AudioEngine {
     /// 仅用于维持 Kira AudioManager 生命周期；所有曲目通过下方 Deck 子轨播放。
@@ -77,18 +105,24 @@ impl AudioEngine {
         [self.decks[0].vocal.clone(), self.decks[1].vocal.clone()]
     }
 
-    /// 常规播放（新曲与旧曲不重叠）：在当前 Deck 上起播，并把该 Deck 的均衡器复位为干声。
+    #[must_use]
+    pub(super) fn active_deck(&self) -> u8 {
+        self.active_deck
+    }
+
+    /// 常规播放（新曲与旧曲不重叠）：在当前 Deck 上起播，并把该 Deck 的滤波与均衡器复位为干声。
     pub(super) fn play<D: SoundData>(
         &mut self,
         sound_data: D,
     ) -> Result<D::Handle, PlaySoundError<D::Error>> {
         let deck = &mut self.decks[self.active_deck as usize];
+        deck.filter.reset_dry();
         deck.vocal.reset_dry();
         deck.track.play(sound_data)
     }
 
     /// AutoMix 交接：在另一条空闲 Deck 上起播下一首，返回新句柄与 (新 Deck, 旧 Deck) 索引。
-    /// 旧曲仍在原 Deck 发声，随后可独立处理其滤波/人声频段衰减。
+    /// 旧曲仍在原 Deck 发声，随后可独立处理其滤波/人声频段衰减；目标 Deck 起播前复位为干声。
     pub(super) fn play_on_other_deck<D: SoundData>(
         &mut self,
         sound_data: D,
@@ -96,6 +130,7 @@ impl AudioEngine {
         let previous = self.active_deck;
         let next = 1 - previous;
         let deck = &mut self.decks[next as usize];
+        deck.filter.reset_dry();
         deck.vocal.reset_dry();
         let handle = deck.track.play(sound_data)?;
         self.active_deck = next;
@@ -131,11 +166,9 @@ pub(super) fn resolve_output_device(
     Ok(Some(device))
 }
 
-/// 音频管理器与（Pro 版）主轨 AutoMix 滤波、过渡期峰值限幅句柄。
+/// 音频管理器与（Pro 版）两条 Deck 的独立低通、过渡期峰值限幅句柄。
 pub(super) struct BuiltAudioManager {
     manager: AudioManager<DefaultBackend>,
-    #[cfg(feature = "pro-formats")]
-    filter: FilterHandle,
     #[cfg(feature = "pro-formats")]
     limiter: AutoMixLimiterHandle,
     #[cfg(feature = "pro-formats")]
@@ -144,20 +177,20 @@ pub(super) struct BuiltAudioManager {
 
 impl BuiltAudioManager {
     #[cfg(feature = "pro-formats")]
-    pub(super) fn into_parts(self) -> (AudioEngine, FilterHandle, AutoMixLimiterHandle) {
+    pub(super) fn into_parts(self) -> (AudioEngine, [DeckFilterHandle; 2], AutoMixLimiterHandle) {
         let Self {
             manager,
-            filter,
             limiter,
             decks,
         } = self;
+        let filters = [decks[0].filter.clone(), decks[1].filter.clone()];
         (
             AudioEngine {
                 _manager: manager,
                 decks,
                 active_deck: 0,
             },
-            filter,
+            filters,
             limiter,
         )
     }
@@ -171,6 +204,13 @@ impl BuiltAudioManager {
 #[cfg(feature = "pro-formats")]
 fn build_deck(manager: &mut AudioManager<DefaultBackend>) -> Result<DeckRoute, String> {
     let mut builder = TrackBuilder::new();
+    let filter = builder.add_effect(
+        FilterBuilder::new()
+            .mode(FilterMode::LowPass)
+            .cutoff(20_000.0)
+            .resonance(0.0)
+            .mix(Mix::DRY),
+    );
     let vocal = builder.add_effect(EqFilterBuilder::new(
         EqFilterKind::Bell,
         VOCAL_DUCK_CENTER_HZ,
@@ -182,6 +222,9 @@ fn build_deck(manager: &mut AudioManager<DefaultBackend>) -> Result<DeckRoute, S
         .map_err(|e| format!("创建 AutoMix 分轨失败: {e}"))?;
     Ok(DeckRoute {
         track,
+        filter: DeckFilterHandle {
+            inner: Arc::new(StdMutex::new(filter)),
+        },
         vocal: DeckVocalHandle {
             inner: Arc::new(StdMutex::new(vocal)),
         },
@@ -197,17 +240,9 @@ pub(super) fn build_audio_manager(
     };
     #[cfg(feature = "pro-formats")]
     {
-        // Pro 版在主轨预挂两只效果器：
-        // 1. 低通滤波器：初始纯干声（Mix::DRY），供 AutoMix 滤波冲切档位实时自动化；
-        // 2. 仅过渡期启用的样本级前瞻峰值限幅器：位于滤波之后，限制最终混合输出峰值。
+        // Pro 版主轨只预挂过渡期启用的样本级前瞻峰值限幅器，限制双 Deck 混合输出峰值；
+        // 低通滤波下放到每条 Deck，短重叠交接时旧曲低通淡出与新曲干声淡入互不串扰。
         let mut main_track_builder = MainTrackBuilder::new();
-        let filter = main_track_builder.add_effect(
-            FilterBuilder::new()
-                .mode(FilterMode::LowPass)
-                .cutoff(20_000.0)
-                .resonance(0.0)
-                .mix(Mix::DRY),
-        );
         let limiter = main_track_builder.add_effect(AutoMixLimiterBuilder::new());
         let settings = AudioManagerSettings::<DefaultBackend> {
             backend_settings,
@@ -219,7 +254,6 @@ pub(super) fn build_audio_manager(
         let decks = [build_deck(&mut manager)?, build_deck(&mut manager)?];
         Ok(BuiltAudioManager {
             manager,
-            filter,
             limiter,
             decks,
         })

@@ -1,4 +1,5 @@
 import type { Song } from '../types'
+import type { MiniContextMenuVariant } from './miniContextMenuShared'
 
 /** Windows mini 右键菜单 / 加入歌单弹出窗口的窗口标签 */
 export const MINI_POPUP_LABEL = 'mini-popup'
@@ -23,10 +24,19 @@ export interface MiniPopupMenuOptions {
   onBackToMain?: () => void
   /** mini 窗口提供的「最小化」动作（Windows / macOS） */
   onMinimize?: () => void
+  /** 菜单版本：标准 / 精简 */
+  variant?: MiniContextMenuVariant
+  /** 菜单底部版本信息（由调用方注入） */
+  versionLabel?: string
 }
 
 export interface MiniPopupPayload {
   song: Song | null
+  variant: MiniContextMenuVariant
+  /** 菜单底部版本信息（精简菜单传入后展示） */
+  versionLabel?: string
+  /** 当前歌曲是否已在「我喜欢」收藏中（Aura 下用于第一歌单的勾选/已加入状态） */
+  liked: boolean
   canMinimize: boolean
   canBackToMain: boolean
   lyricsOpen: boolean

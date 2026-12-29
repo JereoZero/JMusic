@@ -7,12 +7,12 @@ use symphonia::core::{
     audio::{AudioBuffer, AudioBufferRef, Signal},
     codecs::{
         CodecType, Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_AAC, CODEC_TYPE_ALAC,
-        CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
+        CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS, CODEC_TYPE_VORBIS,
     },
     conv::IntoSample,
     errors::Error as SymphoniaError,
     formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
-    io::MediaSourceStream,
+    io::{MediaSource, MediaSourceStream},
     probe::Hint,
     sample::Sample,
 };
@@ -166,6 +166,10 @@ fn resolve_sample_rate(container_rate: u32, codec: CodecType, extra_data: Option
 /// 只落在通用回退分支里，不在文档列出的支持集内。
 const DSD_PCM_OUTPUT_RATE: u32 = 88_200;
 
+/// RFC 7845 建议 Opus seek 前至少预卷 80ms；取 240ms（48kHz 下 11520 帧）给低码率
+/// SILK、多声道与短文件留出收敛余量，使目标帧与完整解码的输出基本一致。
+const OPUS_SEEK_PREROLL_FRAMES: usize = 11_520;
+
 /// 使用项目已有的 symphonia 0.6.0 (M0Rf30 fork dsd-support 分支) 实现 kira Decoder trait。
 ///
 /// kira 自带的 SymphoniaDecoder 用 symphonia 0.5.4，不支持 DSD。
@@ -222,14 +226,35 @@ pub struct DsdDecoder {
     track_id: u32,
     dsd_seek: Option<DsdSeekScale>,
     symphonia_trim: Option<SymphoniaRawTrim>,
+    /// Symphonia 轨道的绝对输出帧上限（输出帧坐标，独占）。Vorbis 末页 granule 给出精确
+    /// 可听帧数、AIFF 的 COMM numSampleFrames 给出权威帧数；Symphonia 自身的 n_frames
+    /// 可能包含尾部 padding 或 SSND 头字节，这里按绝对坐标统一截断，并在到达上限后
+    /// 直接返回空块，避免继续读取触发 EOF 报错。
+    symphonia_end_cap: Option<usize>,
+    /// 已输出到 symphonia_end_cap（本次 seek 之后是否到达由 seek 重置）。
+    symphonia_completed: bool,
+    /// 在 symphonia_end_cap 生效时已交出的输出帧数（从流起点计）；不依赖可能失真的
+    /// packet.ts（Vorbis 单页 Ogg 的末页时间戳按总时长倒推会在开头饱和到 0）。
+    symphonia_output_pos: usize,
+    /// 有损格式 seek 前向回退的帧数：先解码这段 pre-roll 建立解码器历史，
+    /// 再把目标位置之前的输出丢掉，保证 seek 后首个输出帧与完整解码一致。
+    symphonia_seek_preroll: usize,
+    /// seek 完成前的输出裁剪目标（输出帧坐标）；decode 会丢弃该坐标之前的帧。
+    pending_seek_target: Option<usize>,
 }
 
 impl DsdDecoder {
     pub fn new(path: &str) -> Result<Self, DsdDecoderError> {
         let open_probe =
             |options: FormatOptions| -> Result<Box<dyn FormatReader>, DsdDecoderError> {
-                let file = File::open(path)?;
-                let mss = MediaSourceStream::new(Box::new(file), Default::default());
+                // RF64/BW64 WAV 由共享虚拟源把头部规范化后交给 Symphonia 的 WAV 解码器；
+                // 普通文件与真超 4GiB RF64 走原始文件（Pro 后者仍可回退 FFmpeg）。
+                let source: Box<dyn MediaSource> =
+                    match crate::wav_rf64::open_rf64_source(std::path::Path::new(path)) {
+                        Some(rf64) => Box::new(rf64),
+                        None => Box::new(File::open(path)?),
+                    };
+                let mss = MediaSourceStream::new(source, Default::default());
                 let mut hint = Hint::new();
                 if let Some(ext) = std::path::Path::new(path)
                     .extension()
@@ -252,10 +277,8 @@ impl DsdDecoder {
             .any(|t| t.codec_params.codec == CODEC_TYPE_MP3)
             .then(|| crate::mp3_scan::scan_mp3_path(std::path::Path::new(path)))
             .flatten();
-        // 仅对带 Xing/Info/VBRI 头的 MP3 重新以 gapless 模式探测：让 Symphonia 按 LAME
-        // 标签对每个 packet 写入 trim_start/trim_end 并给出裁剪后的 n_frames。无 Xing 的
-        // MP3 若也启用 gapless，Symphonia 会用其错误估算的 n_frames 截断尾部 packet，
-        // 因此保持默认探测，帧数由下方 mp3_scan 结果覆盖。Ogg/Opus 也不受此重探影响。
+        // Ogg Vorbis 与 Opus 的精确时长在下方用独立的只读 gapless 探测获取，解码用的
+        // format_reader 保持默认模式，避免改变 packet 时间戳与按页 seek 的既有行为。
         if mp3_scan.is_some_and(|scan| scan.has_vbr_header) {
             format_reader = open_probe(FormatOptions {
                 enable_gapless: true,
@@ -283,6 +306,12 @@ impl DsdDecoder {
             track.codec_params.codec,
             track.codec_params.extra_data.as_deref(),
         );
+        let aiff_frames = crate::aiff_scan::scan_aiff_sample_frames(std::path::Path::new(path));
+        // 裸 ADTS AAC：Symphonia 的 n_frames 是 4 点平均帧长估算，lofty 时长也按码率估算；
+        // 只在内容确实是 ADTS 帧时启用（M4A/M4B 会返回 None），与 metadata.rs 共用同一扫描器。
+        let adts_scan = (track.codec_params.codec == CODEC_TYPE_AAC)
+            .then(|| crate::adts_scan::scan_adts_path(std::path::Path::new(path)))
+            .flatten();
         let input_frames = if track.codec_params.codec == CODEC_TYPE_MP3 {
             // 没有 Xing/Info/VBRI 的 MP3 由 Symphonia 用开头 16 帧估算总帧数，VBR 文件会
             // 严重偏小；用真实 MPEG 帧扫描结果覆盖。带信息头的文件继续信任 Symphonia
@@ -294,6 +323,22 @@ impl DsdDecoder {
                     .n_frames
                     .ok_or(DsdDecoderError::UnknownFrameCount)?,
             }
+        } else if track.codec_params.codec == CODEC_TYPE_VORBIS {
+            // Vorbis 的 Ogg 末页 granule 是精确可听帧数；Symphonia 普通探测会把编码器尾部
+            // padding 一并计入 n_frames（2s 文件多 440 帧）。只读 gapless 重探取精确值，
+            // 解码仍使用默认格式读取器，输出再由 symphonia_end_cap 按该值截断。
+            probe_gapless_n_frames(path, track.id, CODEC_TYPE_VORBIS)
+                .or(track.codec_params.n_frames)
+                .ok_or(DsdDecoderError::UnknownFrameCount)?
+        } else if let Some(frames) = aiff_frames {
+            // AIFF/AIFC 以 COMM 块的 numSampleFrames 为准；Symphonia 把 SSND 块长度
+            // （含 8 字节 offset/blockSize）当作纯音频长度，导致 n_frames 偏大并在真实
+            // 末尾之后继续读取出错。输出同样由 symphonia_end_cap 按此处帧数截断收尾。
+            frames
+        } else if let Some(scan) = adts_scan {
+            // ADTS 每帧固定输出 1024 × raw_data_block 个采样；按完整帧数计算的采样数
+            // 与解码器输出一致（末尾不完整帧被忽略），并覆盖 Symphonia 的估算 n_frames。
+            scan.total_samples
         } else {
             track
                 .codec_params
@@ -366,7 +411,7 @@ impl DsdDecoder {
             // Symphonia 的 gapless 探测：Ogg 解复用器按末页 granule 给出精确输出位置
             // （含 pre-skip、已扣除尾部 padding），扣掉 OpusHead pre-skip 即真实帧数。
             // 只重探 Opus，避免改变 Vorbis 等其它 Ogg 轨道既有行为。
-            output_frames = match probe_opus_gapless_n_frames(path, track_id) {
+            output_frames = match probe_gapless_n_frames(path, track_id, CODEC_TYPE_OPUS) {
                 Some(frames_with_pre_skip) => {
                     frames_with_pre_skip.saturating_sub(opus_pre_skip as u64)
                 }
@@ -421,9 +466,33 @@ impl DsdDecoder {
             }
         }
 
+        let symphonia_seek_preroll = if is_dsd || is_opus {
+            0
+        } else {
+            let quarter_second = (input_rate as usize) / 4;
+            match track.codec_params.codec {
+                // MP3 位池（main_data_begin）可跨越数帧，低码率/MPEG-2.5 帧更短，至少回退 12 帧。
+                CODEC_TYPE_MP3 => quarter_second.max(12 * 576),
+                // Vorbis 重置后首包没有 lapping 状态，至少回退一个最长块 + 过渡包。
+                CODEC_TYPE_VORBIS => quarter_second.max(8192),
+                // AAC 解码器依赖前一帧的 MDCT 重叠与量化器历史。
+                CODEC_TYPE_AAC => quarter_second.max(4096),
+                _ => 0,
+            }
+        };
         let num_frames: usize = output_frames
             .try_into()
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
+        let symphonia_end_cap = if !is_dsd
+            && !is_opus
+            && (track.codec_params.codec == CODEC_TYPE_VORBIS
+                || aiff_frames.is_some()
+                || adts_scan.is_some())
+        {
+            Some(num_frames)
+        } else {
+            None
+        };
         let decoder = if is_opus {
             DecoderBackend::Opus(Box::new(OggOpusState {
                 decoder: OggOpusPacketDecoder::new(
@@ -450,6 +519,11 @@ impl DsdDecoder {
             track_id,
             dsd_seek,
             symphonia_trim,
+            symphonia_end_cap,
+            symphonia_completed: false,
+            symphonia_output_pos: 0,
+            symphonia_seek_preroll,
+            pending_seek_target: None,
         })
     }
 }
@@ -461,11 +535,11 @@ fn opus_head_pre_skip(extra_data: Option<&[u8]>) -> usize {
         .unwrap_or(0)
 }
 
-/// 用 Symphonia 的 gapless 模式重新探测 Ogg Opus 轨道，返回末页 granule 对应的
-/// 总输出位置（含 pre-skip、已由 Ogg 解复用器扣除尾部 padding）。
+/// 用 Symphonia 的 gapless 模式重新探测 Ogg 轨道，返回末页 granule 对应的总输出位置
+/// （Opus：含 pre-skip、已扣除尾部 padding；Vorbis：末页 granule 即精确可听帧数）。
 ///
-/// 失败时返回 `None`，调用方回退到普通探测的 delay/padding 公式。
-fn probe_opus_gapless_n_frames(path: &str, track_id: u32) -> Option<u64> {
+/// 失败时返回 `None`，调用方回退到普通探测结果。
+fn probe_gapless_n_frames(path: &str, track_id: u32, codec: CodecType) -> Option<u64> {
     let file = File::open(path).ok()?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -486,7 +560,7 @@ fn probe_opus_gapless_n_frames(path: &str, track_id: u32) -> Option<u64> {
         .format
         .tracks()
         .iter()
-        .find(|t| t.id == track_id && t.codec_params.codec == CODEC_TYPE_OPUS)
+        .find(|t| t.id == track_id && t.codec_params.codec == codec)
         .and_then(|t| t.codec_params.n_frames)
 }
 
@@ -504,6 +578,9 @@ impl KiraDecoder for DsdDecoder {
     fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
         match &mut self.decoder {
             DecoderBackend::Symphonia(decoder) => loop {
+                if self.symphonia_completed {
+                    return Ok(Vec::new());
+                }
                 if let Some(trim) = &self.symphonia_trim {
                     if trim.raw_pos >= trim.end {
                         return Ok(Vec::new());
@@ -518,23 +595,57 @@ impl KiraDecoder for DsdDecoder {
                 let buffer = decoder.decode(&packet)?;
                 let raw_frames = frames_from_buffer_ref(&buffer)
                     .ok_or(DsdDecoderError::UnsupportedChannelConfiguration)?;
-                let Some(trim) = &mut self.symphonia_trim else {
-                    return Ok(raw_frames);
+                let (chunk_start_coord, mut frames) = if let Some(trim) = &mut self.symphonia_trim {
+                    let start_pos = trim.raw_pos;
+                    let end_pos = start_pos.saturating_add(raw_frames.len());
+                    trim.raw_pos = end_pos;
+                    if raw_frames.is_empty() {
+                        continue;
+                    }
+                    let visible_start = start_pos.max(trim.start);
+                    let visible_end = end_pos.min(trim.end);
+                    if visible_start >= visible_end {
+                        continue;
+                    }
+                    let out_start = visible_start - trim.start;
+                    let from = visible_start - start_pos;
+                    let to = visible_end - start_pos;
+                    (out_start, raw_frames[from..to].to_vec())
+                } else {
+                    (usize::try_from(packet.ts).unwrap_or(usize::MAX), raw_frames)
                 };
-                let start_pos = trim.raw_pos;
-                let end_pos = start_pos.saturating_add(raw_frames.len());
-                trim.raw_pos = end_pos;
-                if raw_frames.is_empty() {
-                    continue;
+                if let Some(target) = self.pending_seek_target {
+                    let chunk_end = chunk_start_coord.saturating_add(frames.len());
+                    if chunk_end <= target {
+                        continue;
+                    }
+                    let drop = target.saturating_sub(chunk_start_coord);
+                    if drop >= frames.len() {
+                        continue;
+                    }
+                    if drop > 0 {
+                        frames.drain(..drop);
+                    }
+                    self.pending_seek_target = None;
+                    if self.symphonia_end_cap.is_some() {
+                        self.symphonia_output_pos = target;
+                    }
                 }
-                let visible_start = start_pos.max(trim.start);
-                let visible_end = end_pos.min(trim.end);
-                if visible_start >= visible_end {
-                    continue;
+                if let Some(cap) = self.symphonia_end_cap {
+                    let remaining = cap.saturating_sub(self.symphonia_output_pos);
+                    if remaining == 0 {
+                        self.symphonia_completed = true;
+                        return Ok(Vec::new());
+                    }
+                    if frames.len() >= remaining {
+                        frames.truncate(remaining);
+                        self.symphonia_output_pos = cap;
+                        self.symphonia_completed = true;
+                    } else {
+                        self.symphonia_output_pos += frames.len();
+                    }
                 }
-                let from = visible_start - start_pos;
-                let to = visible_end - start_pos;
-                return Ok(raw_frames[from..to].to_vec());
+                return Ok(frames);
             },
             DecoderBackend::Opus(state) => loop {
                 // 已经输出完真实播放帧数（pre-skip / 尾部 padding 已扣）后不再读下一个
@@ -559,17 +670,67 @@ impl KiraDecoder for DsdDecoder {
                 }
                 let remaining = state.total_frames.saturating_sub(state.frames_emitted);
                 frames.truncate(remaining);
-                state.frames_emitted += frames.len();
-                if !frames.is_empty() {
-                    return Ok(frames);
+                if frames.is_empty() {
+                    if state.frames_emitted >= state.total_frames {
+                        return Ok(Vec::new());
+                    }
+                    continue;
                 }
+                let chunk_start_coord = state.frames_emitted;
+                state.frames_emitted += frames.len();
+                if let Some(target) = self.pending_seek_target {
+                    let chunk_end = chunk_start_coord.saturating_add(frames.len());
+                    if chunk_end <= target {
+                        continue;
+                    }
+                    let drop = target.saturating_sub(chunk_start_coord);
+                    if drop >= frames.len() {
+                        continue;
+                    }
+                    if drop > 0 {
+                        frames.drain(..drop);
+                    }
+                    self.pending_seek_target = None;
+                }
+                return Ok(frames);
             },
         }
     }
 
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
+        self.symphonia_completed = false;
+        self.symphonia_output_pos = 0;
         match &mut self.decoder {
             DecoderBackend::Symphonia(decoder) => {
+                // 有损格式（MP3/Vorbis/AAC）先从目标前一段 pre-roll 的位置开始解码，丢弃
+                // 目标之前的输出后再交出目标帧：MP3 位池、Vorbis lapping、AAC 重叠都需要
+                // 前一帧状态，直接 seek 到目标帧会让目标开头几十毫秒失真。
+                if self.dsd_seek.is_none() && self.symphonia_seek_preroll > 0 {
+                    let target = index.min(self.num_frames.saturating_sub(1));
+                    let preroll = self.symphonia_seek_preroll;
+                    let ts = if let Some(trim) = self.symphonia_trim {
+                        trim.start.saturating_add(target).saturating_sub(preroll)
+                    } else {
+                        target.saturating_sub(preroll)
+                    } as u64;
+                    let seeked_to = self.format_reader.seek(
+                        SeekMode::Accurate,
+                        SeekTo::TimeStamp {
+                            ts,
+                            track_id: self.track_id,
+                        },
+                    )?;
+                    decoder.reset();
+                    if let Some(trim) = &mut self.symphonia_trim {
+                        trim.raw_pos = seeked_to
+                            .actual_ts
+                            .try_into()
+                            .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
+                    }
+                    self.pending_seek_target = Some(target);
+                    return Ok(target);
+                }
+                self.pending_seek_target = None;
                 // 位置参数是 88.2kHz 的 PCM 输出帧索引；DSD 容器需要换算成各自的时间戳单位
                 let (ts, scale) = match self.dsd_seek {
                     Some(scale) => {
@@ -629,13 +790,22 @@ impl KiraDecoder for DsdDecoder {
                         }
                     }
                 };
+                if self.symphonia_end_cap.is_some() {
+                    self.symphonia_output_pos = usize::try_from(actual_frame)
+                        .unwrap_or(usize::MAX)
+                        .min(self.num_frames);
+                    self.symphonia_completed = self.symphonia_output_pos >= self.num_frames;
+                }
                 actual_frame
                     .try_into()
                     .map_err(|_| DsdDecoderError::FrameIndexOverflow)
             }
             DecoderBackend::Opus(state) => {
                 let target = index.min(state.total_frames.saturating_sub(1));
-                let ts = target.saturating_add(state.pre_skip) as u64;
+                // RFC 7845 建议 seek 前至少多解码 80ms（48kHz 下 3840 帧）供 Opus 解码器建立
+                // 历史；这里回退 240ms 解码并在输出层丢弃到目标位置，覆盖低码率与多声道收敛。
+                let seek_out = target.saturating_sub(OPUS_SEEK_PREROLL_FRAMES);
+                let ts = seek_out.saturating_add(state.pre_skip) as u64;
                 let seeked_to = self.format_reader.seek(
                     SeekMode::Accurate,
                     SeekTo::TimeStamp {
@@ -648,12 +818,13 @@ impl KiraDecoder for DsdDecoder {
                     .actual_ts
                     .try_into()
                     .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
-                let actual_frame = actual_ts
+                let actual_out = actual_ts
                     .saturating_sub(state.pre_skip)
                     .min(state.total_frames);
                 state.skip_remaining = state.pre_skip.saturating_sub(actual_ts);
-                state.frames_emitted = actual_frame;
-                Ok(actual_frame)
+                state.frames_emitted = actual_out;
+                self.pending_seek_target = Some(target);
+                Ok(target)
             }
         }
     }
@@ -777,6 +948,299 @@ mod tests {
             frames_after_seek > 0,
             "fixture {name} produced no frames after seek"
         );
+    }
+
+    fn decode_until_expected(decoder: &mut DsdDecoder) -> Vec<Frame> {
+        let mut decoded = Vec::new();
+        let mut empty_streak = 0usize;
+        while decoded.len() < decoder.num_frames() {
+            match decoder.decode() {
+                Ok(frames) => {
+                    if frames.is_empty() {
+                        empty_streak += 1;
+                        if empty_streak > 64 {
+                            break;
+                        }
+                    } else {
+                        empty_streak = 0;
+                        decoded.extend(frames);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        decoded
+    }
+
+    fn assert_seek_matches_full_decode(path: &str, fractions: &[f64], tolerance: f64) {
+        let mut full_decoder = DsdDecoder::new(path).expect("open full-decode fixture");
+        let declared = full_decoder.num_frames();
+        let full = decode_until_expected(&mut full_decoder);
+        assert_eq!(
+            full.len(),
+            declared,
+            "full decode length of {path} must match num_frames"
+        );
+
+        for &fraction in fractions {
+            let target = if fraction >= 1.0 {
+                declared.saturating_sub(1)
+            } else {
+                (declared as f64 * fraction) as usize
+            };
+            let mut decoder = DsdDecoder::new(path).expect("open seek fixture");
+            let actual = decoder.seek(target).expect("seek fixture");
+            assert_eq!(
+                actual, target,
+                "pre-rolled seek should land exactly on requested frame for {path}"
+            );
+
+            let compare = (declared - actual).min(4096);
+            let mut seek_pcm = Vec::with_capacity(compare);
+            while seek_pcm.len() < compare {
+                let frames = decoder.decode().expect("decode after seek");
+                if frames.is_empty() {
+                    break;
+                }
+                seek_pcm.extend(frames);
+            }
+            assert!(
+                seek_pcm.len() >= compare,
+                "seek output too short for {path} at {actual}: {} < {compare}",
+                seek_pcm.len()
+            );
+
+            let mut sumsq = 0.0f64;
+            let mut peak = 0.0f64;
+            for (index, frame) in seek_pcm.iter().take(compare).enumerate() {
+                let diff = f64::from(frame.left - full[actual + index].left);
+                sumsq += diff * diff;
+                peak = peak.max(diff.abs());
+            }
+            let rms = (sumsq / compare.max(1) as f64).sqrt();
+            assert!(
+                rms <= tolerance,
+                "{path} seek to {actual} (fraction {fraction}) RMS {rms} > {tolerance} (peak {peak})"
+            );
+        }
+    }
+
+    #[test]
+    fn mp3_seek_matches_full_decode_after_bit_reservoir_preroll() {
+        for fixture in ["mp3_gapless_vbr.mp3", "mp3_vbr_noxing.mp3"] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                1e-4,
+            );
+        }
+    }
+
+    #[test]
+    fn vorbis_seek_matches_full_decode_after_lapping_preroll() {
+        for fixture in ["vorbis_2s.ogg", "vorbis.oga"] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                1e-4,
+            );
+        }
+    }
+
+    #[test]
+    fn adts_duration_matches_complete_frames_and_ends_cleanly() {
+        for (fixture, expected_frames) in [
+            ("adts_2s.aac", 88usize * 1024),
+            ("trunc_adts.aac", 3 * 1024),
+        ] {
+            let path = fixture_path(fixture);
+            let mut decoder = DsdDecoder::new(&path).expect("open ADTS fixture");
+            assert_eq!(decoder.sample_rate(), 44_100, "{fixture} sample rate");
+            assert_eq!(
+                decoder.num_frames(),
+                expected_frames,
+                "{fixture} declared frames"
+            );
+
+            let mut decoded = 0usize;
+            while decoded < expected_frames {
+                let chunk = decoder.decode().expect("decode ADTS fixture");
+                assert!(
+                    !chunk.is_empty(),
+                    "{fixture} ended before all complete frames: {decoded} < {expected_frames}"
+                );
+                decoded += chunk.len();
+            }
+            assert_eq!(decoded, expected_frames, "{fixture} decoded frames");
+            assert!(
+                decoder.decode().expect("decode past ADTS end").is_empty(),
+                "{fixture} should end cleanly without reading EOF"
+            );
+        }
+    }
+
+    #[test]
+    fn aac_seek_matches_full_decode_after_mdct_preroll() {
+        for fixture in [
+            "m4a_aac_gapless.m4a",
+            "hi_rate_aac_96.m4a",
+            "aac.m4a",
+            "adts_2s.aac",
+        ] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                1e-4,
+            );
+        }
+    }
+
+    #[test]
+    fn vorbis_duration_matches_last_page_granule_and_ends_cleanly() {
+        for (fixture, rate, frames) in [
+            ("vorbis_2s.ogg", 44_100u32, 88_200usize),
+            ("vorbis.oga", 22_050, 4_416),
+        ] {
+            let path = fixture_path(fixture);
+            let mut decoder = DsdDecoder::new(&path).expect("open Vorbis fixture");
+            assert_eq!(decoder.sample_rate(), rate, "{fixture} sample rate");
+            assert_eq!(decoder.num_frames(), frames, "{fixture} declared frames");
+            let mut decoded = 0usize;
+            let mut empty_streak = 0usize;
+            while decoded < frames {
+                let chunk = decoder.decode().expect("decode Vorbis fixture");
+                if chunk.is_empty() {
+                    empty_streak += 1;
+                    assert!(
+                        empty_streak < 64,
+                        "{fixture} stalled before reaching n_frames"
+                    );
+                    continue;
+                }
+                empty_streak = 0;
+                decoded += chunk.len();
+            }
+            assert_eq!(decoded, frames, "{fixture} decoded frames");
+            assert!(
+                decoder.decode().expect("decode past Vorbis end").is_empty(),
+                "{fixture} should end cleanly without extra packets"
+            );
+        }
+    }
+
+    #[test]
+    fn aiff_duration_matches_comm_chunk_and_ends_cleanly() {
+        for (fixture, frames) in [("pcm.aiff", 2_205usize), ("tag_aiff_text.aiff", 4_410)] {
+            let path = fixture_path(fixture);
+            let mut decoder = DsdDecoder::new(&path).expect("open AIFF fixture");
+            assert_eq!(decoder.sample_rate(), 22_050, "{fixture} sample rate");
+            assert_eq!(decoder.num_frames(), frames, "{fixture} declared frames");
+
+            let mut decoded = 0usize;
+            while decoded < frames {
+                let chunk = decoder.decode().expect("decode AIFF fixture");
+                assert!(!chunk.is_empty(), "{fixture} ended before COMM frame count");
+                decoded += chunk.len();
+            }
+            assert_eq!(decoded, frames, "{fixture} decoded frames");
+            assert!(
+                decoder.decode().expect("decode past AIFF end").is_empty(),
+                "{fixture} should end cleanly without EOF error"
+            );
+
+            let target = frames / 2;
+            let actual = decoder.seek(target).expect("seek AIFF fixture");
+            assert!(actual <= target);
+            let mut after_seek = 0usize;
+            loop {
+                let chunk = decoder.decode().expect("decode AIFF after seek");
+                if chunk.is_empty() {
+                    break;
+                }
+                after_seek += chunk.len();
+            }
+            assert_eq!(
+                actual + after_seek,
+                frames,
+                "{fixture} seek-to-end frame total"
+            );
+        }
+    }
+
+    #[test]
+    fn rf64_wav_decodes_identically_to_riff_fixture() {
+        let mut rf64 =
+            DsdDecoder::new(&fixture_path("tag_rf64_info.wav")).expect("open RF64 fixture");
+        let mut riff =
+            DsdDecoder::new(&fixture_path("tag_wav_info.wav")).expect("open RIFF fixture");
+        assert_eq!(rf64.sample_rate(), 22_050, "RF64 sample rate");
+        assert_eq!(rf64.num_frames(), 4_410, "RF64 declared frames");
+        assert_eq!(riff.sample_rate(), rf64.sample_rate());
+        assert_eq!(riff.num_frames(), rf64.num_frames());
+
+        let full_rf64 = decode_until_expected(&mut rf64);
+        let full_riff = decode_until_expected(&mut riff);
+        assert_eq!(full_rf64.len(), 4_410, "RF64 decoded frames");
+        assert_eq!(full_rf64.len(), full_riff.len());
+        for (index, (rf, wav)) in full_rf64.iter().zip(full_riff.iter()).enumerate() {
+            assert!(
+                (rf.left - wav.left).abs() < 1e-6 && (rf.right - wav.right).abs() < 1e-6,
+                "RF64 sample {index} differs from RIFF"
+            );
+        }
+
+        let target = 2_000usize;
+        let actual = rf64.seek(target).expect("seek RF64 fixture");
+        assert!(actual <= target, "RF64 seek returned {actual} > {target}");
+        let mut after_seek = Vec::new();
+        while after_seek.len() < 1_024 {
+            let chunk = rf64.decode().expect("decode RF64 after seek");
+            if chunk.is_empty() {
+                break;
+            }
+            after_seek.extend(chunk);
+        }
+        let compare = after_seek.len().min(1_024).min(full_rf64.len() - actual);
+        assert!(compare > 0, "RF64 seek produced no comparable output");
+        for index in 0..compare {
+            assert!(
+                (after_seek[index].left - full_rf64[actual + index].left).abs() < 1e-6
+                    && (after_seek[index].right - full_rf64[actual + index].right).abs() < 1e-6,
+                "RF64 seek sample {index} at {actual} differs from full decode"
+            );
+        }
+    }
+
+    #[test]
+    fn rf64_wav_with_id3_after_data_decodes_identically_to_riff() {
+        let mut rf64 =
+            DsdDecoder::new(&fixture_path("tag_rf64_id3.wav")).expect("open RF64 ID3 fixture");
+        let mut riff =
+            DsdDecoder::new(&fixture_path("tag_wav_id3.wav")).expect("open RIFF ID3 fixture");
+        assert_eq!(rf64.sample_rate(), 22_050);
+        assert_eq!(rf64.num_frames(), 4_410);
+        assert_eq!(riff.num_frames(), rf64.num_frames());
+        let full_rf64 = decode_until_expected(&mut rf64);
+        let full_riff = decode_until_expected(&mut riff);
+        assert_eq!(full_rf64.len(), 4_410);
+        assert_eq!(full_rf64.len(), full_riff.len());
+        for (index, (rf, wav)) in full_rf64.iter().zip(full_riff.iter()).enumerate() {
+            assert!(
+                (rf.left - wav.left).abs() < 1e-6 && (rf.right - wav.right).abs() < 1e-6,
+                "RF64 ID3 sample {index} differs from RIFF"
+            );
+        }
+    }
+
+    #[test]
+    fn opus_seek_matches_full_decode_after_rfc7845_preroll() {
+        for fixture in ["tone1_5.opus", "stereo.opus", "multi_channel_51.opus"] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                2e-3,
+            );
+        }
     }
 
     #[test]

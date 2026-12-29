@@ -22,9 +22,23 @@ pub const CANONICAL_MAX_BPM: f64 = 160.0;
 pub const MIN_BEAT_CONFIDENCE: f32 = 0.12;
 /// 强拍位置的最低置信度；低于此值时不进行小节/乐句边界对齐。
 pub const MIN_DOWNBEAT_CONFIDENCE: f32 = 0.08;
-/// 4/4 拍一小节的拍数；四小节短语共 16 拍。
+/// 非默认 4/4 拍号的最低强拍置信度；更严格以防 4/4 曲目被 2/3/6 拍模板偶然拟合。
+const NON_DEFAULT_METER_MIN_DOWNBEAT_CONFIDENCE: f32 = 0.15;
+/// 默认 4/4 拍一小节 4 拍；实际拍号与乐句长度由分析结果给出。
 pub const BEATS_PER_BAR: usize = 4;
-pub const BEATS_PER_PHRASE: usize = 16;
+/// 支持的拍号（每小节拍数：4/4、3/4、6/8 复拍子按 2 或 6 个脉冲表示）与乐句小节数。
+pub const SUPPORTED_BEATS_PER_BAR: [u8; 4] = [2, 3, 4, 6];
+pub const SUPPORTED_PHRASE_BARS: [u8; 3] = [2, 4, 8];
+pub const DEFAULT_BEATS_PER_BAR: u8 = 4;
+pub const DEFAULT_PHRASE_BARS: u8 = 4;
+
+fn default_beats_per_bar() -> u8 {
+    DEFAULT_BEATS_PER_BAR
+}
+
+fn default_phrase_bars() -> u8 {
+    DEFAULT_PHRASE_BARS
+}
 /// 分析时长上限与最短可靠时长（秒）。
 const ANALYSIS_MAX_SECS: f64 = 45.0;
 const MIN_ANALYSIS_SECS: f64 = 6.0;
@@ -48,15 +62,42 @@ pub struct BeatGrid {
     /// 从曲目起点算起的第一个拍点相位，范围 `[0, beat_period)`。
     pub beat_phase: f64,
     pub confidence: f32,
-    /// 4/4 拍中强拍相对于网格拍序号的相位（0..3）：拍序号满足 `k % 4 == downbeat_index` 的拍为强拍。
+    /// 每小节拍数（2/3/4/6；6/8 复拍子可按 2 个附点四分拍或 6 个八分脉冲表示）。
+    pub beats_per_bar: u8,
+    /// 强拍相对于网格拍序号的相位：拍序号满足 `k % beats_per_bar == downbeat_index` 的拍为强拍。
     pub downbeat_index: u8,
-    /// 强拍位置置信度（0..1，基于 4 个拍位低频/全频重音均值差距）；低置信度不做小节对齐。
+    /// 强拍位置置信度（0..1，基于各拍位低频/全频重音均值差距）；低置信度不做小节对齐。
     pub downbeat_confidence: f32,
+    /// 乐句包含的小节数（2/4/8；由多频带节拍特征自相似自适应估计，默认 4）。
+    pub phrase_bars: u8,
 }
 
 impl BeatGrid {
     pub fn beat_period(&self) -> f64 {
         60.0 / self.bpm
+    }
+
+    /// 每小节拍数；数据非法时退回默认 4/4。
+    pub fn bar_beats(&self) -> usize {
+        if SUPPORTED_BEATS_PER_BAR.contains(&self.beats_per_bar) {
+            self.beats_per_bar as usize
+        } else {
+            BEATS_PER_BAR
+        }
+    }
+
+    /// 乐句小节数；数据非法时退回默认 4 小节。
+    pub fn phrase_bars(&self) -> usize {
+        if SUPPORTED_PHRASE_BARS.contains(&self.phrase_bars) {
+            self.phrase_bars as usize
+        } else {
+            DEFAULT_PHRASE_BARS as usize
+        }
+    }
+
+    /// 一个乐句包含的拍数（每小节拍数 × 乐句小节数）。
+    pub fn phrase_beats(&self) -> usize {
+        self.bar_beats() * self.phrase_bars()
     }
 
     pub fn phase_at(&self, position_secs: f64) -> f64 {
@@ -72,7 +113,8 @@ impl BeatGrid {
 
     pub fn has_reliable_downbeat(&self) -> bool {
         self.is_reliable()
-            && (self.downbeat_index as usize) < BEATS_PER_BAR
+            && SUPPORTED_BEATS_PER_BAR.contains(&self.beats_per_bar)
+            && (self.downbeat_index as usize) < self.beats_per_bar as usize
             && self.downbeat_confidence.is_finite()
             && self.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE
     }
@@ -149,22 +191,22 @@ impl BeatGrid {
 
     /// 大于等于给定时间的最早强拍（小节起点）。
     pub fn downbeat_at_or_after(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_after(secs, BEATS_PER_BAR)
+        self.boundary_at_or_after(secs, self.bar_beats())
     }
 
-    /// 大于等于给定时间的最早四小节乐句起点（4/4 拍下 16 拍）。
+    /// 大于等于给定时间的最早乐句起点（默认 4/4 为 16 拍；其他拍号按实际小节拍数 × 乐句小节数）。
     pub fn phrase_start_at_or_after(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_after(secs, BEATS_PER_PHRASE)
+        self.boundary_at_or_after(secs, self.phrase_beats())
     }
 
     /// 不晚于给定时间的最晚强拍。
     pub fn downbeat_at_or_before(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_before(secs, BEATS_PER_BAR)
+        self.boundary_at_or_before(secs, self.bar_beats())
     }
 
-    /// 不晚于给定时间的最晚四小节乐句起点。
+    /// 不晚于给定时间的最晚乐句起点。
     pub fn phrase_start_at_or_before(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_before(secs, BEATS_PER_PHRASE)
+        self.boundary_at_or_before(secs, self.phrase_beats())
     }
 }
 
@@ -190,15 +232,37 @@ pub struct TrackAnalysis {
     pub first_audible: f64,
     /// 第一个强起音点（秒），用于滤波冲切档位定位下一首切入点。
     pub strong_entry: f64,
-    /// 4/4 拍强拍相位（0..3），与 `beat_phase` 对应拍序号取模。
+    /// 每小节拍数（2/3/4/6），与 `beat_phase`/`downbeat_index` 对应；旧缓存缺失时默认 4。
+    #[serde(default = "default_beats_per_bar")]
+    pub beats_per_bar: u8,
+    /// 强拍相位（0..beats_per_bar-1），与 `beat_phase` 对应拍序号取模。
     pub downbeat_index: u8,
     /// 强拍位置置信度（0..1）；不足时乐句/小节档位退回普通拍点或柔滑路径。
     pub downbeat_confidence: f32,
+    /// 乐句小节数（2/4/8），由分析阶段按拍点特征自相似估计；旧缓存缺失时默认 4。
+    #[serde(default = "default_phrase_bars")]
+    pub phrase_bars: u8,
 }
 
 impl TrackAnalysis {
     pub fn beat_period(&self) -> f64 {
         60.0 / self.bpm
+    }
+
+    pub fn bar_beats(&self) -> usize {
+        if SUPPORTED_BEATS_PER_BAR.contains(&self.beats_per_bar) {
+            self.beats_per_bar as usize
+        } else {
+            BEATS_PER_BAR
+        }
+    }
+
+    pub fn phrase_bars(&self) -> usize {
+        if SUPPORTED_PHRASE_BARS.contains(&self.phrase_bars) {
+            self.phrase_bars as usize
+        } else {
+            DEFAULT_PHRASE_BARS as usize
+        }
     }
 
     pub fn is_reliable(&self) -> bool {
@@ -213,8 +277,10 @@ impl TrackAnalysis {
             bpm: self.bpm,
             beat_phase: self.beat_phase,
             confidence: self.confidence,
+            beats_per_bar: self.beats_per_bar,
             downbeat_index: self.downbeat_index,
             downbeat_confidence: self.downbeat_confidence,
+            phrase_bars: self.phrase_bars,
         }
     }
 
@@ -262,11 +328,17 @@ impl TrackAnalysis {
 pub const LOUDNESS_WINDOW_SECS: f64 = 8.0;
 /// 曲尾响度分析的回看时长（秒）：需覆盖整段尾静音，再从中截取末尾 8 秒有效音乐作为响度窗口。
 const TAIL_LOUDNESS_LOOKBACK_SECS: f64 = 20.0;
+/// 曲首/曲尾长静音边缘扫描上限（秒）：前 20 秒/后 20 秒窗口找不到可听端点时，
+/// 按 20 秒分块继续向前/向后搜索，最多扫描 120 秒，避免极端文件整曲解码。
+const EDGE_SILENCE_SCAN_MAX_SECS: f64 = 120.0;
+const EDGE_SCAN_CHUNK_SECS: f64 = 20.0;
 /// 有效响度帧门限：低于窗口峰值 5%（约 -26 dB）的帧视为静音/淡出尾音，不计入平均响度。
 const LOUDNESS_GATE_RATIO: f32 = 0.05;
 /// 跳过前导静音的相对门限：仅把低于窗口峰值 0.2%（约 -54 dB）且连续 3 帧（30ms）的片段视为静音，
 /// 避免把弱起、慢渐入等安静的编曲前奏误判成静音而跳过。
 const LEADING_SILENCE_RATIO: f32 = 0.002;
+/// 静音块的绝对峰值下限：低于该值的窗口不参与静音门限计算，视为全静音。
+const SILENCE_PEAK_FLOOR: f32 = 1e-4;
 
 /// 过渡期人声频段能量估计的下限/上限频率（Hz）：约覆盖 1–4 kHz 人声主体。
 pub const VOCAL_BAND_LOW_HZ: f64 = 1000.0;
@@ -279,6 +351,9 @@ pub struct LoudnessProfile {
     pub rms: f32,
     /// 有效帧中约 1–4 kHz 人声频段的 RMS 响度（线性幅度）；分析不可用时为 0。
     pub vocal_rms: f32,
+    /// 有效帧经 ITU-R BS.1770 K 加权后的 RMS 响度（线性幅度）；K 加权不可用时为 0，
+    /// 过渡匹配应回退到未加权的 `rms`。
+    pub perceptual_rms: f32,
     /// 窗口内真实采样峰值（线性幅度，未乘 ReplayGain）。
     pub peak: f32,
     /// 窗口内首个可听音频相对窗口起点的位置（秒）；用于柔滑/回退路径跳过前导静音。
@@ -293,6 +368,8 @@ impl LoudnessProfile {
         self.rms.is_finite()
             && self.vocal_rms.is_finite()
             && self.vocal_rms >= 0.0
+            && self.perceptual_rms.is_finite()
+            && self.perceptual_rms >= 0.0
             && self.peak.is_finite()
             && self.rms > 1e-4
             && self.peak > 1e-4
@@ -304,21 +381,47 @@ impl LoudnessProfile {
 }
 
 /// 分析曲首约 8 秒的响度与峰值，供 AutoMix 过渡期匹配下一首入场响度。
+/// 前 8 秒全静音时按 20 秒分块向后搜索首个可听起点（上限 120 秒），
+/// 再以该起点后的 8 秒作为响度窗口，并把绝对起点写入 `first_audible`。
 pub fn analyze_head_loudness(path: &str) -> Result<LoudnessProfile, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
+    let sample_rate = decoder.sample_rate();
+    if sample_rate == 0 {
+        return Err("sample rate is zero".to_string());
+    }
     let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
-    summarize_loudness(
+    if let Some(profile) = summarize_loudness_with_k(
         &window.hop_rms,
         &window.hop_vocal_rms,
+        Some(&window.hop_k_rms),
+        &window.hop_peaks,
+        window.envelope_rate,
+    ) {
+        return Ok(profile);
+    }
+    let Some(audible_start_frames) = locate_head_audible_start(&mut decoder, sample_rate)? else {
+        return Err("音频窗口为静音或无法测量响度".to_string());
+    };
+    let rate = sample_rate as f64;
+    decoder
+        .seek(audible_start_frames)
+        .map_err(|e| e.to_string())?;
+    let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
+    let mut profile = summarize_loudness_with_k(
+        &window.hop_rms,
+        &window.hop_vocal_rms,
+        Some(&window.hop_k_rms),
         &window.hop_peaks,
         window.envelope_rate,
     )
-    .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
+    .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())?;
+    profile.first_audible += audible_start_frames as f64 / rate;
+    Ok(profile)
 }
 
-/// 分析曲尾响度、峰值与尾静音时长：回看曲尾约 20 秒，定位最后一个可听帧，
-/// 再以该点截取末尾 8 秒作为响度匹配窗口。这样文件末尾的静音既不会被算进响度窗口，
-/// 也能让过渡终点对齐到可听曲尾，而不是文件末尾。
+/// 分析曲尾响度、峰值与尾静音时长：先回看曲尾约 20 秒，定位最后一个可听帧，
+/// 再以该点截取末尾 8 秒作为响度匹配窗口。若最后 20 秒全是尾静音，
+/// 按 20 秒分块向前搜索真正的可听曲尾（上限 120 秒），使长尾静音也能被识别并跳过。
 pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
     let sample_rate = decoder.sample_rate();
@@ -329,17 +432,32 @@ pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
     if total_frames == 0 {
         return Err("frame count unavailable".to_string());
     }
-    let lookback_frames = (sample_rate as f64 * TAIL_LOUDNESS_LOOKBACK_SECS).round() as usize;
+    let rate = sample_rate as f64;
+    let lookback_frames = (rate * TAIL_LOUDNESS_LOOKBACK_SECS).round() as usize;
     let target = total_frames.saturating_sub(lookback_frames);
     decoder.seek(target).map_err(|e| e.to_string())?;
     let window = decode_loudness_window(&mut decoder, TAIL_LOUDNESS_LOOKBACK_SECS)?;
-    summarize_tail_loudness(&window).ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
+    if let Some(profile) = summarize_tail_loudness(&window) {
+        return Ok(profile);
+    }
+    let Some(audible_end_frames) = locate_tail_audible_end(&mut decoder, rate, total_frames)?
+    else {
+        return Err("音频窗口为静音或无法测量响度".to_string());
+    };
+    let profile = decode_tail_loudness_window(&mut decoder, rate, audible_end_frames)?;
+    let trailing_frames = total_frames.saturating_sub(audible_end_frames);
+    Ok(LoudnessProfile {
+        trailing_silence: trailing_frames as f64 / rate,
+        ..profile
+    })
 }
 
 /// 一段音频窗口按 10ms 帧采集的响度序列与解码长度信息。
 struct LoudnessWindow {
     hop_rms: Vec<f32>,
     hop_vocal_rms: Vec<f32>,
+    /// 逐帧 K 加权 RMS；仅用于感知响度匹配的对比与后续切换，不影响旧 `rms`。
+    hop_k_rms: Vec<f32>,
     hop_peaks: Vec<f32>,
     envelope_rate: f64,
     hop_frames: usize,
@@ -425,22 +543,120 @@ fn biquad_common(sample_rate: f64, cutoff_hz: f64, q: f64) -> Option<(f64, f64, 
 const VOCAL_BAND_FILTER_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// 1–4 kHz 人声频段带通滤波器链（二阶高通 + 二阶低通，Butterworth 响应）。
-struct VocalBandFilter {
+pub(crate) struct VocalBandFilter {
     high_pass: Biquad,
     low_pass: Biquad,
 }
 
 impl VocalBandFilter {
-    fn new(sample_rate: f64) -> Option<Self> {
+    pub(crate) fn new(sample_rate: f64) -> Option<Self> {
         Some(Self {
             high_pass: Biquad::high_pass(sample_rate, VOCAL_BAND_LOW_HZ, VOCAL_BAND_FILTER_Q)?,
             low_pass: Biquad::low_pass(sample_rate, VOCAL_BAND_HIGH_HZ, VOCAL_BAND_FILTER_Q)?,
         })
     }
 
-    fn process(&mut self, mono: f64) -> f64 {
+    pub(crate) fn process(&mut self, mono: f64) -> f64 {
         let high = self.high_pass.process(mono);
         self.low_pass.process(high)
+    }
+}
+
+/// ITU-R BS.1770-4 K 加权参数（按采样率用双线性变换生成系数；48kHz 下与标准表一致）。
+const K_WEIGHT_SHELF_F0_HZ: f64 = 1681.974450955533;
+const K_WEIGHT_SHELF_GAIN_DB: f64 = 3.999843853973347;
+const K_WEIGHT_SHELF_Q: f64 = 0.7071752369554196;
+const K_WEIGHT_HIGHPASS_F0_HZ: f64 = 38.13547087602444;
+const K_WEIGHT_HIGHPASS_Q: f64 = 0.5003270373238773;
+
+fn k_weight_shelf(sample_rate: f64) -> Option<Biquad> {
+    if !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return None;
+    }
+    let k = (std::f64::consts::PI * K_WEIGHT_SHELF_F0_HZ / sample_rate).tan();
+    let vh = 10f64.powf(K_WEIGHT_SHELF_GAIN_DB / 20.0);
+    let vb = vh.powf(0.4996667741545416);
+    let k_sq = k * k;
+    let q_term = k / K_WEIGHT_SHELF_Q;
+    let den = 1.0 + q_term + k_sq;
+    let b0 = (vh + vb * q_term + k_sq) / den;
+    let b1 = 2.0 * (k_sq - vh) / den;
+    let b2 = (vh - vb * q_term + k_sq) / den;
+    let a1 = 2.0 * (k_sq - 1.0) / den;
+    let a2 = (1.0 - q_term + k_sq) / den;
+    [b0, b1, b2, a1, a2]
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(Biquad {
+            b0,
+            b1,
+            b2,
+            a1,
+            a2,
+            z1: 0.0,
+            z2: 0.0,
+        })
+}
+
+fn k_weight_highpass(sample_rate: f64) -> Option<Biquad> {
+    if !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return None;
+    }
+    let k = (std::f64::consts::PI * K_WEIGHT_HIGHPASS_F0_HZ / sample_rate).tan();
+    let k_sq = k * k;
+    let q_term = k / K_WEIGHT_HIGHPASS_Q;
+    let den = 1.0 + q_term + k_sq;
+    let a1 = 2.0 * (k_sq - 1.0) / den;
+    let a2 = (1.0 - q_term + k_sq) / den;
+    [a1, a2]
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(Biquad {
+            b0: 1.0,
+            b1: -2.0,
+            b2: 1.0,
+            a1,
+            a2,
+            z1: 0.0,
+            z2: 0.0,
+        })
+}
+
+struct KWeightChannel {
+    shelf: Biquad,
+    high_pass: Biquad,
+}
+
+impl KWeightChannel {
+    fn new(sample_rate: f64) -> Option<Self> {
+        Some(Self {
+            shelf: k_weight_shelf(sample_rate)?,
+            high_pass: k_weight_highpass(sample_rate)?,
+        })
+    }
+
+    fn process(&mut self, sample: f64) -> f64 {
+        let shelved = self.shelf.process(sample);
+        self.high_pass.process(shelved)
+    }
+}
+
+/// 立体声 K 加权滤波器链：左右声道各自先过高架预滤波，再过低频 RLB 高通。
+struct KWeightFilter {
+    left: KWeightChannel,
+    right: KWeightChannel,
+}
+
+impl KWeightFilter {
+    fn new(sample_rate: f64) -> Option<Self> {
+        Some(Self {
+            left: KWeightChannel::new(sample_rate)?,
+            right: KWeightChannel::new(sample_rate)?,
+        })
+    }
+
+    fn process(&mut self, left: f64, right: f64) -> (f64, f64) {
+        (self.left.process(left), self.right.process(right))
     }
 }
 
@@ -460,10 +676,13 @@ fn decode_loudness_window(
     let cap = (max_secs * ENVELOPE_HZ) as usize + 1;
     let mut hop_rms: Vec<f32> = Vec::with_capacity(cap);
     let mut hop_vocal_rms: Vec<f32> = Vec::with_capacity(cap);
+    let mut hop_k_rms: Vec<f32> = Vec::with_capacity(cap);
     let mut hop_peaks: Vec<f32> = Vec::with_capacity(cap);
     let mut vocal_filter = VocalBandFilter::new(rate);
+    let mut k_weight = KWeightFilter::new(rate);
     let mut sum_sq = 0.0f64;
     let mut vocal_sum_sq = 0.0f64;
+    let mut k_sum_sq = 0.0f64;
     let mut hop_peak = 0.0f32;
     let mut count = 0usize;
     let mut total = 0usize;
@@ -510,6 +729,17 @@ fn decode_loudness_window(
                     vocal_sum_sq += filtered * filtered;
                 }
             }
+            if let Some(filter) = k_weight.as_mut() {
+                let left_sample = if left.is_finite() { left } else { 0.0 };
+                let right_sample = if right.is_finite() { right } else { 0.0 };
+                let (k_left, k_right) = filter.process(left_sample, right_sample);
+                if k_left.is_finite() {
+                    k_sum_sq += k_left * k_left;
+                }
+                if k_right.is_finite() {
+                    k_sum_sq += k_right * k_right;
+                }
+            }
             let sample_peak = frame.left.abs().max(frame.right.abs());
             if sample_peak.is_finite() {
                 hop_peak = hop_peak.max(sample_peak);
@@ -519,9 +749,15 @@ fn decode_loudness_window(
             if count >= hop_frames {
                 hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
                 hop_vocal_rms.push((vocal_sum_sq / count as f64).sqrt() as f32);
+                hop_k_rms.push(if k_weight.is_some() {
+                    (k_sum_sq / (2.0 * count as f64)).sqrt() as f32
+                } else {
+                    0.0
+                });
                 hop_peaks.push(hop_peak);
                 sum_sq = 0.0;
                 vocal_sum_sq = 0.0;
+                k_sum_sq = 0.0;
                 hop_peak = 0.0;
                 count = 0;
             }
@@ -533,11 +769,17 @@ fn decode_loudness_window(
     if count > hop_frames / 2 {
         hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
         hop_vocal_rms.push((vocal_sum_sq / count as f64).sqrt() as f32);
+        hop_k_rms.push(if k_weight.is_some() {
+            (k_sum_sq / (2.0 * count as f64)).sqrt() as f32
+        } else {
+            0.0
+        });
         hop_peaks.push(hop_peak);
     }
     Ok(LoudnessWindow {
         hop_rms,
         hop_vocal_rms,
+        hop_k_rms,
         hop_peaks,
         envelope_rate: rate / hop_frames as f64,
         hop_frames,
@@ -548,10 +790,12 @@ fn decode_loudness_window(
 
 /// 汇总逐帧 RMS/人声频段 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧
 /// RMS、人声频段 RMS、窗口真实峰值与首个可听音频位置（按峰值 0.2% 静音门限、连续
-/// 3 帧确认，只跳过真正的前导静音）。
-fn summarize_loudness(
+/// 3 帧确认，只跳过真正的前导静音）。`hop_k_rms` 为可选的逐帧 K 加权 RMS，
+/// 与有效帧门限同步累计为 `perceptual_rms`；缺失时该字段为 0 供调用方回退。
+fn summarize_loudness_with_k(
     hop_rms: &[f32],
     hop_vocal_rms: &[f32],
+    hop_k_rms: Option<&[f32]>,
     hop_peaks: &[f32],
     envelope_rate: f64,
 ) -> Option<LoudnessProfile> {
@@ -560,6 +804,11 @@ fn summarize_loudness(
         || hop_rms.len() != hop_vocal_rms.len()
     {
         return None;
+    }
+    if let Some(k) = hop_k_rms {
+        if k.len() != hop_rms.len() {
+            return None;
+        }
     }
     let peak = hop_peaks
         .iter()
@@ -572,11 +821,13 @@ fn summarize_loudness(
     let gate = (peak * LOUDNESS_GATE_RATIO).max(1e-4);
     let mut energy = 0.0f64;
     let mut vocal_energy = 0.0f64;
+    let mut k_energy = 0.0f64;
     let mut active = 0usize;
-    for ((&frame_rms, &frame_vocal_rms), _) in hop_rms
+    for (index, ((&frame_rms, &frame_vocal_rms), _)) in hop_rms
         .iter()
         .zip(hop_vocal_rms.iter())
         .zip(hop_peaks.iter())
+        .enumerate()
     {
         if !frame_rms.is_finite() || frame_rms < gate {
             continue;
@@ -585,6 +836,11 @@ fn summarize_loudness(
         if frame_vocal_rms.is_finite() && frame_vocal_rms > 0.0 {
             vocal_energy += (frame_vocal_rms as f64) * (frame_vocal_rms as f64);
         }
+        if let Some(k) = hop_k_rms.and_then(|values| values.get(index)) {
+            if k.is_finite() && *k > 0.0 {
+                k_energy += (*k as f64) * (*k as f64);
+            }
+        }
         active += 1;
     }
     if active == 0 {
@@ -592,6 +848,7 @@ fn summarize_loudness(
     }
     let rms = (energy / active as f64).sqrt() as f32;
     let vocal_rms = (vocal_energy / active as f64).sqrt() as f32;
+    let perceptual_rms = (k_energy / active as f64).sqrt() as f32;
     let audible_threshold = (peak * LEADING_SILENCE_RATIO).max(1e-4);
     let is_audible = |v: f32| v.is_finite() && v >= audible_threshold;
     let first_idx = hop_rms
@@ -607,11 +864,22 @@ fn summarize_loudness(
     let profile = LoudnessProfile {
         rms,
         vocal_rms,
+        perceptual_rms: if k_energy > 0.0 { perceptual_rms } else { 0.0 },
         peak,
         first_audible,
         trailing_silence: 0.0,
     };
     profile.is_valid().then_some(profile)
+}
+
+#[cfg(test)]
+fn summarize_loudness(
+    hop_rms: &[f32],
+    hop_vocal_rms: &[f32],
+    hop_peaks: &[f32],
+    envelope_rate: f64,
+) -> Option<LoudnessProfile> {
+    summarize_loudness_with_k(hop_rms, hop_vocal_rms, None, hop_peaks, envelope_rate)
 }
 
 /// 曲尾窗口汇总：按整段回看峰值定位最后一个连续可听点，截取它之前的 8 秒作为响度窗口，
@@ -640,9 +908,10 @@ fn summarize_tail_loudness(window: &LoudnessWindow) -> Option<LoudnessProfile> {
     let window_end = last_idx + 1;
     let window_hops = ((window.envelope_rate * LOUDNESS_WINDOW_SECS).round() as usize).max(1);
     let window_start = window_end.saturating_sub(window_hops);
-    let mut profile = summarize_loudness(
+    let mut profile = summarize_loudness_with_k(
         &window.hop_rms[window_start..window_end],
         &window.hop_vocal_rms[window_start..window_end],
+        Some(&window.hop_k_rms[window_start..window_end]),
         &window.hop_peaks[window_start..window_end],
         window.envelope_rate,
     )?;
@@ -653,10 +922,175 @@ fn summarize_tail_loudness(window: &LoudnessWindow) -> Option<LoudnessProfile> {
     profile.is_valid().then_some(profile)
 }
 
+/// 在一个响度窗口内按与曲首/曲尾相同的静音门限定位连续可听区间：
+/// 返回 `(首个可听 hop, 最后一个可听 hop 的后一位)`；全静音或无效窗口返回 None。
+fn audible_hop_bounds(hop_rms: &[f32], hop_peaks: &[f32]) -> Option<(usize, usize)> {
+    if hop_rms.is_empty() || hop_rms.len() != hop_peaks.len() {
+        return None;
+    }
+    let peak = hop_peaks
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0f32, f32::max);
+    if !peak.is_finite() || peak < SILENCE_PEAK_FLOOR {
+        return None;
+    }
+    let gate = (peak * LEADING_SILENCE_RATIO).max(SILENCE_PEAK_FLOOR);
+    let is_audible = |v: f32| v.is_finite() && v >= gate;
+    let first = hop_rms
+        .windows(3)
+        .position(|frames| frames.iter().all(|&v| is_audible(v)))
+        .or_else(|| hop_rms.iter().position(|&v| is_audible(v)))?;
+    let end = hop_rms
+        .windows(3)
+        .rposition(|frames| frames.iter().all(|&v| is_audible(v)))
+        .map(|start| start + 3)
+        .or_else(|| hop_rms.iter().rposition(|&v| is_audible(v)).map(|i| i + 1))?;
+    (end > first).then_some((first, end))
+}
+
+/// 前 8 秒全静音时，从第 8 秒起按 20 秒分块向后搜索首个可听起点（最多 120 秒），
+/// 返回从曲目起点算起的绝对帧位置。
+fn locate_head_audible_start(
+    decoder: &mut AudioDecoder,
+    sample_rate: u32,
+) -> Result<Option<usize>, String> {
+    let rate = sample_rate as f64;
+    let chunk_frames = ((rate * EDGE_SCAN_CHUNK_SECS).round() as usize).max(1);
+    let max_scan_frames = ((rate * EDGE_SILENCE_SCAN_MAX_SECS).round() as usize).max(1);
+    let first_window_frames = ((rate * LOUDNESS_WINDOW_SECS).round() as usize).max(1);
+    let mut chunk_start = first_window_frames;
+    while chunk_start < max_scan_frames {
+        let want_frames = chunk_frames.min(max_scan_frames - chunk_start);
+        decoder.seek(chunk_start).map_err(|e| e.to_string())?;
+        let window = decode_loudness_window(decoder, want_frames as f64 / rate)?;
+        if window.decoded_frames == 0 {
+            return Ok(None);
+        }
+        if let Some((first_hop, _end)) = audible_hop_bounds(&window.hop_rms, &window.hop_peaks) {
+            let rel_frames = (first_hop as u64)
+                .saturating_mul(window.hop_frames as u64)
+                .min(window.decoded_frames);
+            return Ok(Some(chunk_start + rel_frames as usize));
+        }
+        if window.decoded_frames < want_frames as u64 {
+            return Ok(None);
+        }
+        chunk_start += want_frames;
+    }
+    Ok(None)
+}
+
+/// 从曲尾向曲首按 20 秒分块搜索可听曲尾（最多 120 秒），返回最后一个连续可听帧之后的
+/// 绝对帧位置；全静音或超过扫描上限时返回 None。
+fn locate_tail_audible_end(
+    decoder: &mut AudioDecoder,
+    rate: f64,
+    total_frames: usize,
+) -> Result<Option<usize>, String> {
+    let chunk_frames = ((rate * EDGE_SCAN_CHUNK_SECS).round() as usize).max(1);
+    let scan_limit_frames = ((rate * EDGE_SILENCE_SCAN_MAX_SECS).round() as usize).max(1);
+    let scan_start = total_frames.saturating_sub(scan_limit_frames);
+    let mut chunk_end = total_frames;
+    while chunk_end > scan_start {
+        let chunk_start = chunk_end.saturating_sub(chunk_frames).max(scan_start);
+        let want_frames = chunk_end - chunk_start;
+        decoder.seek(chunk_start).map_err(|e| e.to_string())?;
+        let window = decode_loudness_window(decoder, want_frames as f64 / rate)?;
+        if let Some((_first, end_hop)) = audible_hop_bounds(&window.hop_rms, &window.hop_peaks) {
+            let end_rel_frames = (end_hop as u64)
+                .saturating_mul(window.hop_frames as u64)
+                .min(window.decoded_frames)
+                .min(want_frames as u64);
+            if end_rel_frames > 0 {
+                return Ok(Some(chunk_start + end_rel_frames as usize));
+            }
+        }
+        if chunk_start == scan_start {
+            break;
+        }
+        chunk_end = chunk_start;
+    }
+    Ok(None)
+}
+
+/// 在已定位的可听曲尾前截取末尾 8 秒有效音乐并汇总响度（尾静音由调用方按文件总帧数写入）。
+fn decode_tail_loudness_window(
+    decoder: &mut AudioDecoder,
+    rate: f64,
+    audible_end_frames: usize,
+) -> Result<LoudnessProfile, String> {
+    let window_frames = ((rate * LOUDNESS_WINDOW_SECS).round() as usize).max(1);
+    let start_frames = audible_end_frames.saturating_sub(window_frames);
+    let span_frames = audible_end_frames.saturating_sub(start_frames);
+    if span_frames == 0 {
+        return Err("音频窗口为静音或无法测量响度".to_string());
+    }
+    decoder.seek(start_frames).map_err(|e| e.to_string())?;
+    let window = decode_loudness_window(decoder, span_frames as f64 / rate)?;
+    summarize_loudness_with_k(
+        &window.hop_rms,
+        &window.hop_vocal_rms,
+        Some(&window.hop_k_rms),
+        &window.hop_peaks,
+        window.envelope_rate,
+    )
+    .ok_or_else(|| "音频窗口为静音或无法测量响度".to_string())
+}
+
 /// 解码并分析单个音频文件。失败返回可读原因，由调用方回退。
 pub fn analyze_file(path: &str) -> Result<TrackAnalysis, String> {
     let mut decoder = AudioDecoder::open(path).map_err(|e| e.to_string())?;
-    analyze_decoder(&mut decoder)
+    let sample_rate = decoder.sample_rate();
+    if sample_rate == 0 {
+        return Err("sample rate is zero".to_string());
+    }
+    match analyze_decoder(&mut decoder) {
+        Ok(analysis) => Ok(analysis),
+        Err(first_error) => {
+            // 曲首超过 45 秒分析窗口的长前导静音会导致整窗无足够音乐而失败：
+            // 定位首个可听起点后从该处重新取分析窗，再把时间字段换算回曲目绝对时间。
+            let rate = sample_rate as f64;
+            let Some(audible_start_frames) = locate_head_audible_start(&mut decoder, sample_rate)?
+            else {
+                return Err(first_error);
+            };
+            let audible_start_secs = audible_start_frames as f64 / rate;
+            if audible_start_secs < 1.0 {
+                return Err(first_error);
+            }
+            let actual_frames = decoder
+                .seek(audible_start_frames)
+                .map_err(|e| e.to_string())?;
+            let local = analyze_decoder(&mut decoder).map_err(|_| first_error)?;
+            Ok(shift_track_analysis(local, actual_frames as f64 / rate))
+        }
+    }
+}
+
+fn shift_track_analysis(local: TrackAnalysis, segment_start_secs: f64) -> TrackAnalysis {
+    if !segment_start_secs.is_finite() || segment_start_secs <= 0.0 || local.bpm <= 0.0 {
+        return local;
+    }
+    let period = 60.0 / local.bpm;
+    let absolute_first = segment_start_secs + local.beat_phase;
+    let beat_phase = absolute_first.rem_euclid(period);
+    let q = (absolute_first / period).floor() as i64;
+    let bar_beats = local.bar_beats();
+    let q_mod = q.rem_euclid(bar_beats as i64) as usize;
+    let downbeat_index = ((local.downbeat_index as usize + q_mod) % bar_beats) as u8;
+    TrackAnalysis {
+        bpm: local.bpm,
+        beat_phase,
+        confidence: local.confidence,
+        first_audible: segment_start_secs + local.first_audible,
+        strong_entry: segment_start_secs + local.strong_entry,
+        beats_per_bar: bar_beats as u8,
+        downbeat_index,
+        downbeat_confidence: local.downbeat_confidence,
+        phrase_bars: local.phrase_bars() as u8,
+    }
 }
 
 fn tail_grid_from_local(local: &TrackAnalysis, segment_start_secs: f64) -> Option<BeatGrid> {
@@ -666,17 +1100,20 @@ fn tail_grid_from_local(local: &TrackAnalysis, segment_start_secs: f64) -> Optio
     let period = 60.0 / local.bpm;
     let absolute_first = segment_start_secs + local.beat_phase;
     let beat_phase = absolute_first.rem_euclid(period);
-    // local 的第 k 拍对应全局拍序号 q + k；local 强拍在 k % 4 == local.downbeat_index，
-    // 换算到以绝对相位 beat_phase 为第 0 拍的网格上，强拍序号为 (q + downbeat_index) mod 4。
+    // local 的第 k 拍对应全局拍序号 q + k；local 强拍在 k % bar_beats == local.downbeat_index，
+    // 换算到以绝对相位 beat_phase 为第 0 拍的网格上，强拍序号为 (q + downbeat_index) mod bar_beats。
     let q = (absolute_first / period).floor() as i64;
-    let q_mod = q.rem_euclid(BEATS_PER_BAR as i64) as usize;
-    let downbeat_index = ((local.downbeat_index as usize + q_mod) % BEATS_PER_BAR) as u8;
+    let bar_beats = local.bar_beats();
+    let q_mod = q.rem_euclid(bar_beats as i64) as usize;
+    let downbeat_index = ((local.downbeat_index as usize + q_mod) % bar_beats) as u8;
     Some(BeatGrid {
         bpm: local.bpm,
         beat_phase,
         confidence: local.confidence,
+        beats_per_bar: bar_beats as u8,
         downbeat_index,
         downbeat_confidence: local.downbeat_confidence,
+        phrase_bars: local.phrase_bars() as u8,
     })
 }
 
@@ -700,11 +1137,44 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
     };
     let segment_start_secs = actual_frames as f64 / rate;
     let bands = decode_envelope_bands(&mut decoder, TAIL_ANALYSIS_SECS)?;
+    if let Some(local) =
+        analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
+    {
+        if let Some(grid) = tail_grid_from_local(&local, segment_start_secs) {
+            return Ok(Some(grid));
+        }
+    }
+    if total_frames == 0 {
+        return Ok(None);
+    }
+    // 曲尾 16 秒窗口落在长尾静音里（或只剩很少音乐导致置信度不足）时，
+    // 定位真正的可听曲尾后再重试一次；正常曲目低置信度不重复解码。
+    let Some(audible_end_frames) = locate_tail_audible_end(&mut decoder, rate, total_frames)?
+    else {
+        return Ok(None);
+    };
+    let trailing_gap_frames = total_frames.saturating_sub(audible_end_frames);
+    let retry_min_gap_frames = ((rate * 0.25).round() as usize).max(1);
+    if trailing_gap_frames < retry_min_gap_frames {
+        return Ok(None);
+    }
+    let retry_target = audible_end_frames.saturating_sub(target_window);
+    let retry_actual = if retry_target > 0 {
+        decoder.seek(retry_target).map_err(|e| e.to_string())?
+    } else {
+        0
+    };
+    let span_frames = audible_end_frames.saturating_sub(retry_actual);
+    if span_frames == 0 {
+        return Ok(None);
+    }
+    let span_secs = (span_frames as f64 / rate).min(TAIL_ANALYSIS_SECS);
+    let bands = decode_envelope_bands(&mut decoder, span_secs)?;
     let Some(local) = analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
     else {
         return Ok(None);
     };
-    Ok(tail_grid_from_local(&local, segment_start_secs))
+    Ok(tail_grid_from_local(&local, retry_actual as f64 / rate))
 }
 
 fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> {
@@ -812,7 +1282,7 @@ fn decode_envelope_bands(
 /// 对单频段 RMS 包络做 BPM / 拍点相位分析（仅测试与单频段回归使用）。
 #[cfg(test)]
 pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
-    analyze_bands(envelope, None, &[], rate)
+    analyze_bands(envelope, None, None, rate)
 }
 
 /// 合并全频、低频与中高频起音强度后分析 BPM / 拍点；各频段分别做对数起音与
@@ -823,12 +1293,7 @@ pub fn analyze_multiband_envelope(
     high: &[f32],
     rate: f64,
 ) -> Option<TrackAnalysis> {
-    analyze_bands(
-        full,
-        Some(low),
-        &[(low, LOW_BAND_WEIGHT), (high, HIGH_BAND_WEIGHT)],
-        rate,
-    )
+    analyze_bands(full, Some(low), Some(high), rate)
 }
 
 fn smooth_envelope(envelope: &[f32]) -> Vec<f64> {
@@ -878,80 +1343,313 @@ fn normalized_onset_flux(envelope: &[f32]) -> Option<Vec<f64>> {
     Some(centered.into_iter().map(|v| v / std).collect())
 }
 
-/// 估算 4/4 拍强拍相位：优先使用低频包络（底鼓/贝斯重音）在拍点处的能量，
-/// 对 4 个拍位求平均重音，取最高者；置信度取第一名相对第二名的相对优势。
-/// 样本不足（少于 12 拍）或频段静音时返回 `(0, 0.0)`，调用方不做小节/乐句对齐。
-fn estimate_downbeat(
+/// 拍点同步特征：低频重音、全频能量、高频能量与起音强度，用于拍号/乐句自相似估计。
+#[derive(Debug, Clone, Copy, Default)]
+struct BeatFeatures {
+    low: f64,
+    full: f64,
+    high: f64,
+    onset: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct MeterEstimate {
+    beats_per_bar: u8,
+    downbeat_index: u8,
+    downbeat_confidence: f32,
+}
+
+impl Default for MeterEstimate {
+    fn default() -> Self {
+        Self {
+            beats_per_bar: DEFAULT_BEATS_PER_BAR,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
+        }
+    }
+}
+
+/// 按拍点相位对齐采样各频带在拍点附近 ±1 帧的峰值与起音强度。
+fn collect_beat_features(
     full: &[f32],
     low_band: Option<&[f32]>,
-    rate: f64,
+    high_band: Option<&[f32]>,
+    flux: &[f64],
     period_frames: f64,
     beat_phase_frames: f64,
     first_idx: usize,
-) -> (u8, f32) {
+) -> (usize, Vec<BeatFeatures>) {
     let n = full.len();
-    if n < 4 || rate <= 0.0 || period_frames <= 1.0 {
-        return (0, 0.0);
+    if n < 4 || period_frames <= 1.0 || flux.len() != n {
+        return (0, Vec::new());
     }
-    let has_low = low_band.filter(|band| band.len() == n).and_then(|band| {
+    let smoothed_full = smooth_envelope(full);
+    let smoothed_low = low_band.filter(|band| band.len() == n).and_then(|band| {
         let peak = band.iter().cloned().fold(0.0f32, f32::max);
-        (peak.is_finite() && peak >= 1e-4).then_some(band)
+        (peak.is_finite() && peak >= 1e-4).then(|| smooth_envelope(band))
     });
-    let band = has_low.unwrap_or(full);
-    let smoothed = smooth_envelope(band);
+    let smoothed_high = high_band.filter(|band| band.len() == n).and_then(|band| {
+        let peak = band.iter().cloned().fold(0.0f32, f32::max);
+        (peak.is_finite() && peak >= 1e-4).then(|| smooth_envelope(band))
+    });
     let first_beat_steps = ((first_idx as f64 - beat_phase_frames) / period_frames - 1e-9).ceil();
     if !first_beat_steps.is_finite() {
-        return (0, 0.0);
+        return (0, Vec::new());
     }
-    let mut k = first_beat_steps.max(0.0) as usize;
-    let mut sums = [0.0f64; BEATS_PER_BAR];
-    let mut counts = [0usize; BEATS_PER_BAR];
+    let k_start = first_beat_steps.max(0.0) as usize;
+    let mut features = Vec::new();
+    let mut k = k_start;
     loop {
         let idx_f = beat_phase_frames + k as f64 * period_frames;
         if idx_f >= n as f64 - 1.0 {
             break;
         }
         let center = idx_f.round() as isize;
-        let mut accent = 0.0f64;
+        let peak = |series: &[f64]| -> f64 {
+            let mut value = 0.0f64;
+            for offset in -1isize..=1 {
+                let idx = (center + offset).clamp(0, n as isize - 1) as usize;
+                value = value.max(series[idx]);
+            }
+            value
+        };
+        let low = smoothed_low
+            .as_deref()
+            .map(&peak)
+            .unwrap_or_else(|| peak(&smoothed_full));
+        let high = smoothed_high
+            .as_deref()
+            .map(&peak)
+            .unwrap_or_else(|| peak(&smoothed_full));
+        let mut onset = f64::MIN;
         for offset in -1isize..=1 {
             let idx = (center + offset).clamp(0, n as isize - 1) as usize;
-            accent = accent.max(smoothed[idx]);
+            onset = onset.max(flux[idx]);
         }
-        let slot = k % BEATS_PER_BAR;
-        sums[slot] += accent;
-        counts[slot] += 1;
+        features.push(BeatFeatures {
+            low,
+            full: peak(&smoothed_full),
+            high,
+            onset,
+        });
         k += 1;
     }
-    if counts.iter().sum::<usize>() < 12 || counts.contains(&0) {
-        return (0, 0.0);
+    (k_start, features)
+}
+
+/// 轻量拍号/强拍估计：对 4/4、3/4、6/8（2 个附点四分拍或 6 个八分脉冲）候选拍位
+/// 计算低频重音模板得分，保留可靠性门限；样本不足或重音不清晰时回退默认 4/4 且强拍不可靠。
+fn estimate_meter_and_downbeat(features: &[BeatFeatures], k_start: usize) -> MeterEstimate {
+    if features.len() < 12 {
+        return MeterEstimate::default();
     }
-    let means: [f64; BEATS_PER_BAR] = std::array::from_fn(|i| sums[i] / counts[i] as f64);
-    let mut best_slot = 0usize;
-    let mut best_mean = f64::MIN;
-    for (slot, &mean) in means.iter().enumerate() {
-        if mean > best_mean {
-            best_mean = mean;
-            best_slot = slot;
+    let mut best: Option<(f64, MeterEstimate)> = None;
+    let mut four_four: Option<MeterEstimate> = None;
+    let mut candidates: Vec<(u8, f64, f32)> = Vec::new();
+    // 先评估默认 4/4，得分接近时保持一致行为；6/8 额外要求中拍（第 4 拍）有次级重音证据。
+    for (meter, prior) in [(4u8, 1.0f64), (3, 0.96), (2, 0.75), (6, 0.95)] {
+        let m = meter as usize;
+        let mut sums = vec![0.0f64; m];
+        let mut counts = vec![0usize; m];
+        for (i, feature) in features.iter().enumerate() {
+            let slot = (k_start + i) % m;
+            sums[slot] += feature.low;
+            counts[slot] += 1;
+        }
+        if counts.contains(&0) {
+            continue;
+        }
+        let means: Vec<f64> = sums
+            .iter()
+            .zip(counts.iter())
+            .map(|(&sum, &count)| sum / count as f64)
+            .collect();
+        let mut best_slot = 0usize;
+        let mut best_mean = f64::MIN;
+        for (slot, &mean) in means.iter().enumerate() {
+            if mean > best_mean {
+                best_mean = mean;
+                best_slot = slot;
+            }
+        }
+        let second_mean = means
+            .iter()
+            .enumerate()
+            .filter(|&(slot, _)| slot != best_slot)
+            .map(|(_, &mean)| mean)
+            .fold(f64::MIN, f64::max);
+        if !best_mean.is_finite()
+            || best_mean <= 1e-9
+            || !second_mean.is_finite()
+            || second_mean < 0.0
+        {
+            continue;
+        }
+        let other_mean = (means.iter().sum::<f64>() - best_mean) / (m.saturating_sub(1)) as f64;
+        let contrast = ((best_mean - other_mean) / best_mean).clamp(0.0, 1.0);
+        let mut score = contrast * prior;
+        if meter == 6 {
+            let secondary_slot = (best_slot + 3) % 6;
+            let weak_mean = means
+                .iter()
+                .enumerate()
+                .filter(|&(slot, _)| slot != best_slot && slot != secondary_slot)
+                .map(|(_, &mean)| mean)
+                .sum::<f64>()
+                / 4.0;
+            let secondary_ratio = means[secondary_slot] / best_mean;
+            // 6/8 的中拍（第 4 拍）应明显弱于第一强拍但强于弱拍；若两个拍位一样强，
+            // 更可能是 3/4 拍跨两小节对齐，不给予 6 拍复拍子加分。
+            if secondary_ratio <= 0.75 && means[secondary_slot] > weak_mean * 1.1 {
+                let secondary = ((means[secondary_slot] - weak_mean) / best_mean).clamp(0.0, 1.0);
+                score += 0.25 * secondary;
+            }
+        }
+        let confidence = ((best_mean - second_mean) / best_mean).clamp(0.0, 1.0) as f32;
+        let estimate = MeterEstimate {
+            beats_per_bar: meter,
+            downbeat_index: best_slot as u8,
+            downbeat_confidence: confidence,
+        };
+        candidates.push((meter, contrast, confidence));
+        if meter == DEFAULT_BEATS_PER_BAR {
+            four_four = Some(estimate);
+        }
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score + 1e-9)
+        {
+            best = Some((score, estimate));
         }
     }
-    let second_mean = means
-        .iter()
-        .enumerate()
-        .filter(|&(slot, _)| slot != best_slot)
-        .map(|(_, &mean)| mean)
-        .fold(f64::MIN, f64::max);
-    if !best_mean.is_finite() || best_mean <= 1e-9 || !second_mean.is_finite() || second_mean < 0.0
-    {
-        return (0, 0.0);
+    let mut chosen = best.map(|(_, estimate)| estimate).unwrap_or_default();
+    if chosen.beats_per_bar != DEFAULT_BEATS_PER_BAR {
+        let contrast_of = |meter: u8| {
+            candidates
+                .iter()
+                .find(|(candidate, _, _)| *candidate == meter)
+                .map(|(_, contrast, _)| *contrast)
+                .unwrap_or(0.0)
+        };
+        let non_default_margin = if matches!(chosen.beats_per_bar, 3 | 6) {
+            0.10
+        } else {
+            0.08
+        };
+        // 4/4 流行/电子曲目容易因低频重音或相位抖动被 6 拍模板偶然拟合得略好；
+        // 非 4/4 拍号必须有足够强的单拍对比、可靠强拍差和相对 4/4 的明显优势才采用，
+        // 否则回退到 4/4 候选本身（保留其强拍相位，弱则交给 has_reliable_downbeat 拒绝）。
+        let non_default_contrast = contrast_of(chosen.beats_per_bar);
+        let default_contrast = contrast_of(DEFAULT_BEATS_PER_BAR);
+        if chosen.downbeat_confidence < NON_DEFAULT_METER_MIN_DOWNBEAT_CONFIDENCE
+            || non_default_contrast < default_contrast + non_default_margin
+        {
+            chosen = four_four.unwrap_or_default();
+        }
     }
-    let confidence = ((best_mean - second_mean) / best_mean).clamp(0.0, 1.0) as f32;
-    (best_slot as u8, confidence)
+    chosen
+}
+
+fn normalized_feature_series(values: &[f64]) -> Vec<f64> {
+    let n = values.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mean = values.iter().sum::<f64>() / n as f64;
+    let variance = values
+        .iter()
+        .map(|v| {
+            let d = v - mean;
+            d * d
+        })
+        .sum::<f64>()
+        / n as f64;
+    let std = variance.sqrt();
+    // 小节特征几乎不变时不要用微小数值漂移放大成伪新颖度（否则会把稳定循环误判成 8 小节）。
+    let floor = mean.abs() * 0.05 + 1e-9;
+    if !std.is_finite() || std <= floor {
+        return vec![0.0; n];
+    }
+    values.iter().map(|v| (v - mean) / std).collect()
+}
+
+/// 估计 2/4/8 小节乐句：按强拍对齐聚合每小节的多频带拍点特征，计算相邻小节的新颖度，
+/// 从 8 小节向下逐级检查二分周期是否显著（8→4、4→2、2→1 小节），避免短周期重复被误判成
+/// 更长乐句；证据不足时回退默认 4 小节。
+fn estimate_phrase_bars(
+    features: &[BeatFeatures],
+    k_start: usize,
+    beats_per_bar: u8,
+    downbeat_index: u8,
+) -> u8 {
+    if features.len() < 12 || !SUPPORTED_BEATS_PER_BAR.contains(&beats_per_bar) {
+        return DEFAULT_PHRASE_BARS;
+    }
+    let bar_len = beats_per_bar as usize;
+    let Some(start) =
+        (0..features.len()).find(|&i| (k_start + i) % bar_len == downbeat_index as usize)
+    else {
+        return DEFAULT_PHRASE_BARS;
+    };
+    let bar_count = (features.len() - start) / bar_len;
+    if bar_count < 5 {
+        return DEFAULT_PHRASE_BARS;
+    }
+    let mut dims = vec![vec![0.0f64; bar_count]; 4];
+    for (bar_idx, bar_start) in (start..features.len()).step_by(bar_len).enumerate() {
+        if bar_idx >= bar_count {
+            break;
+        }
+        let mut sums = [0.0f64; 4];
+        for feature in &features[bar_start..bar_start + bar_len] {
+            sums[0] += feature.low;
+            sums[1] += feature.full;
+            sums[2] += feature.high;
+            sums[3] += feature.onset;
+        }
+        for (dim, sum) in sums.iter().enumerate() {
+            dims[dim][bar_idx] = *sum / bar_len as f64;
+        }
+    }
+    for series in &mut dims {
+        *series = normalized_feature_series(series);
+    }
+    let mut novelty = vec![0.0f64; bar_count];
+    for bar_idx in 1..bar_count {
+        let mut sum_sq = 0.0f64;
+        for series in &dims {
+            let diff = series[bar_idx] - series[bar_idx - 1];
+            sum_sq += diff * diff;
+        }
+        novelty[bar_idx] = (sum_sq / dims.len() as f64).sqrt();
+    }
+    let mean = |values: &[f64]| -> f64 { values.iter().sum::<f64>() / values.len() as f64 };
+    for period in [8usize, 4, 2] {
+        let half = period / 2;
+        let high: Vec<f64> = (period..bar_count)
+            .step_by(period)
+            .map(|idx| novelty[idx])
+            .collect();
+        let low: Vec<f64> = (half..bar_count)
+            .step_by(period)
+            .map(|idx| novelty[idx])
+            .collect();
+        if high.len() < 2 || low.len() < 2 {
+            continue;
+        }
+        let high_mean = mean(&high);
+        let low_mean = mean(&low);
+        if high_mean >= 0.12 && high_mean >= low_mean * 1.35 + 0.04 {
+            return period as u8;
+        }
+    }
+    DEFAULT_PHRASE_BARS
 }
 
 fn analyze_bands(
     full: &[f32],
     low_band: Option<&[f32]>,
-    aux: &[(&[f32], f64)],
+    high_band: Option<&[f32]>,
     rate: f64,
 ) -> Option<TrackAnalysis> {
     if !rate.is_finite() || rate <= 0.0 {
@@ -980,30 +1678,26 @@ fn analyze_bands(
     // 各频段独立做对数起音与标准化后加权融合；辅助频段静音或不足时自动跳过。
     let full_flux = normalized_onset_flux(full)?;
     let mut flux = vec![0.0f64; n];
-    if aux.is_empty() {
-        flux.copy_from_slice(&full_flux);
-    } else {
-        let mut total_weight = FULL_BAND_WEIGHT;
-        for (i, v) in full_flux.iter().enumerate() {
-            flux[i] += FULL_BAND_WEIGHT * v;
-        }
-        for (band, weight) in aux {
-            if band.len() != n || !weight.is_finite() || *weight <= 0.0 {
-                continue;
-            }
-            if let Some(band_flux) = normalized_onset_flux(band) {
-                total_weight += *weight;
-                for (i, v) in band_flux.iter().enumerate() {
-                    flux[i] += *weight * v;
-                }
+    let mut total_weight = FULL_BAND_WEIGHT;
+    for (i, v) in full_flux.iter().enumerate() {
+        flux[i] += FULL_BAND_WEIGHT * v;
+    }
+    for (band, weight) in [(low_band, LOW_BAND_WEIGHT), (high_band, HIGH_BAND_WEIGHT)] {
+        let Some(band) = band.filter(|band| band.len() == n) else {
+            continue;
+        };
+        if let Some(band_flux) = normalized_onset_flux(band) {
+            total_weight += weight;
+            for (i, v) in band_flux.iter().enumerate() {
+                flux[i] += weight * v;
             }
         }
-        if total_weight <= 0.0 {
-            return None;
-        }
-        for value in &mut flux {
-            *value /= total_weight;
-        }
+    }
+    if total_weight <= 0.0 {
+        return None;
+    }
+    for value in &mut flux {
+        *value /= total_weight;
     }
 
     let flux_mean = flux.iter().sum::<f64>() / n as f64;
@@ -1174,13 +1868,21 @@ fn analyze_bands(
         .unwrap_or(first_idx);
     let strong_entry = (strong_idx as f64 / rate).max(first_audible);
 
-    let (downbeat_index, downbeat_confidence) = estimate_downbeat(
+    let (k_start, beat_features) = collect_beat_features(
         full,
         low_band,
-        rate,
+        high_band,
+        &flux,
         period_frames,
         beat_phase * rate,
         first_idx,
+    );
+    let meter = estimate_meter_and_downbeat(&beat_features, k_start);
+    let phrase_bars = estimate_phrase_bars(
+        &beat_features,
+        k_start,
+        meter.beats_per_bar,
+        meter.downbeat_index,
     );
     Some(TrackAnalysis {
         bpm,
@@ -1188,8 +1890,10 @@ fn analyze_bands(
         beat_phase,
         first_audible,
         strong_entry,
-        downbeat_index,
-        downbeat_confidence,
+        beats_per_bar: meter.beats_per_bar,
+        downbeat_index: meter.downbeat_index,
+        downbeat_confidence: meter.downbeat_confidence,
+        phrase_bars,
     })
 }
 
@@ -1243,6 +1947,137 @@ pub fn tempo_compatible_overlap_secs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 构造三频带合成律动：每拍在 low/high 上放脉冲（下一帧 0.35 衰减），
+    /// `bar_levels` 按小节循环缩放整拍振幅，用于制造 2/4/8 小节的新颖度边界。
+    fn synthetic_groove(
+        bpm: f64,
+        phase: f64,
+        secs: f64,
+        low_slots: &[f64],
+        high_slots: &[f64],
+        bar_levels: &[f64],
+    ) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+        assert_eq!(low_slots.len(), high_slots.len());
+        let rate = ENVELOPE_HZ;
+        let n = (secs * rate) as usize;
+        let mut low = vec![0.02f32; n];
+        let mut high = vec![0.02f32; n];
+        let period = 60.0 / bpm;
+        let mut t = phase;
+        let mut beat = 0usize;
+        while t < secs {
+            let idx = (t * rate).round() as usize;
+            if idx < n {
+                let slot = beat % low_slots.len();
+                let bar = beat / low_slots.len();
+                let level = bar_levels[bar % bar_levels.len()];
+                let low_impulse = (low_slots[slot] * level).max(0.02);
+                let high_impulse = (high_slots[slot] * level).max(0.02);
+                low[idx] = low_impulse as f32;
+                high[idx] = high_impulse as f32;
+                if idx + 1 < n {
+                    low[idx + 1] = (low_impulse * 0.35).max(0.02) as f32;
+                    high[idx + 1] = (high_impulse * 0.35).max(0.02) as f32;
+                }
+            }
+            beat += 1;
+            t += period;
+        }
+        let full: Vec<f32> = low
+            .iter()
+            .zip(high.iter())
+            .map(|(l, h)| ((l * l + h * h) as f64).sqrt() as f32)
+            .collect();
+        (full, low, high)
+    }
+
+    fn analyze_groove(
+        bpm: f64,
+        low_slots: &[f64],
+        high_slots: &[f64],
+        bar_levels: &[f64],
+    ) -> TrackAnalysis {
+        let (full, low, high) =
+            synthetic_groove(bpm, 0.25, 30.0, low_slots, high_slots, bar_levels);
+        analyze_multiband_envelope(&full, &low, &high, ENVELOPE_HZ).expect("groove analyzable")
+    }
+
+    fn biquad_magnitude_at(filter: &Biquad, sample_rate: f64, freq: f64) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * freq / sample_rate;
+        let (cos_w, sin_w) = (w.cos(), w.sin());
+        let (cos_2w, sin_2w) = ((2.0 * w).cos(), (2.0 * w).sin());
+        let num_re = filter.b0 + filter.b1 * cos_w + filter.b2 * cos_2w;
+        let num_im = -filter.b1 * sin_w - filter.b2 * sin_2w;
+        let den_re = 1.0 + filter.a1 * cos_w + filter.a2 * cos_2w;
+        let den_im = -filter.a1 * sin_w - filter.a2 * sin_2w;
+        ((num_re * num_re + num_im * num_im) / (den_re * den_re + den_im * den_im)).sqrt()
+    }
+
+    #[test]
+    fn k_weighting_matches_bs1770_coefficients_and_shapes_spectrum() {
+        let shelf = k_weight_shelf(48_000.0).expect("shelf");
+        assert!((shelf.b0 - 1.53512485958697).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.b1 + 2.69169618940638).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.b2 - 1.19839281085285).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.a1 + 1.69065929318241).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.a2 - 0.73248077421585).abs() < 1e-6, "{shelf:?}");
+        let high_pass = k_weight_highpass(48_000.0).expect("highpass");
+        assert_eq!(high_pass.b0, 1.0);
+        assert_eq!(high_pass.b1, -2.0);
+        assert_eq!(high_pass.b2, 1.0);
+        assert!(
+            (high_pass.a1 + 1.99004745483398).abs() < 1e-5,
+            "{high_pass:?}"
+        );
+        assert!(
+            (high_pass.a2 - 0.99007225036621).abs() < 1e-5,
+            "{high_pass:?}"
+        );
+
+        let filter = KWeightFilter::new(48_000.0).expect("k filter");
+        let mag_at = |freq: f64| {
+            biquad_magnitude_at(&filter.left.shelf, 48_000.0, freq)
+                * biquad_magnitude_at(&filter.left.high_pass, 48_000.0, freq)
+        };
+        let low = mag_at(40.0);
+        let mid = mag_at(1_000.0);
+        let high = mag_at(10_000.0);
+        assert!(low < mid * 0.5, "40Hz {low} should be below 1kHz {mid}");
+        assert!(high > mid * 1.2, "10kHz {high} should be above 1kHz {mid}");
+        assert!(KWeightFilter::new(0.0).is_none());
+    }
+
+    #[test]
+    fn perceptual_loudness_uses_active_frames_and_falls_back_when_missing() {
+        let rms = [0.2f32, 0.0001, 0.4, 0.4];
+        let vocal = [0.1f32; 4];
+        let peaks = [0.8f32; 4];
+        let k = [0.1f32, 9.0, 0.5, 0.5];
+        let profile =
+            summarize_loudness_with_k(&rms, &vocal, Some(&k), &peaks, 100.0).expect("有效响度");
+        let expected = ((0.01 + 0.25 + 0.25) / 3.0f64).sqrt() as f32;
+        assert!(
+            (profile.perceptual_rms - expected).abs() < 1e-6,
+            "{profile:?}"
+        );
+        assert!(profile.rms > 0.2, "{profile:?}");
+        let fallback = summarize_loudness(&rms, &vocal, &peaks, 100.0).expect("回退响度");
+        assert_eq!(fallback.perceptual_rms, 0.0);
+        assert!(summarize_loudness_with_k(&rms, &vocal, Some(&k[..2]), &peaks, 100.0).is_none());
+    }
+
+    #[test]
+    fn loudness_fixture_reports_perceptual_rms() {
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixture = manifest_dir.join("tests/fixtures/audio/pcm.aiff");
+        let path = fixture.to_string_lossy().to_string();
+        let head = analyze_head_loudness(&path).expect("head loudness");
+        assert!(head.is_valid(), "{head:?}");
+        assert!(head.perceptual_rms > 0.0, "{head:?}");
+        let tail = analyze_tail_loudness(&path).expect("tail loudness");
+        assert!(tail.perceptual_rms > 0.0, "{tail:?}");
+    }
 
     #[test]
     fn loudness_summary_gates_silence_keeps_peak_and_finds_first_audible() {
@@ -1298,9 +2133,11 @@ mod tests {
     fn loudness_window(rms: Vec<f32>, peaks: Vec<f32>) -> LoudnessWindow {
         let hops = rms.len() as u64;
         let vocal = rms.iter().map(|v| v * 0.5).collect();
+        let k_weighted = vec![0.0; rms.len()];
         LoudnessWindow {
             hop_rms: rms,
             hop_vocal_rms: vocal,
+            hop_k_rms: k_weighted,
             hop_peaks: peaks,
             envelope_rate: 100.0,
             hop_frames: 480,
@@ -1398,6 +2235,138 @@ mod tests {
             t += period;
         }
         env
+    }
+
+    fn click_pcm(bpm: f64, phase_secs: f64, secs: f64, rate: u32) -> Vec<f32> {
+        let rate_f = rate as f64;
+        let n = (secs * rate_f) as usize;
+        let mut samples = vec![0.0f32; n];
+        for (i, sample) in samples.iter_mut().enumerate() {
+            let t = i as f64 / rate_f;
+            *sample = (0.02 * (2.0 * std::f64::consts::PI * 220.0 * t).sin()) as f32;
+        }
+        let period = 60.0 / bpm;
+        let click_len = (0.025 * rate_f) as usize;
+        let mut t = phase_secs;
+        while t < secs {
+            let start = (t * rate_f).round() as usize;
+            for offset in 0..click_len {
+                let idx = start + offset;
+                if idx >= n {
+                    break;
+                }
+                let elapsed = offset as f64 / rate_f;
+                let decay = (-elapsed * 50.0).exp();
+                let burst = 0.85 * decay * (2.0 * std::f64::consts::PI * 120.0 * elapsed).sin();
+                samples[idx] = (samples[idx] as f64 + burst) as f32;
+            }
+            t += period;
+        }
+        samples
+    }
+
+    fn write_stereo_wav(path: &std::path::Path, sample_rate: u32, mono: &[f32]) {
+        let mut data = Vec::with_capacity(mono.len() * 4);
+        for &sample in mono {
+            let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+            data.extend_from_slice(&value.to_le_bytes());
+            data.extend_from_slice(&value.to_le_bytes());
+        }
+        let data_len = data.len() as u32;
+        let mut bytes = Vec::with_capacity(44 + data.len());
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate.to_le_bytes());
+        bytes.extend_from_slice(&(sample_rate * 4).to_le_bytes());
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_len.to_le_bytes());
+        bytes.extend_from_slice(&data);
+        std::fs::write(path, bytes).expect("write wav fixture");
+    }
+
+    #[test]
+    fn tail_loudness_and_tail_beat_scan_long_trailing_silence() {
+        const RATE: u32 = 12_000;
+        const MUSIC_SECS: f64 = 16.0;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        for silence_secs in [0u32, 5, 15, 30, 60] {
+            let mut samples = click_pcm(120.0, 0.1, MUSIC_SECS, RATE);
+            samples.resize(samples.len() + silence_secs as usize * RATE as usize, 0.0);
+            let path_buf = tmp.path().join(format!("tail-silence-{silence_secs}.wav"));
+            write_stereo_wav(&path_buf, RATE, &samples);
+            let path = path_buf.to_string_lossy().to_string();
+
+            let tail = analyze_tail_loudness(&path)
+                .unwrap_or_else(|err| panic!("{silence_secs}s 尾静音应可测量：{err}"));
+            assert!(
+                (tail.trailing_silence - silence_secs as f64).abs() < 0.15,
+                "{silence_secs}s 尾静音识别偏差：{tail:?}"
+            );
+            assert!(tail.is_valid(), "{silence_secs}s profile invalid: {tail:?}");
+
+            let grid = analyze_tail_beat(&path)
+                .unwrap_or_else(|err| panic!("{silence_secs}s 尾静音 tail beat 失败：{err}"))
+                .unwrap_or_else(|| panic!("{silence_secs}s 尾静音应定位到可听曲尾拍点"));
+            assert!(
+                (grid.bpm - 120.0).abs() < 2.0,
+                "{silence_secs}s expected ~120 BPM, got {grid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn head_loudness_scans_long_leading_silence() {
+        const RATE: u32 = 12_000;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut samples = vec![0.0f32; 30 * RATE as usize];
+        samples.extend(click_pcm(120.0, 0.1, 16.0, RATE));
+        let path_buf = tmp.path().join("head-silence-30.wav");
+        write_stereo_wav(&path_buf, RATE, &samples);
+        let path = path_buf.to_string_lossy().to_string();
+
+        let head = analyze_head_loudness(&path).expect("30s 前导静音后应能测量曲首响度");
+        assert!(head.is_valid(), "{head:?}");
+        assert!(
+            (head.first_audible - 30.0).abs() < 0.15,
+            "first_audible {} vs 30s: {head:?}",
+            head.first_audible
+        );
+        assert!(head.rms > 0.005, "{head:?}");
+    }
+
+    #[test]
+    fn beat_analysis_scans_long_leading_silence() {
+        const RATE: u32 = 12_000;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut samples = vec![0.0f32; 60 * RATE as usize];
+        samples.extend(click_pcm(120.0, 0.1, 20.0, RATE));
+        let path_buf = tmp.path().join("beat-head-silence-60.wav");
+        write_stereo_wav(&path_buf, RATE, &samples);
+        let path = path_buf.to_string_lossy().to_string();
+
+        let analysis = analyze_file(&path).expect("60s 前导静音后应能分析节拍");
+        assert!(
+            (analysis.bpm - 120.0).abs() < 2.0,
+            "expected ~120 BPM, got {analysis:?}"
+        );
+        assert!(
+            (analysis.first_audible - 60.0).abs() < 0.2,
+            "first_audible {} vs 60s: {analysis:?}",
+            analysis.first_audible
+        );
+        let phase_delta = (analysis.beat_phase - 0.1).abs();
+        assert!(
+            phase_delta < 0.08,
+            "beat_phase {} vs 0.1: {analysis:?}",
+            analysis.beat_phase
+        );
     }
 
     #[test]
@@ -1581,8 +2550,358 @@ mod tests {
     }
 
     #[test]
+    fn detects_three_four_waltz_meter_and_bar_alignment() {
+        let result = analyze_groove(120.0, &[1.0, 0.15, 0.15], &[0.35, 0.35, 0.35], &[1.0]);
+        println!(
+            "WALTZ bpm={:.2} meter={} downbeat={} conf={:.3} phrase_bars={}",
+            result.bpm,
+            result.beats_per_bar,
+            result.downbeat_index,
+            result.downbeat_confidence,
+            result.phrase_bars
+        );
+        assert!((result.bpm - 120.0).abs() < 0.5, "bpm {}", result.bpm);
+        assert_eq!(result.beats_per_bar, 3);
+        assert_eq!(result.downbeat_index, 0);
+        assert!(result.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE);
+        assert_eq!(result.phrase_bars, 4);
+        let grid = result.beat_grid();
+        assert!(grid.has_reliable_downbeat());
+        let downbeat = grid.downbeat_at_or_after(0.0).expect("downbeat");
+        let bar_period = grid.beat_period() * 3.0;
+        let delta = (downbeat - 0.25).rem_euclid(bar_period);
+        assert!(
+            delta < 0.08 || delta > bar_period - 0.08,
+            "downbeat {downbeat} not on waltz bar grid"
+        );
+        let phrase = grid.phrase_start_at_or_after(0.0).expect("phrase");
+        let next = grid
+            .phrase_start_at_or_after(phrase + 0.01)
+            .expect("next phrase");
+        assert!((next - phrase - bar_period * 4.0).abs() < 0.08);
+    }
+
+    #[test]
+    fn detects_six_eight_in_two_and_six_pulse_forms() {
+        let six_pulse = analyze_groove(
+            120.0,
+            &[1.0, 0.12, 0.12, 0.45, 0.12, 0.12],
+            &[0.35; 6],
+            &[1.0],
+        );
+        println!(
+            "SIX_EIGHT_PULSE bpm={:.2} meter={} downbeat={} conf={:.3} phrase_bars={}",
+            six_pulse.bpm,
+            six_pulse.beats_per_bar,
+            six_pulse.downbeat_index,
+            six_pulse.downbeat_confidence,
+            six_pulse.phrase_bars
+        );
+        assert!((six_pulse.bpm - 120.0).abs() < 0.5, "bpm {}", six_pulse.bpm);
+        assert_eq!(six_pulse.beats_per_bar, 6);
+        assert_eq!(six_pulse.downbeat_index, 0);
+        assert!(six_pulse.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE);
+        let grid = six_pulse.beat_grid();
+        let bar_period = grid.beat_period() * 6.0;
+        let downbeat = grid.downbeat_at_or_after(0.0).expect("downbeat");
+        let delta = (downbeat - 0.25).rem_euclid(bar_period);
+        assert!(
+            delta < 0.08 || delta > bar_period - 0.08,
+            "6-pulse downbeat {downbeat} off bar grid"
+        );
+
+        let compound = analyze_groove(90.0, &[1.0, 0.15], &[0.35, 0.35], &[1.0]);
+        println!(
+            "SIX_EIGHT_COMPOUND bpm={:.2} meter={} downbeat={} conf={:.3} phrase_bars={}",
+            compound.bpm,
+            compound.beats_per_bar,
+            compound.downbeat_index,
+            compound.downbeat_confidence,
+            compound.phrase_bars
+        );
+        assert!((compound.bpm - 90.0).abs() < 0.5, "bpm {}", compound.bpm);
+        assert_eq!(compound.beats_per_bar, 2);
+        assert_eq!(compound.downbeat_index, 0);
+        let grid = compound.beat_grid();
+        assert!(grid.has_reliable_downbeat());
+        let bar_period = grid.beat_period() * 2.0;
+        let downbeat = grid.downbeat_at_or_after(0.0).expect("downbeat");
+        let delta = (downbeat - 0.25).rem_euclid(bar_period);
+        assert!(
+            delta < 0.08 || delta > bar_period - 0.08,
+            "compound downbeat {downbeat} off bar grid"
+        );
+        assert_eq!(grid.phrase_beats(), 2 * grid.phrase_bars());
+    }
+
+    #[test]
+    fn adaptive_phrase_length_detects_two_four_and_eight_bars() {
+        let make = |bar_levels: &[f64]| {
+            let (full, low, high) = synthetic_groove(
+                120.0,
+                0.25,
+                46.0,
+                &[1.0, 0.15, 0.15, 0.15],
+                &[0.35, 0.35, 0.35, 0.35],
+                bar_levels,
+            );
+            analyze_multiband_envelope(&full, &low, &high, ENVELOPE_HZ).expect("analyzable")
+        };
+        let two = make(&[0.2, 0.2, 0.9, 0.9, 0.2, 0.2, 0.9, 0.9]);
+        assert_eq!(two.beats_per_bar, 4);
+        assert_eq!(two.phrase_bars, 2, "2-bar pattern got {}", two.phrase_bars);
+        let four = make(&[0.2, 0.2, 0.2, 0.2, 0.9, 0.9, 0.9, 0.9]);
+        assert_eq!(
+            four.phrase_bars, 4,
+            "4-bar pattern got {}",
+            four.phrase_bars
+        );
+        let eight = make(&[
+            0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9,
+        ]);
+        assert_eq!(
+            eight.phrase_bars, 8,
+            "8-bar pattern got {}",
+            eight.phrase_bars
+        );
+        let grid = eight.beat_grid();
+        let phrase = grid.phrase_start_at_or_after(0.0).expect("phrase");
+        let next = grid.phrase_start_at_or_after(phrase + 0.01).expect("next");
+        assert!((next - phrase - grid.beat_period() * 4.0 * 8.0).abs() < 0.08);
+    }
+
+    #[test]
+    fn labeled_meter_phrase_suite_quantifies_hit_wrong_and_fallback_rates() {
+        struct Case {
+            name: &'static str,
+            bpm: f64,
+            low: &'static [f64],
+            high: &'static [f64],
+            bar_levels: &'static [f64],
+            expected_meter: Option<u8>,
+            expected_phrase: Option<u8>,
+        }
+        let cases = [
+            Case {
+                name: "pop_100_4_4_4bar",
+                bpm: 100.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "pop_120_4_4_4bar",
+                bpm: 120.0,
+                low: &[1.0, 0.2, 0.2, 0.2],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "dance_132_4_4_kick13_4bar",
+                bpm: 132.0,
+                low: &[1.0, 0.18, 0.65, 0.18],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "rock_112_4_4_kick13_4bar",
+                bpm: 112.0,
+                low: &[1.0, 0.18, 0.55, 0.18],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "fast_150_4_4_4bar",
+                bpm: 150.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "waltz_90_3_4_4bar",
+                bpm: 90.0,
+                low: &[1.0, 0.15, 0.15],
+                high: &[0.35; 3],
+                bar_levels: &[1.0],
+                expected_meter: Some(3),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "waltz_108_3_4_4bar",
+                bpm: 108.0,
+                low: &[1.0, 0.12, 0.12],
+                high: &[0.35; 3],
+                bar_levels: &[1.0],
+                expected_meter: Some(3),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "waltz_124_3_4_4bar",
+                bpm: 124.0,
+                low: &[1.0, 0.15, 0.15],
+                high: &[0.35; 3],
+                bar_levels: &[1.0],
+                expected_meter: Some(3),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_compound_84_2beat_4bar",
+                bpm: 84.0,
+                low: &[1.0, 0.15],
+                high: &[0.35; 2],
+                bar_levels: &[1.0],
+                expected_meter: Some(2),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_compound_92_2beat_4bar",
+                bpm: 92.0,
+                low: &[1.0, 0.15],
+                high: &[0.35; 2],
+                bar_levels: &[1.0],
+                expected_meter: Some(2),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_pulse_116_6beat_4bar",
+                bpm: 116.0,
+                low: &[1.0, 0.12, 0.12, 0.45, 0.12, 0.12],
+                high: &[0.35; 6],
+                bar_levels: &[1.0],
+                expected_meter: Some(6),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_pulse_132_6beat_4bar",
+                bpm: 132.0,
+                low: &[1.0, 0.12, 0.12, 0.45, 0.12, 0.12],
+                high: &[0.35; 6],
+                bar_levels: &[1.0],
+                expected_meter: Some(6),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "pop_118_4_4_2bar",
+                bpm: 118.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[0.2, 0.2, 0.9, 0.9, 0.2, 0.2, 0.9, 0.9],
+                expected_meter: Some(4),
+                expected_phrase: Some(2),
+            },
+            Case {
+                name: "pop_120_4_4_8bar",
+                bpm: 120.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[
+                    0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9,
+                ],
+                expected_meter: Some(4),
+                expected_phrase: Some(8),
+            },
+            Case {
+                name: "flat_4_4_ambiguous_fallback",
+                bpm: 120.0,
+                low: &[0.5, 0.5, 0.5, 0.5],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: None,
+                expected_phrase: None,
+            },
+        ];
+        let mut hits = 0usize;
+        let mut wrong = 0usize;
+        let mut fallback = 0usize;
+        let mut expected_fallback_fallback = 0usize;
+        for case in &cases {
+            let (full, low, high) =
+                synthetic_groove(case.bpm, 0.25, 46.0, case.low, case.high, case.bar_levels);
+            let result = analyze_multiband_envelope(&full, &low, &high, ENVELOPE_HZ)
+                .unwrap_or_else(|| panic!("{} not analyzable", case.name));
+            let grid = result.beat_grid();
+            let reliable = grid.has_reliable_downbeat();
+            let aligned_downbeat = grid
+                .downbeat_at_or_after(0.0)
+                .map(|t| {
+                    let bar_period = grid.beat_period() * case.expected_meter.unwrap_or(4) as f64;
+                    let delta = (t - 0.25).rem_euclid(bar_period);
+                    delta < 0.08 || delta > bar_period - 0.08
+                })
+                .unwrap_or(false);
+            let is_hit = reliable
+                && case.expected_meter == Some(result.beats_per_bar)
+                && case.expected_phrase == Some(result.phrase_bars)
+                && aligned_downbeat;
+            if case.expected_meter.is_none() {
+                if !reliable {
+                    fallback += 1;
+                    expected_fallback_fallback += 1;
+                } else {
+                    wrong += 1;
+                }
+                println!(
+                    "LABELED meter_phrase {} bpm={:.1} meter={} phrase={} reliable_downbeat={} expected=fallback",
+                    case.name, result.bpm, result.beats_per_bar, result.phrase_bars, reliable
+                );
+                continue;
+            }
+            if !reliable {
+                fallback += 1;
+            } else if is_hit {
+                hits += 1;
+            } else {
+                wrong += 1;
+            }
+            println!(
+                "LABELED meter_phrase {} bpm={:.1} meter={} downbeat={} conf={:.2} phrase={} reliable_downbeat={} hit={}",
+                case.name,
+                result.bpm,
+                result.beats_per_bar,
+                result.downbeat_index,
+                result.downbeat_confidence,
+                result.phrase_bars,
+                reliable,
+                is_hit
+            );
+        }
+        let total = cases.len() as f64;
+        let hit_rate = hits as f64 / total;
+        let wrong_rate = wrong as f64 / total;
+        let fallback_rate = fallback as f64 / total;
+        println!(
+            "LABELED_SUMMARY total={} hits={} wrong={} fallback={} hit_rate={:.3} wrong_rate={:.3} fallback_rate={:.3}",
+            cases.len(),
+            hits,
+            wrong,
+            fallback,
+            hit_rate,
+            wrong_rate,
+            fallback_rate
+        );
+        assert!(hit_rate >= 0.85, "hit_rate {hit_rate}");
+        assert!(wrong_rate <= 0.15, "wrong_rate {wrong_rate}");
+        assert!(
+            fallback_rate <= 0.15,
+            "fallback_rate {fallback_rate} expected_fallback_fallback={expected_fallback_fallback}"
+        );
+    }
+
+    #[test]
     fn tail_grid_records_downbeat_slot_in_absolute_grid() {
         let local = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm: 120.0,
             confidence: 0.5,
             beat_phase: 0.25,
@@ -1611,6 +2930,8 @@ mod tests {
     #[test]
     fn tail_grid_converts_local_phase_to_absolute_time() {
         let local = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm: 120.0,
             confidence: 0.5,
             beat_phase: 0.25,
@@ -1626,6 +2947,8 @@ mod tests {
         assert!((grid.time_to_next_beat(10.0) - 0.25).abs() < 1e-9);
         assert!(tail_grid_from_local(&local, -1.0).is_none());
         let unreliable = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             confidence: 0.0,
             ..local
         };
@@ -1635,6 +2958,8 @@ mod tests {
     #[test]
     fn beat_grid_helpers_work() {
         let analysis = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm: 120.0,
             confidence: 0.5,
             beat_phase: 0.25,

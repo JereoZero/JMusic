@@ -42,6 +42,12 @@ pub fn get_logs_as_text() -> Result<ApiResponse<String>, String> {
     let mut output = String::new();
     let _ = writeln!(&mut output, "=== JlocalMusic 日志 ===");
     let _ = writeln!(&mut output, "应用版本: v{}", env!("CARGO_PKG_VERSION"));
+    #[cfg(feature = "aura-beta")]
+    let _ = writeln!(
+        &mut output,
+        "Aura 开发号: {}",
+        crate::branding::AURA_DEV_VERSION
+    );
     let _ = writeln!(&mut output, "平台: {}", std::env::consts::OS);
     let _ = writeln!(&mut output, "架构: {}", std::env::consts::ARCH);
     match app_log::get_log_file_path() {
@@ -187,6 +193,12 @@ pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
         chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
     );
     let _ = writeln!(&mut output, "应用版本: v{}", env!("CARGO_PKG_VERSION"));
+    #[cfg(feature = "aura-beta")]
+    let _ = writeln!(
+        &mut output,
+        "Aura 开发号: {}",
+        crate::branding::AURA_DEV_VERSION
+    );
     let _ = writeln!(
         &mut output,
         "系统: {} {}",
@@ -347,6 +359,11 @@ mod tests {
         ]);
         assert!(report.contains("JlocalMusic 诊断信息"));
         assert!(report.contains(env!("CARGO_PKG_VERSION")));
+        #[cfg(feature = "aura-beta")]
+        assert!(report.contains(&format!(
+            "Aura 开发号: {}",
+            crate::branding::AURA_DEV_VERSION
+        )));
         assert!(report.contains("当前会话内存日志"));
         assert!(report.contains("持久化日志"));
         assert!(report.contains("操作日志（最近 500 条）"));

@@ -48,6 +48,10 @@ mod platform {
         Ok(false)
     }
 
+    pub async fn reveal_main(_app: AppHandle) -> Result<bool, String> {
+        Ok(false)
+    }
+
     pub async fn progress(_app: AppHandle, _position: f64, _duration: f64) -> Result<bool, String> {
         Ok(false)
     }
@@ -68,10 +72,15 @@ mod platform {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::{NSRect, NSString};
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
     use std::path::PathBuf;
+    use std::sync::Mutex;
     use std::sync::OnceLock;
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
 
     type InitFn = unsafe extern "C" fn(Option<extern "C" fn(*const c_char)>) -> c_int;
     type JsonFn = unsafe extern "C" fn(*const c_char) -> c_int;
@@ -105,7 +114,7 @@ mod platform {
         let action = unsafe { CStr::from_ptr(payload) }
             .to_string_lossy()
             .into_owned();
-        let value = serde_json::from_str::<serde_json::Value>(&action)
+        let mut value = serde_json::from_str::<serde_json::Value>(&action)
             .unwrap_or_else(|_| serde_json::json!({ "action": action }));
         // Swift 侧调试日志通过同一回调回传（不发给前端），用于补齐拖动/缩放等只能由原生侧观测的事件。
         if value.get("action").and_then(|v| v.as_str()) == Some("log") {
@@ -113,6 +122,16 @@ mod platform {
                 tracing::info!("macOS 原生 Mini: {message}");
             }
             return;
+        }
+        // 退出动作附带 Swift 面板 frame；这里补上进入 Mini 前记录的主窗 frame，
+        // 让前端按 Mini 相对主窗的位置计算方向性展开锚点（两端均为 Cocoa 屏幕坐标）。
+        if value.get("action").and_then(|v| v.as_str()) == Some("exit") {
+            let saved = *MAIN_FRAME.lock().unwrap_or_else(|e| e.into_inner());
+            if let (Some(frame), Some(object)) = (saved, value.as_object_mut()) {
+                object
+                    .entry("mainFrame".to_string())
+                    .or_insert_with(|| frame_json(frame));
+            }
         }
         tracing::info!("macOS 原生 Mini 动作: {action}");
         if let Some(app) = APP_HANDLE.get() {
@@ -238,6 +257,11 @@ mod platform {
     }
 
     pub fn init(app: &AppHandle) {
+        // Aura 使用 React Mini，不加载原生 SwiftUI Mini dylib，避免多余的原生覆盖层参与运行
+        if cfg!(feature = "aura-beta") {
+            tracing::info!("Aura 使用 React Mini，跳过 macOS 原生 Mini 初始化");
+            return;
+        }
         let _ = APP_HANDLE.set(app.clone());
         let result = LIB.get_or_init(load_library);
         match result {
@@ -283,6 +307,90 @@ mod platform {
         }
     }
 
+    /// 主窗口进入原生 Mini 时的退场淡出时长（easeOut，快速让出）。
+    /// Swift 面板入场 340ms：延迟 40ms 后才淡入 220ms，两边只保留短重叠，减少双重曝光。
+    const MAIN_FADEOUT_SECS: f64 = 0.16;
+    /// 主窗口从原生 Mini 返回时的淡入时长（easeOut）；Swift 面板 140ms 提前淡出，
+    /// 前端同时播 340ms 的 CSS 弹性归位。
+    const MAIN_REVEAL_SECS: f64 = 0.26;
+
+    /// 进入原生 Mini 前的主窗口 frame 快照（Cocoa 屏幕坐标，包含标题栏）。
+    /// macOS 原生 Mini 路径不经过 React useMiniWindow 的窗口几何记录，
+    /// 主窗口被 orderOut 后再 orderFront 时可能回到旧位置；这里在隐藏前保存、
+    /// 返回主界面前原样恢复，保证拖动后的主窗口位置不会回退。
+    static MAIN_FRAME: Mutex<Option<NSRect>> = Mutex::new(None);
+
+    fn frames_differ(a: NSRect, b: NSRect) -> bool {
+        (a.origin.x - b.origin.x).abs() > 0.5
+            || (a.origin.y - b.origin.y).abs() > 0.5
+            || (a.size.width - b.size.width).abs() > 0.5
+            || (a.size.height - b.size.height).abs() > 0.5
+    }
+
+    fn format_frame(frame: NSRect) -> String {
+        format!(
+            "x={:.1},y={:.1},w={:.1},h={:.1}",
+            frame.origin.x, frame.origin.y, frame.size.width, frame.size.height
+        )
+    }
+
+    fn frame_json(frame: NSRect) -> serde_json::Value {
+        serde_json::json!({
+            "x": frame.origin.x,
+            "y": frame.origin.y,
+            "width": frame.size.width,
+            "height": frame.size.height,
+        })
+    }
+
+    fn main_window_ptr(app: &AppHandle) -> Option<usize> {
+        let window = app.get_webview_window("main")?;
+        window
+            .ns_window()
+            .ok()
+            .filter(|ptr| !ptr.is_null())
+            .map(|ptr| ptr as usize)
+    }
+
+    /// 用 NSAnimationContext 对主窗口 NSWindow.alphaValue 做原生淡入淡出。
+    /// 主窗口内含 NSVisualEffectView 原生材质，单纯 CSS opacity 无法隐藏它，必须在 NSWindow 层处理。
+    unsafe fn animate_main_window_alpha(
+        window_ptr: usize,
+        target_alpha: f64,
+        duration: f64,
+        timing_name: &'static str,
+    ) {
+        let ns_window = window_ptr as *mut AnyObject;
+        if ns_window.is_null() {
+            return;
+        }
+        let group: RcBlock<dyn Fn(*mut AnyObject)> =
+            RcBlock::new(move |context: *mut AnyObject| {
+                if context.is_null() {
+                    return;
+                }
+                let _: () = msg_send![context, setDuration: duration];
+                let name = NSString::from_str(timing_name);
+                let timing: *mut AnyObject = msg_send![
+                    class!(CAMediaTimingFunction),
+                    functionWithName: &*name
+                ];
+                if !timing.is_null() {
+                    let _: () = msg_send![context, setTimingFunction: timing];
+                }
+                let animator: *mut AnyObject = msg_send![ns_window, animator];
+                if !animator.is_null() {
+                    let _: () = msg_send![animator, setAlphaValue: target_alpha];
+                }
+            });
+        let completion: RcBlock<dyn Fn()> = RcBlock::new(|| {});
+        let _: () = msg_send![
+            class!(NSAnimationContext),
+            runAnimationGroup: &*group as *const _ as *mut AnyObject,
+            completionHandler: &*completion as *const _ as *mut AnyObject
+        ];
+    }
+
     async fn run_on_main_with_lib<F>(app: AppHandle, f: F) -> Result<bool, String>
     where
         F: FnOnce(&LoadedLib) -> Result<bool, String> + Send + 'static,
@@ -297,9 +405,22 @@ mod platform {
 
     pub async fn show(app: AppHandle, snapshot: serde_json::Value) -> Result<bool, String> {
         let json = CString::new(snapshot.to_string()).map_err(|e| e.to_string())?;
+        let main_window = main_window_ptr(&app);
         run_on_main_with_lib(app, move |lib| {
+            if let Some(ptr) = main_window {
+                let frame: NSRect = unsafe { msg_send![ptr as *mut AnyObject, frame] };
+                if frame.size.width > 1.0 && frame.size.height > 1.0 {
+                    *MAIN_FRAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(frame);
+                    tracing::info!("macOS 原生 Mini: 记录主窗位置 {}", format_frame(frame));
+                }
+            }
             let rc = unsafe { (lib.show)(json.as_ptr()) };
             if rc == 1 {
+                if let Some(ptr) = main_window {
+                    unsafe {
+                        animate_main_window_alpha(ptr, 0.0, MAIN_FADEOUT_SECS, "easeOut");
+                    }
+                }
                 Ok(true)
             } else {
                 Err(format!("SwiftUI Mini 显示失败（返回 {rc}）"))
@@ -332,6 +453,53 @@ mod platform {
             Ok(true)
         })
         .await
+    }
+
+    /// 从原生 Mini 返回主界面：主窗口若处于 alpha 0 / 隐藏状态，先在主线程落回 alpha 0 并置前，
+    /// 再以 0.26s easeOut 淡入到 alpha 1，与 CSS 弹性归位一起形成交叉过渡。
+    pub async fn reveal_main(app: AppHandle) -> Result<bool, String> {
+        let Some(ptr) = main_window_ptr(&app) else {
+            return Ok(false);
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let result = unsafe {
+                let ns_window = ptr as *mut AnyObject;
+                if ns_window.is_null() {
+                    Err("主窗口 NSWindow 指针为空".to_string())
+                } else {
+                    let miniaturized: bool = msg_send![ns_window, isMiniaturized];
+                    if miniaturized {
+                        let _: () =
+                            msg_send![ns_window, deminiaturize: std::ptr::null_mut::<AnyObject>()];
+                    }
+                    let current: NSRect = msg_send![ns_window, frame];
+                    let saved = *MAIN_FRAME.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(frame) = saved {
+                        if frames_differ(current, frame) {
+                            let _: () = msg_send![
+                                ns_window,
+                                setFrame: frame,
+                                display: true,
+                                animate: false
+                            ];
+                            tracing::info!(
+                                "macOS 原生 Mini: 恢复主窗位置 {} -> {}",
+                                format_frame(current),
+                                format_frame(frame)
+                            );
+                        }
+                    }
+                    let _: () = msg_send![ns_window, setAlphaValue: 0.0_f64];
+                    let _: () = msg_send![ns_window, orderFrontRegardless];
+                    animate_main_window_alpha(ptr, 1.0, MAIN_REVEAL_SECS, "easeOut");
+                    Ok(true)
+                }
+            };
+            let _ = tx.send(result);
+        })
+        .map_err(|e| e.to_string())?;
+        rx.await.map_err(|e| e.to_string())?
     }
 
     /// 当前主线程上下文中直接恢复已创建的原生 Mini 面板（托盘 / Dock / Reopen 同步调用）
@@ -383,7 +551,7 @@ mod platform {
 }
 
 pub use platform::{
-    hide, init, minimize, minimize_sync, present_sync, progress, show, status, update,
+    hide, init, minimize, minimize_sync, present_sync, progress, reveal_main, show, status, update,
 };
 
 fn snapshot_summary(snapshot: &serde_json::Value) -> String {
@@ -488,6 +656,17 @@ pub async fn native_mini_hide(app: AppHandle) -> Result<bool, String> {
         }
         Ok(false) => {}
         Err(err) => tracing::warn!("native_mini hide 失败: {err}"),
+    }
+    result
+}
+
+#[tauri::command]
+pub async fn native_mini_reveal_main(app: AppHandle) -> Result<bool, String> {
+    let result = reveal_main(app).await;
+    match &result {
+        Ok(true) => tracing::info!("native_mini reveal main"),
+        Ok(false) => {}
+        Err(err) => tracing::warn!("native_mini reveal main 失败: {err}"),
     }
     result
 }

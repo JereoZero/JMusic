@@ -1,5 +1,7 @@
 import type { ViewType } from '../types'
+import type { ViewEnterDirection } from '../utils/viewEnterMotion'
 import { createPreloadableView } from './preloadableView'
+import { isViewDetailOpen } from './viewDetailState'
 
 // 顶层视图仍然按需拆 chunk，但通过预加载包装器共享模块快照：
 // 启动预热 / 侧栏预取完成后，首次进入直接同步渲染真实组件，不再触发 React.lazy 首次 suspend。
@@ -40,7 +42,7 @@ export const loadArtistCoverDialog = () => import('../components/ArtistCoverDial
 export const loadShortcutsHelp = () => import('../components/ShortcutsHelp')
 export const loadCommandPalette = () => import('../components/GlobalCommandPalette')
 
-// 侧栏导航顺序：用于决定切入动画方向（向下点从右滑入，向上点从左滑入）
+// 持久视图挂载顺序（只用于常驻容器 DOM 排列，不再用于决定切页方向）
 export const VIEW_ENTER_ORDER: ViewType[] = [
   'liked',
   'history',
@@ -51,11 +53,55 @@ export const VIEW_ENTER_ORDER: ViewType[] = [
   'settings',
 ]
 
-export function resolveEnterDirection(from: ViewType, to: ViewType): 'left' | 'right' {
-  const fromIndex = VIEW_ENTER_ORDER.indexOf(from)
-  const toIndex = VIEW_ENTER_ORDER.indexOf(to)
-  if (fromIndex < 0 || toIndex < 0) return 'right'
-  return toIndex >= fromIndex ? 'right' : 'left'
+// 上下方向视图：喜欢 / 本地 / 历史 / 隐藏 / 设置
+const VERTICAL_DIRECTION_VIEWS: ReadonlySet<ViewType> = new Set([
+  'liked',
+  'local',
+  'history',
+  'hidden',
+  'settings',
+])
+
+/** 歌单 / 专辑方向：看了二级详情（或无二级状态时）从左到右；正常一级列表从右到左 */
+function resolveHorizontalEnterDirection(
+  to: ViewType,
+  detailExpected?: boolean
+): ViewEnterDirection {
+  const detailOpen = detailExpected ?? isViewDetailOpen(to)
+  return detailOpen ? 'right' : 'left'
+}
+
+/**
+ * 主动左键点击侧栏目标视图：
+ * - 所有上下方向视图（含设置）：统一从上到下（up）
+ * - 歌单 / 专辑：正常一级从右到左（left）；目标已有 / 即将打开二级详情时从左到右（right）
+ */
+export function resolveViewEnterDirection(
+  to: ViewType,
+  options?: { detailExpected?: boolean }
+): ViewEnterDirection {
+  if (VERTICAL_DIRECTION_VIEWS.has(to)) return 'up'
+  return resolveHorizontalEnterDirection(to, options?.detailExpected)
+}
+
+/**
+ * 历史返回到目标视图：
+ * - 所有上下方向视图（含设置）：统一从下到上（down）
+ * - 歌单 / 专辑：一级从右到左（left）；带二级详情从左到右（right）
+ */
+export function resolveReturnViewEnterDirection(to: ViewType): ViewEnterDirection {
+  if (VERTICAL_DIRECTION_VIEWS.has(to)) return 'down'
+  return resolveHorizontalEnterDirection(to)
+}
+
+/**
+ * 退出歌词 / 再次点击设置退出，回到主界面：
+ * - 上下方向视图（含设置）：统一从下到上（down）
+ * - 歌单 / 专辑：不管一级还是二级详情，统一从右到左（left）
+ */
+export function resolveExitEnterDirection(to: ViewType): ViewEnterDirection {
+  if (VERTICAL_DIRECTION_VIEWS.has(to)) return 'down'
+  return 'left'
 }
 
 // 按视图预加载：Sidebar 悬停 / 聚焦时只加载对应 chunk；空闲时再统一预热全部

@@ -295,6 +295,37 @@ pub async fn pick_producer_next_track(
     Ok(ApiResponse::ok(pick))
 }
 
+/// 启动整库后台预热分析：替换旧任务并立即返回初始进度（仅 Pro 构建）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn start_automix_prewarm(
+    player: State<'_, AudioPlayer>,
+    paths: Vec<String>,
+) -> Result<ApiResponse<crate::player::AutoMixPrewarmProgress>, String> {
+    let progress = player.start_automix_prewarm(paths).await;
+    Ok(ApiResponse::ok(progress))
+}
+
+/// 取消进行中的整库后台预热分析；未运行时保持原状态（仅 Pro 构建）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn cancel_automix_prewarm(
+    player: State<'_, AudioPlayer>,
+) -> Result<ApiResponse<crate::player::AutoMixPrewarmProgress>, String> {
+    let progress = player.cancel_automix_prewarm().await;
+    Ok(ApiResponse::ok(progress))
+}
+
+/// 读取整库后台预热进度快照，供前端晚订阅时补齐状态（仅 Pro 构建）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn get_automix_prewarm_status(
+    player: State<'_, AudioPlayer>,
+) -> Result<ApiResponse<crate::player::AutoMixPrewarmProgress>, String> {
+    let progress = player.automix_prewarm_status().await;
+    Ok(ApiResponse::ok(progress))
+}
+
 #[tauri::command]
 pub async fn list_output_devices() -> Result<ApiResponse<Vec<OutputDeviceInfo>>, String> {
     let devices = tokio::task::spawn_blocking(player::list_output_devices)
@@ -560,6 +591,7 @@ pub async fn set_close_to_tray(
     tray_state: State<'_, TrayState>,
     enabled: bool,
 ) -> Result<ApiResponse<()>, String> {
+    let enabled = effective_close_to_tray(enabled);
     db.set_setting(
         SETTING_CLOSE_TO_TRAY,
         if enabled { "true" } else { "false" },
@@ -594,13 +626,27 @@ fn parse_close_to_tray_setting(value: Option<&str>) -> bool {
     }
 }
 
+/// Aura 无设置页且只能经托盘 / 应用菜单退出，红叉必须始终隐藏到托盘；标准/Pro 尊重共享设置。
+pub fn effective_close_to_tray(saved: bool) -> bool {
+    #[cfg(feature = "aura-beta")]
+    {
+        let _ = saved;
+        true
+    }
+    #[cfg(not(feature = "aura-beta"))]
+    {
+        saved
+    }
+}
+
 pub fn load_close_to_tray(db: &Database) -> bool {
-    tauri::async_runtime::block_on(async {
+    let saved = tauri::async_runtime::block_on(async {
         db.get_setting(SETTING_CLOSE_TO_TRAY)
             .await
             .map(|value| parse_close_to_tray_setting(value.as_deref()))
             .unwrap_or(DEFAULT_CLOSE_TO_TRAY)
-    })
+    });
+    effective_close_to_tray(saved)
 }
 
 #[cfg(test)]
@@ -608,15 +654,23 @@ mod tests {
     use super::*;
 
     #[test]
-    #[allow(clippy::assertions_on_constants)]
     fn close_to_tray_defaults_on_and_respects_saved_off() {
-        assert!(DEFAULT_CLOSE_TO_TRAY);
+        const { assert!(DEFAULT_CLOSE_TO_TRAY) };
         assert!(parse_close_to_tray_setting(None));
         assert!(parse_close_to_tray_setting(Some("true")));
         assert!(parse_close_to_tray_setting(Some("1")));
         assert!(!parse_close_to_tray_setting(Some("false")));
         assert!(!parse_close_to_tray_setting(Some("0")));
         assert!(parse_close_to_tray_setting(Some("unexpected")));
+    }
+
+    #[test]
+    fn aura_forces_close_to_tray_while_other_editions_respect_saved() {
+        assert!(effective_close_to_tray(true));
+        #[cfg(feature = "aura-beta")]
+        assert!(effective_close_to_tray(false));
+        #[cfg(not(feature = "aura-beta"))]
+        assert!(!effective_close_to_tray(false));
     }
 
     #[test]

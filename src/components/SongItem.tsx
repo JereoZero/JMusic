@@ -160,7 +160,6 @@ const SongItem = memo(function SongItem({
         'cursor-pointer',
         isCurrent && 'bg-white/[0.06]',
         isLocateTarget && cn('song-locate-pulse', locatePulseAlt && 'song-locate-pulse-alt'),
-        isActive && !isSelected && 'ring-1 ring-inset ring-white/15',
         !isPlayable && 'opacity-50'
       )}
       style={{

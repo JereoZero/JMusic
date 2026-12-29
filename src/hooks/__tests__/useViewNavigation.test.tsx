@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useEntityNavStore } from '../../stores/entityNavStore'
+import { resetViewDetailOpen, setViewDetailOpen } from '../../app/viewDetailState'
 import { useViewNavigation } from '../useViewNavigation'
 import { CLOSE_LYRICS_EVENT, LOCATE_CURRENT_EVENT } from '..'
 import { NAV_BACK_EVENT, NAV_FORWARD_EVENT } from '../../utils/navigationEvents'
@@ -18,6 +19,7 @@ function hasDispatchedEvent(spy: { mock: { calls: unknown[][] } }, type: string)
 describe('useViewNavigation', () => {
   beforeEach(() => {
     useEntityNavStore.setState({ request: null })
+    resetViewDetailOpen()
   })
 
   it('初始状态为 liked 视图、歌词关闭', () => {
@@ -47,14 +49,165 @@ describe('useViewNavigation', () => {
     await waitFor(() => expect(result.current.currentView).toBe('liked'))
   })
 
-  it('handleViewChange 退出 mini、压历史并切入目标视图（向下点方向 right）', async () => {
+  it('handleViewChange 退出 mini、压历史并切入目标视图（正常歌单 / 专辑从右到左推）', async () => {
     const { result, cancelToNormal } = setup()
 
     act(() => result.current.handleViewChange('albums'))
     await waitFor(() => expect(result.current.currentView).toBe('albums'))
 
     expect(cancelToNormal).toHaveBeenCalled()
+    expect(result.current.viewEnterDir).toBe('left')
+  })
+
+  it('左键点击所有上下方向视图（含设置）统一从上到下（up）', async () => {
+    const { result } = setup()
+
+    act(() => result.current.handleViewChange('local'))
+    await waitFor(() => expect(result.current.currentView).toBe('local'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    act(() => result.current.handleViewChange('history'))
+    await waitFor(() => expect(result.current.currentView).toBe('history'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    act(() => result.current.handleViewChange('hidden'))
+    await waitFor(() => expect(result.current.currentView).toBe('hidden'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    act(() => result.current.handleViewChange('history'))
+    await waitFor(() => expect(result.current.currentView).toBe('history'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    act(() => result.current.handleViewChange('settings'))
+    await waitFor(() => expect(result.current.currentView).toBe('settings'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    // 正常歌单 / 专辑一级列表仍从右到左
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    act(() => result.current.handleViewChange('playlists'))
+    await waitFor(() => expect(result.current.currentView).toBe('playlists'))
+    expect(result.current.viewEnterDir).toBe('left')
+  })
+
+  it('歌单 / 专辑有二级详情时切回从左到右（right），关闭二级后恢复从右到左（left）', async () => {
+    const { result } = setup()
+
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    // 切去歌单（歌单仍是一级）
+    act(() => result.current.handleViewChange('playlists'))
+    await waitFor(() => expect(result.current.currentView).toBe('playlists'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    // 之前打开过专辑二级详情：切回专辑时从左到右
+    act(() => setViewDetailOpen('albums', true))
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
     expect(result.current.viewEnterDir).toBe('right')
+
+    // 关闭二级详情后再从歌单切回专辑：恢复从右到左
+    act(() => setViewDetailOpen('albums', false))
+    act(() => result.current.handleViewChange('playlists'))
+    await waitFor(() => expect(result.current.currentView).toBe('playlists'))
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+  })
+
+  it('历史返回走返回方向：上下视图从下到上（down），横向按二级状态左 / 右推', async () => {
+    const { result } = setup()
+
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    act(() => result.current.handleViewChange('playlists'))
+    await waitFor(() => expect(result.current.currentView).toBe('playlists'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    // 历史返回专辑：有二级详情从左到右
+    act(() => setViewDetailOpen('albums', true))
+    act(() => result.current.navigateViewHistory(-1))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('right')
+
+    // 历史前进回歌单：进入普通一级列表从右到左
+    act(() => result.current.navigateViewHistory(1))
+    await waitFor(() => expect(result.current.currentView).toBe('playlists'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    // 历史返回到竖向视图：从下到上（down）
+    act(() => result.current.handleViewChange('local'))
+    await waitFor(() => expect(result.current.currentView).toBe('local'))
+    expect(result.current.viewEnterDir).toBe('up')
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('right')
+    act(() => result.current.navigateViewHistory(-1))
+    await waitFor(() => expect(result.current.currentView).toBe('local'))
+    expect(result.current.viewEnterDir).toBe('down')
+  })
+
+  it('退出歌词统一：歌单 / 专辑始终从右到左（含二级），上下视图含设置从下到上（down）', async () => {
+    const { result } = setup()
+
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+    act(() => setViewDetailOpen('albums', true))
+
+    // 二级详情打开时退出歌词仍向左推
+    act(() => result.current.handleToggleLyrics())
+    act(() => result.current.handleToggleLyrics())
+    expect(result.current.showLyrics).toBe(false)
+    expect(result.current.viewEnterDir).toBe('left')
+
+    // 设置：点击进入从上到下（up），退出歌词回设置从下到上（down）
+    act(() => result.current.handleViewChange('settings'))
+    await waitFor(() => expect(result.current.currentView).toBe('settings'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    act(() => result.current.handleToggleLyrics())
+    act(() => result.current.handleLyricsClosed())
+    expect(result.current.showLyrics).toBe(false)
+    expect(result.current.viewEnterDir).toBe('down')
+
+    // 歌词退出回竖向视图从下到上
+    act(() => result.current.handleViewChange('liked'))
+    await waitFor(() => expect(result.current.currentView).toBe('liked'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    act(() => result.current.setShowLyrics(true))
+    act(() => result.current.setShowLyrics(false))
+    expect(result.current.viewEnterDir).toBe('down')
+  })
+
+  it('歌词打开时点侧栏切视图按目标方向播放，不被退出歌词方向覆盖', async () => {
+    const { result } = setup()
+
+    act(() => result.current.handleViewChange('local'))
+    await waitFor(() => expect(result.current.currentView).toBe('local'))
+
+    act(() => result.current.handleToggleLyrics())
+    expect(result.current.showLyrics).toBe(true)
+
+    act(() => result.current.handleViewChange('liked'))
+    await waitFor(() => expect(result.current.currentView).toBe('liked'))
+    expect(result.current.showLyrics).toBe(false)
+    expect(result.current.viewEnterDir).toBe('up')
+
+    // 歌词打开时点设置：按主动进入设置方向（从上到下 up），不被退出歌词的 down 覆盖
+    act(() => result.current.handleToggleLyrics())
+    expect(result.current.showLyrics).toBe(true)
+    act(() => result.current.handleViewChange('settings'))
+    await waitFor(() => expect(result.current.currentView).toBe('settings'))
+    expect(result.current.showLyrics).toBe(false)
+    expect(result.current.viewEnterDir).toBe('up')
   })
 
   it('重复点击已激活的「我喜欢」派发回顶事件', async () => {
@@ -80,15 +233,40 @@ describe('useViewNavigation', () => {
     await waitFor(() => expect(result.current.currentView).toBe('albums'))
   })
 
-  it('handleToggleSettings 在设置与上一视图间往返，返回方向为 left', async () => {
+  it('点设置从上到下（up），再次点击退出设置与退出歌词一致：上下目标从下到上（down），歌单 / 专辑始终从右到左（left）', async () => {
     const { result } = setup()
 
+    // 从喜欢打开设置：主动点击设置 → 从上到下
     act(() => result.current.handleToggleSettings())
     await waitFor(() => expect(result.current.currentView).toBe('settings'))
+    expect(result.current.viewEnterDir).toBe('up')
 
+    // 退出设置回到喜欢：返回竖向 → 从下到上
     act(() => result.current.handleToggleSettings())
     await waitFor(() => expect(result.current.currentView).toBe('liked'))
+    expect(result.current.viewEnterDir).toBe('down')
 
+    // 主动点专辑（一级）从右到左；再点设置 → 从上到下
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    act(() => result.current.handleViewChange('settings'))
+    await waitFor(() => expect(result.current.currentView).toBe('settings'))
+    expect(result.current.viewEnterDir).toBe('up')
+
+    // 从设置退回带二级详情的专辑：与退出歌词一致，仍从右到左
+    act(() => setViewDetailOpen('albums', true))
+    act(() => result.current.handleToggleSettings())
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    // 从设置退回普通一级专辑：从右到左
+    act(() => setViewDetailOpen('albums', false))
+    act(() => result.current.handleViewChange('settings'))
+    await waitFor(() => expect(result.current.currentView).toBe('settings'))
+    act(() => result.current.handleToggleSettings())
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
     expect(result.current.viewEnterDir).toBe('left')
   })
 
@@ -98,7 +276,22 @@ describe('useViewNavigation', () => {
     act(() => useEntityNavStore.getState().navigate({ type: 'view', view: 'local' }))
 
     await waitFor(() => expect(result.current.currentView).toBe('local'))
+    expect(result.current.viewEnterDir).toBe('up')
     expect(useEntityNavStore.getState().request).toBeNull()
+  })
+
+  it('通过实体导航找专辑 / 歌手 / 歌单（带二级详情）时切入从左到右（right）', async () => {
+    const { result } = setup()
+
+    act(() => useEntityNavStore.getState().navigate({ type: 'artist', key: 'artist-key' }))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('right')
+
+    act(() => result.current.handleViewChange('liked'))
+    await waitFor(() => expect(result.current.currentView).toBe('liked'))
+    act(() => useEntityNavStore.getState().navigate({ type: 'playlist', id: 'playlist-id' }))
+    await waitFor(() => expect(result.current.currentView).toBe('playlists'))
+    expect(result.current.viewEnterDir).toBe('right')
   })
 
   it('handleToggleLyrics 切换歌词开合状态', () => {

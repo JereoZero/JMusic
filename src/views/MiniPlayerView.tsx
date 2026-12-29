@@ -34,6 +34,7 @@ import MiniQueuePanel from '../components/player/MiniQueuePanel'
 import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { getCachedMiniControlBlur, preblurMiniControlCover } from '../utils/miniControlBlur'
+import type { MiniContextMenuVariant } from '../utils/miniContextMenuShared'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -65,10 +66,14 @@ interface MiniPlayerViewProps {
   /** 双击专辑封面或点右上角展开按钮时触发：标准/Pro 退回正常模式；Aura 进入全屏歌词 */
   onExit?: () => void
   /**
-   * 激活语义：`exit`（默认）= 返回主界面；`lyrics` = Aura 模式进入全屏歌词。
-   * 仅影响提示文案与右键菜单（不提供“返回主界面”），不改变双击判定与窗口行为。
+   * 激活语义：`exit`（默认）= 返回主界面；`lyrics` = 进入全屏歌词（如 Aura）。
+   * 仅影响提示文案以及是否提供「返回主界面」，不改变双击判定与窗口行为。
    */
   activationMode?: 'exit' | 'lyrics'
+  /** 右键菜单版本，由外层显式传入（默认标准版；Aura 包装层传 compact） */
+  contextMenuVariant?: MiniContextMenuVariant
+  /** 右键菜单底部版本信息（Aura 包装层注入，标准/Pro 不传） */
+  versionLabel?: string
 }
 
 /** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回 · 滚轮调整进度条」提示 */
@@ -273,7 +278,12 @@ function MiniPlayGlyph() {
  * 窗口本身是透明的（见 useMiniWindow），圆角由这里的容器画，
  * 所以圆角之外能透出桌面 —— 看起来就是一张悬浮的专辑图。
  */
-export default function MiniPlayerView({ onExit, activationMode = 'exit' }: MiniPlayerViewProps) {
+export default function MiniPlayerView({
+  onExit,
+  activationMode = 'exit',
+  contextMenuVariant = 'standard',
+  versionLabel,
+}: MiniPlayerViewProps) {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -310,10 +320,12 @@ export default function MiniPlayerView({ onExit, activationMode = 'exit' }: Mini
       ? '双击专辑封面进入歌词'
       : '双击专辑封面返回正常模式'
     : undefined
-  // Aura 没有可见主界面，右键菜单不提供“返回主界面”
+  // 进入歌词形态没有可见主界面，右键菜单不提供“返回主界面”；菜单版式由外层显式指定
   const { handleContextMenu } = useMiniSongContextMenu(
     currentSong ?? null,
-    enteringLyrics ? undefined : onExit
+    enteringLyrics ? undefined : onExit,
+    contextMenuVariant,
+    versionLabel
   )
 
   // 歌词 / 正在播放列表开关（共享 store；歌词进入 mini 时恢复上次记忆，播放列表默认收起）
@@ -722,6 +734,15 @@ export default function MiniPlayerView({ onExit, activationMode = 'exit' }: Mini
   return (
     <div
       className="relative h-screen w-screen select-none overflow-hidden bg-transparent"
+      style={
+        showQueue
+          ? undefined
+          : {
+              // 与专辑表面同一圆角再裁一层整个窗口内容：拖动时即使内层裁剪失效，四角也不会漏成矩形
+              clipPath: 'inset(0 round 18px)',
+              WebkitClipPath: 'inset(0 round 18px)',
+            }
+      }
       data-drag-region
       data-mini-player-root
       data-mini-hover-paused={macWindowInactive ? 'true' : undefined}
@@ -833,19 +854,30 @@ export default function MiniPlayerView({ onExit, activationMode = 'exit' }: Mini
               'group-hover:opacity-100'
             )}
           >
-            {/* 与 Mac 原生 Mini 的整窗单一纵向渐变同路：用一条贯穿全高的多段缓动暗幕取代
-              上下两块局部渐变，中段(约 4% 黑)几乎不压封面，顶部 43% / 底部 46% 逐段缓慢衰减，
-              既比旧版 65% / 58% / 95% 更轻，也没有局部遮罩的折线断点与过渡硬边；
-              歌词打开时也不再额外叠一块 blur(18px) 的深色托底 */}
+            {/* 仅贴边托底：顶带 clamp(46px,20%,60px)、底带 clamp(36px,19%,56px)，中段完全不铺遮罩；
+              歌词打开时隐藏底带，避免与歌词底部渐变叠加压黑 */}
             <div
               aria-hidden="true"
-              data-mini-hover-scrim
-              className="pointer-events-none absolute inset-0"
+              data-mini-hover-scrim="top"
+              className="pointer-events-none absolute inset-x-0 top-0"
               style={{
+                height: 'clamp(46px, 20%, 60px)',
                 background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.43) 0%, rgba(0,0,0,0.36) 9%, rgba(0,0,0,0.24) 20%, rgba(0,0,0,0.13) 32%, rgba(0,0,0,0.065) 44%, rgba(0,0,0,0.04) 54%, rgba(0,0,0,0.075) 64%, rgba(0,0,0,0.17) 75%, rgba(0,0,0,0.31) 87%, rgba(0,0,0,0.46) 100%)',
+                  'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.26) 30%, rgba(0,0,0,0.11) 62%, rgba(0,0,0,0.02) 86%, rgba(0,0,0,0) 100%)',
               }}
             />
+            {!showLyricsOverlay && (
+              <div
+                aria-hidden="true"
+                data-mini-hover-scrim="bottom"
+                className="pointer-events-none absolute inset-x-0 bottom-0"
+                style={{
+                  height: 'clamp(36px, 19%, 56px)',
+                  background:
+                    'linear-gradient(0deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.32) 28%, rgba(0,0,0,0.14) 62%, rgba(0,0,0,0.03) 86%, rgba(0,0,0,0) 100%)',
+                }}
+              />
+            )}
             <div className="relative flex items-start gap-2 p-3">
               {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
                 Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}

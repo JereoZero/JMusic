@@ -1,6 +1,23 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import { rewriteHtmlEntryForEdition } from './src/config/auraHtmlEntry.ts'
+
+function auraHtmlEntryPlugin(enabled: boolean): Plugin {
+  return {
+    name: 'jlocal-aura-html-entry',
+    enforce: 'pre',
+    // Vite 8 构建时先由 vite:build-html 的 transform 解析入口脚本，预阶段改写原始 HTML 才能让
+    // Rollup 直接以 Aura 入口建图（否则标准 App 仍会被打进产物）
+    transform(code, id) {
+      if (!enabled || !id.endsWith('.html')) return null
+      return { code: rewriteHtmlEntryForEdition(code, 'aura'), map: null }
+    },
+    transformIndexHtml(html) {
+      return rewriteHtmlEntryForEdition(html, enabled ? 'aura' : 'standard')
+    },
+  }
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
@@ -8,12 +25,13 @@ export default defineConfig(({ mode }) => {
     env.VITE_APP_EDITION === 'pro' ? 'pro' : env.VITE_APP_EDITION === 'aura' ? 'aura' : 'standard'
 
   return {
-    plugins: [react()],
+    plugins: [react(), auraHtmlEntryPlugin(edition === 'aura')],
     define: {
       __APP_EDITION__: JSON.stringify(edition),
     },
     resolve: {
       alias: {
+        '@edition-profile': path.resolve(import.meta.dirname, `src/editions/${edition}/profile.ts`),
         '@lyrics-wild': path.resolve(import.meta.dirname, `src/editions/${edition}/lyricsWild.tsx`),
         '@lyrics-apple': path.resolve(
           import.meta.dirname,

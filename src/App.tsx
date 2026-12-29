@@ -187,6 +187,7 @@ function AppContent() {
     showNormalShell,
     normalShellPreparing,
     normalShellMotion,
+    normalShellStyle,
     handleNormalShellAnimationEnd,
   } = miniShell
 
@@ -287,6 +288,7 @@ function AppContent() {
             data-main-background-kind={backgroundKind}
             data-main-background-mode={backgroundMode}
             data-fun-context-hint
+            style={normalShellStyle}
             onAnimationEnd={handleNormalShellAnimationEnd}
           >
             {/* 背景层放在正常模式层内：进入 mini 时跟界面一起淡出，mini 模式下不会涂满圆角外；

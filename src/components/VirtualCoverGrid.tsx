@@ -58,7 +58,7 @@ interface VirtualCoverGridProps<T> {
   /** 可选：在全部 items 之后追加一个不参与拖动/定位的尾部项（如歌单页「新建歌单」虚线占位卡） */
   trailingItem?: ReactNode
   /** 可选：滚动时通知当前应预取的 items 下标区间 [startIndex, endIndex)，供上层批量预取封面 */
-  onPrefetchWindowChange?: (startIndex: number, endIndex: number, hasScrolled: boolean) => void
+  onPrefetchWindowChange?: (startIndex: number, endIndex: number) => void
 }
 
 /**
@@ -88,7 +88,6 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     ref
   ) {
     const scrollRef = useRef<HTMLDivElement>(null)
-    const hasScrolledRef = useRef(false)
     const [viewport, setViewport] = useState({ width: 0, height: 0 })
     const viewActive = useViewActive()
 
@@ -151,18 +150,40 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       virtualizer.measure()
     }, [viewActive, columns, rowStride, virtualizer])
 
+    // 从滚动容器当前 DOM 宽度实时计算列数 / 行高：网格刚挂载（如从歌手切到专辑网格）时
+    // React state 里的 viewport 仍是首帧 0，若用闭包 columns=1 计算行号会把目标滚到错误位置。
+    const readLiveLayout = useCallback(() => {
+      const scroller = scrollRef.current
+      const outerWidth = scroller?.offsetWidth || scroller?.clientWidth || 0
+      const width = outerWidth > 0 ? Math.max(0, outerWidth - 10) : viewport.width
+      if (width <= 0) return { columns, rowHeight, rowStride }
+      const liveContentWidth = Math.max(0, width - paddingX * 2)
+      const liveColumns = Math.max(
+        1,
+        Math.floor((liveContentWidth + gapX) / (minColumnWidth + gapX))
+      )
+      const liveColumnWidth = (liveContentWidth - gapX * (liveColumns - 1)) / liveColumns
+      const liveRowHeight = Math.max(1, liveColumnWidth + CARD_TEXT_HEIGHT)
+      return {
+        columns: liveColumns,
+        rowHeight: liveRowHeight,
+        rowStride: liveRowHeight + gapY,
+      }
+    }, [columns, gapX, gapY, minColumnWidth, paddingX, rowHeight, rowStride, viewport.width])
+
     // 专辑 / 歌手 / 歌单卡片定位：与列表、EntityRail 共用同一套弹性滚动曲线。
     // 行高固定，可直接由行号算出目标 scrollTop；无布局尺寸的测试环境退回原逻辑。
     const scrollToGridRow = useCallback(
       (
         rowIndex: number,
-        options?: { align?: 'start' | 'center' | 'end' | 'auto'; behavior?: ScrollBehavior }
+        options?: { align?: 'start' | 'center' | 'end' | 'auto'; behavior?: ScrollBehavior },
+        layout?: { rowHeight: number; rowStride: number }
       ) => {
         const scroller = scrollRef.current
         if (!scroller) return
         const align = options?.align ?? 'center'
-        const viewport = scroller.clientHeight
-        if (viewport <= 0 || scroller.scrollHeight <= 0) {
+        const viewportHeight = scroller.clientHeight
+        if (viewportHeight <= 0 || scroller.scrollHeight <= 0) {
           const mountedRow = scroller.querySelector<HTMLElement>(`[data-grid-row="${rowIndex}"]`)
           const behavior = options?.behavior ?? 'smooth'
           if (mountedRow && typeof mountedRow.scrollIntoView === 'function') {
@@ -172,23 +193,30 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
           virtualizer.scrollToIndex(rowIndex, { align, behavior })
           return
         }
-        const rowTop = paddingY + rowIndex * rowStride
+        const liveLayout = layout ?? readLiveLayout()
+        const { rowHeight: liveRowHeight, rowStride: liveRowStride } = liveLayout
+        const rowTop = paddingY + rowIndex * liveRowStride
         let target: number
         if (align === 'start') {
           target = rowTop - paddingY
         } else if (align === 'end') {
-          target = rowTop + rowHeight - viewport + paddingY
+          target = rowTop + liveRowHeight - viewportHeight + paddingY
         } else if (align === 'auto') {
           const current = scroller.scrollTop
-          if (rowTop >= current && rowTop + rowHeight <= current + viewport) target = current
+          if (rowTop >= current && rowTop + liveRowHeight <= current + viewportHeight)
+            target = current
           else if (rowTop < current) target = rowTop
-          else target = rowTop + rowHeight - viewport
+          else target = rowTop + liveRowHeight - viewportHeight
         } else {
-          target = rowTop + rowHeight / 2 - viewport / 2
+          target = rowTop + liveRowHeight / 2 - viewportHeight / 2
         }
-        animateElasticScroll(scroller, Math.max(0, target), { preset: 'rail' })
+        animateElasticScroll(scroller, Math.max(0, target), {
+          preset: 'rail',
+          // 列表 ↔ 详情切换联动时需要在隐藏网格中立即落位，不走弹性滚动动画
+          animate: options?.behavior !== 'auto',
+        })
       },
-      [paddingY, rowHeight, rowStride, virtualizer]
+      [paddingY, readLiveLayout, virtualizer]
     )
 
     useImperativeHandle(
@@ -197,12 +225,14 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         scrollToKey: (key, options) => {
           const index = items.findIndex((item) => itemKey(item) === key)
           if (index < 0) return false
-          scrollToGridRow(Math.floor(index / columns), options)
+          const layout = readLiveLayout()
+          scrollToGridRow(Math.floor(index / layout.columns), options, layout)
           return true
         },
         scrollToIndex: (index, options) => {
           if (index < 0 || index >= items.length) return
-          scrollToGridRow(Math.floor(index / columns), options)
+          const layout = readLiveLayout()
+          scrollToGridRow(Math.floor(index / layout.columns), options, layout)
         },
         getScrollElement: () => scrollRef.current,
         getSlotIndexAtPoint: (clientX, clientY, itemCount) => {
@@ -220,7 +250,18 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
           return Math.min(itemCount - 1, row * columns + col)
         },
       }),
-      [items, itemKey, columns, columnWidth, gapX, rowStride, paddingX, paddingY, scrollToGridRow]
+      [
+        items,
+        itemKey,
+        columns,
+        columnWidth,
+        gapX,
+        rowStride,
+        paddingX,
+        paddingY,
+        readLiveLayout,
+        scrollToGridRow,
+      ]
     )
 
     const previewOrderIndex = new Map<string, number>()
@@ -246,7 +287,7 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     useLayoutEffect(() => {
       if (!viewActive) return
       if (!onPrefetchWindowChange || items.length === 0) return
-      onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex, hasScrolledRef.current)
+      onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex)
     }, [viewActive, onPrefetchWindowChange, items.length, prefetchStartIndex, prefetchEndIndex])
 
     return (
@@ -255,11 +296,6 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         role="list"
         aria-label={ariaLabel}
         data-virtual-cover-grid
-        onScroll={() => {
-          // 首次挂载交给低优先级后台预热，避免冷切视图时和首帧渲染抢 CPU；
-          // 拖拽滚动条/滚轮/触控板滚动后，让窗口预取走文件夹 fallback 前台优先补齐。
-          hasScrolledRef.current = true
-        }}
         className={cn(
           'flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
           className

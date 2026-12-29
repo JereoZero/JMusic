@@ -138,7 +138,15 @@ export default function SongContextMenu() {
               onClick={() => run(() => menu.onToggleMiniLyrics?.())}
             >
               <MicVocal size={15} className="text-zinc-400 shrink-0" />
-              <span>{menu.miniLyricsOpen ? '关闭歌词' : '显示歌词'}</span>
+              <span>
+                {menu.miniVariant === 'compact'
+                  ? menu.miniLyricsOpen
+                    ? '隐藏小窗歌词'
+                    : '显示小窗歌词'
+                  : menu.miniLyricsOpen
+                    ? '关闭歌词'
+                    : '显示歌词'}
+              </span>
             </button>
           )}
           {menu.onShowMiniQueue && (
@@ -193,6 +201,17 @@ export default function SongContextMenu() {
               <Maximize2 size={15} className="text-zinc-400 shrink-0" />
               <span>返回主界面</span>
             </button>
+          )}
+          {menu.miniVariant === 'compact' && menu.miniVersionLabel && (
+            <>
+              <div role="separator" className={SEPARATOR_CLASS} />
+              <div
+                data-mini-version-info
+                className="px-3 py-1 text-[11px] leading-4 text-zinc-500 select-none whitespace-nowrap"
+              >
+                {menu.miniVersionLabel}
+              </div>
+            </>
           )}
         </OverlayShell>
         <SongPropertiesDialog song={propertiesSong} onClose={closeProperties} />

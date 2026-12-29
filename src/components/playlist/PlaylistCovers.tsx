@@ -25,7 +25,7 @@ const _PlaylistCoverArt = memo(function PlaylistCoverArt({
   const { cover } = useSongCover(coverPath ?? '', 'xlarge', eager || preload)
 
   return (
-    <div className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
+    <div data-cover-visual="" className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
       {cover ? (
         <img
           src={coverDataUrl(cover) ?? undefined}

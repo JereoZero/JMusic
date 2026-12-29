@@ -38,7 +38,7 @@ function Harness() {
       <PersistentViewStack
         currentView={view}
         showLyrics={showLyrics}
-        viewEnterDir="right"
+        viewEnterDir="left"
         renderView={(v) => <ViewProbe view={v} />}
         renderLyrics={() => <div data-testid="lyrics-probe">歌词页</div>}
       />
@@ -127,7 +127,7 @@ describe('PersistentViewStack 常驻视图容器', () => {
           <PersistentViewStack
             currentView={view}
             showLyrics={false}
-            viewEnterDir="right"
+            viewEnterDir="left"
             renderView={renderView}
             renderLyrics={() => null}
           />
@@ -150,6 +150,41 @@ describe('PersistentViewStack 常驻视图容器', () => {
     expect(screen.getByTestId('stable-probe-local')).not.toBeVisible()
   })
 
+  it('首次显示不播放动画，重新激活时按方向播放并支持同方向重复触发', () => {
+    const animate = vi.fn((..._args: unknown[]) => ({
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+    }))
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: animate,
+    })
+
+    render(<Harness />)
+    expect(animate).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('go-local'))
+    expect(animate).toHaveBeenCalledTimes(1)
+    expect(animate.mock.calls[0]?.[0]).toEqual([
+      { opacity: 0, transform: 'translate3d(18px, 0, 0) scale(0.995)' },
+      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+    ])
+
+    fireEvent.click(screen.getByTestId('go-albums'))
+    expect(animate).toHaveBeenCalledTimes(2)
+
+    // 连续两次同方向切页也必须重新触发，不能只依赖 CSS 类切换。
+    fireEvent.click(screen.getByTestId('go-liked'))
+    expect(animate).toHaveBeenCalledTimes(3)
+    const thirdCall = animate.mock.calls[2] as unknown[] | undefined
+    expect((thirdCall?.[0] as Keyframe[] | undefined)?.[0]).toMatchObject({
+      transform: 'translate3d(18px, 0, 0) scale(0.995)',
+    })
+
+    delete (Element.prototype as { animate?: unknown }).animate
+  })
+
   it('renderView 引用变化时已访问视图重新生成内容', () => {
     const renderFirst = vi.fn((view: ViewType) => <div data-testid={`first-${view}`}>{view}</div>)
     const renderSecond = vi.fn((view: ViewType) => <div data-testid={`second-${view}`}>{view}</div>)
@@ -164,7 +199,7 @@ describe('PersistentViewStack 常驻视图容器', () => {
           <PersistentViewStack
             currentView={view}
             showLyrics={false}
-            viewEnterDir="right"
+            viewEnterDir="left"
             renderView={renderView}
             renderLyrics={() => null}
           />
@@ -197,7 +232,7 @@ describe('PersistentViewStack 常驻视图容器', () => {
           <PersistentViewStack
             currentView={view}
             showLyrics
-            viewEnterDir="right"
+            viewEnterDir="left"
             renderView={(v) => <div data-testid={`lyrics-view-${v}`}>{v}</div>}
             renderLyrics={renderLyrics}
           />

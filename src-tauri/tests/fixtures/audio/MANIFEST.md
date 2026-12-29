@@ -270,3 +270,143 @@ python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-
 | `m4a_aac_gapless.m4a` | 34216 | AAC-LC 44100Hz 2ch；mvhd ts 44100 dur 88200；mdhd ts 44100 dur 90112；stts 88×1024=90112；elst seg_dur 88200 / media_time 1024 | trim raw 1024..89224 → 88200 帧（2.000s） | `1bd3d1caffca421826ff17d102d3652b1b9aecdd6a3aba1b544ea887c1ade400` |
 
 - 回归断言：`mp4_edit::tests::parses_gapless_aac_fixture_edit_list`、`dsd_decoder::tests::m4a_aac_edit_list_trims_priming_and_tail_padding`、`dsd_decoder::tests::mp3_lame_gapless_trims_to_exact_playable_frames`、`metadata::tests::m4a_metadata_uses_edit_list_playable_duration`。
+
+## 13. 基础格式 P1 seek 对齐回归夹具（2026-12-29）
+
+- 用途：回归 MP3 位池（bit reservoir）、Vorbis lapping、AAC MDCT 重叠、Opus pre-roll 的 seek 对齐——seek 返回的起始帧与完整解码同一帧开始的波形一致。
+- 新增夹具 `vorbis_2s.ogg`：由 FFmpeg 9.1-essentials 的 libvorbis 按下列命令生成（输出路径替换为本夹具路径；编码器会写入自身版本字符串，SHA-256 以入库文件为准）：
+
+```powershell
+ffmpeg -hide_banner -loglevel error `
+  -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=2" `
+  -f lavfi -i "sine=frequency=660:sample_rate=44100:duration=2" `
+  -filter_complex "[0:a]volume=0.5[l];[1:a]volume=0.25[r];[l][r]amerge=inputs=2[a]" `
+  -map "[a]" -c:a libvorbis -q:a 5 -y vorbis_2s.ogg
+```
+
+| 文件 | 字节 | 属性（FFprobe 9.1 实测） | 项目解码输出 | SHA-256 |
+|---|---:|---|---|---|
+| `vorbis_2s.ogg` | 13468 | Vorbis 44100Hz 2ch，ffprobe 2.000s | 声明/完整解码 88200 帧（2.000s；第 15 节已按末页 granule 裁剪编码器尾部 440 帧 padding） | `1f637b70d27ad120ddb6a3bcfc128e43784a018ad4024358a12cb41fe013b9b2` |
+
+- 其余 seek 回归沿用现有夹具：`mp3_gapless_vbr.mp3`、`mp3_vbr_noxing.mp3`、`m4a_aac_gapless.m4a`、`hi_rate_aac_96.m4a`、`aac.m4a`、`vorbis.oga`、`tone1_5.opus`、`stereo.opus`、`multi_channel_51.opus`。
+- 回归断言：`dsd_decoder::tests::{mp3,vorbis,aac,opus}_seek_matches_full_decode_after_*_preroll`，在 0%、12.5%、50%、95%、末帧位置 seek 后，与完整解码同位置输出比较前 4096 帧 RMS（MP3/Vorbis/AAC 阈值 1e-4，Opus 阈值 2e-3）。
+
+## 14. 基础格式 P1 元数据探测与标签来源回归夹具（2026-12-29）
+
+- 用途：回归 `.oga`/`.alac`/`.ogg` 内 Opus/`.dsd` 等非标准或错配扩展名按文件头内容探测；WAV 的 `LIST/INFO` 与 `id3 ` ID3v2.4 块、AIFF 文本块（NAME/AUTH）不再因 `primary_tag()` 固定只找 ID3v2 而被漏读；CAF 由共享纯 Rust 解析器读取 `desc`/`info`/`data` 与时长。
+- 来源：由 FFmpeg 9.1-essentials 生成 0.2 秒 440Hz 合成音并写入中文测试标签（`title=测试标题`、`artist=测试歌手`、`album=测试专辑`、`album_artist=测试专辑歌手`、`track=3`）；`tag_wav_id3.wav` 追加 `id3 ` 块（ID3v2.4 文本帧 + `cover_32.png` APIC 封面），`tag_aiff_text.aiff` 追加 `AUTH` 文本块；SHA-256 以入库文件为准。
+- 夹具清单（FFprobe 9.1 与项目元数据入口实测）：
+
+| 文件 | 字节 | 容器/扩展名 | 标签/关键点 | SHA-256 |
+|---|---:|---|---|---|
+| `tag_wav_info.wav` | 8974 | WAV PCM16 22050Hz mono 0.2s | 仅 `LIST/INFO`（无 ID3）：标题/歌手/专辑/轨号 3 | `5a5d8c8bb96970a54c550bf01f6317d18f7c01181dc4fd8d1ff41b0cfc474c2f` |
+| `tag_wav_id3.wav` | 11144 | WAV PCM16 22050Hz mono 0.2s | 仅 `id3 ` 块：标题/歌手/专辑/专辑歌手/轨号 7（TRCK=7/12）+ 32×32 APIC 封面 | `5ac979957292b5add92dd6456fa27999e6b3a0d4d7f377ec9b53fd173eaff498` |
+| `tag_aiff_text.aiff` | 8914 | AIFF PCM16 22050Hz mono 0.2s | 仅文本块（无 ID3）：NAME=测试标题、AUTH=测试歌手 | `6048a7cb9dbe3d1f4c0f1e318d74905355d4cccb1be4ea864853d088c94ee4cd` |
+| `tag_caf.caf` | 9048 | CAF PCM16 22050Hz mono 0.2s | `desc` lpcm + `info` 中文标题/歌手/专辑/专辑歌手/轨号 3；时长由 `data` 计算 0.2s | `a396fd0656c9ea666922073a56c95cbdfb393640ec62863f5f2d5a6b046a5e19` |
+| `tag_vorbis.oga` | 3866 | Ogg Vorbis 22050Hz mono 0.2s | 非标扩展名 `.oga`；Vorbis comment 中文标签含 ALBUMARTIST | `06458f38f39576a8099038b80a3eaff191a93ec3a65f6d8158c95ef3a4fe9b7b` |
+| `tag_opus_ogg.ogg` | 2117 | Ogg Opus 48000Hz mono 0.2s（ffprobe 0.2065s） | `.ogg` 扩展名内为 `OpusHead`；Opus comment 中文标签含 ALBUMARTIST | `db996d9d6855287d654aef469d367bb8cdb2768e5997ca67e9f74eca4c6e6be5` |
+| `tag_alac.alac` | 4474 | MP4 ALAC 44100Hz 2ch 0.2s | 非标扩展名 `.alac`；iTunes 中文标签含 album_artist/轨号 3 | `4311aaec388718b48398225d7bafa6b9774c4e46b2fea5efd2aedd59bbbdcc29` |
+
+- CAF 无标签时长回归沿用现有 `pcm.caf`（4540 字节，22050Hz mono s16，0.1s）。
+- 回归断言：`metadata::tests::base_format_metadata_probes_content_and_reads_all_tag_sources` 与 `metadata::tests::base_format_metadata_probes_dsd_container_content`（临时构造 DSF/DFF 内容并使用 `.dsd` 扩展名，验证内容探测）；标准版与 Pro 共用同一元数据入口，两者测试均覆盖。
+
+
+## 15. 基础格式 P2 Vorbis 末页时长回归（2026-12-29）
+
+- 用途：回归 Ogg Vorbis 把编码器尾部 padding 计入播放长度的问题：`vorbis_2s.ogg` 普通探测声明 88640 帧（2.00998s）、比 ffprobe 多 440 帧；`vorbis.oga` 声明 5120 帧、多 704 帧。
+- 根因（高置信度，Symphonia fork `symphonia-format-ogg/src/logical.rs` 源码 + Ogg 页面 granulepos 实测）：普通探测的 `inspect_end_page` 会把末页 `end_delay`（编码器尾部 padding）加回 `n_frames`；而 Ogg 末页 granulepos 才是精确可听帧数。另外当整首歌只有一个音频页（`vorbis.oga`）时，末页在探测结束前就被读入缓冲，gapless 模式下最后一包也没有写入 `trim_end`。
+- 修复：对 Vorbis 轨道用只读 gapless 模式重探取末页 granule 对应的精确 `n_frames`（`probe_gapless_n_frames`，同时供 Opus 使用）；解码仍用默认格式读取器保持既有 seek 行为，`DsdDecoder` 按已输出帧数线性截断到 `num_frames` 并在到达上限后直接返回空块，不再读取末页之后触发 EOF 报错。
+- 夹具清单（FFprobe 9.1 实测）：
+
+| 文件 | 字节 | 属性（FFprobe 9.1 实测） | 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `vorbis_2s.ogg` | 13468 | Vorbis 44100Hz 2ch，duration_ts=88200，2.000000s | 声明/完整解码 88200 帧（2.000s） | `1f637b70d27ad120ddb6a3bcfc128e43784a018ad4024358a12cb41fe013b9b2` |
+| `vorbis.oga` | 3957 | Vorbis 22050Hz 2ch，duration_ts=4416，0.200272s | 声明/完整解码 4416 帧（0.200272s） | `47e81088abda3fad4cd61210df1ca83c8673bb1014ae8bc610fca67a75eae0b3` |
+
+- 回归断言：`dsd_decoder::tests::vorbis_duration_matches_last_page_granule_and_ends_cleanly`、`dsd_decoder::tests::vorbis_seek_matches_full_decode_after_lapping_preroll`，以及既有 `dsd_decoder::tests::symphonia_decodes_oga_vorbis_fixture`。
+
+
+## 16. 基础格式 P2 AIFF 帧数与尾部 EOF 回归（2026-12-29）
+
+- 用途：回归 Symphonia AIFF 读取器把 `SSND` 块长度直接当音频长度导致的帧数偏大与尾部 EOF 报错。审计夹具 `base_aiff.aiff`（44100Hz 2ch 24-bit 2.0s，未入库）旧行为：`n_frames=88201`、解码 88200 帧后报 `Symphonia(IoError(UnexpectedEof, "end of stream"))`；入库夹具 `pcm.aiff` 旧行为 `n_frames=2209`（多 4 帧）、解码 2205 帧后同样 EOF 报错。
+- 根因（高置信度，Symphonia fork `symphonia-format-riff/src/aiff/chunks.rs` `SoundChunk::parse` 与 `common.rs::append_data_params` 源码 + 夹具字节解析）：`SoundChunk::parse` 把 `len` 设为 `SSND` 块完整长度（包含开头 8 字节 `offset`/`blockSize`），`AIFFReader::try_new` 又用该长度作为 `data_end_pos` 与 `n_frames` 计算依据；COMM 块的 `numSampleFrames` 被忽略。于是 n_frames 多出 `8 ÷ 每帧字节数` 的帧，解码器在真实音频末尾后仍认为剩余数据可读并触发 EOF。
+- 修复：新增共享纯 Rust `aiff_scan` 模块（`scan_aiff_sample_frames`）顺序扫描 FORM/AIFF/AIFC 子块，只从 `COMM` 块读取权威 `numSampleFrames`（不读整首音频，只做头部读取与 seek）；`DsdDecoder` 对 AIFF/AIFC 用该值覆盖 `n_frames`，并复用 `symphonia_end_cap` 按已输出帧数截断、到达上限后直接返回空块，不再读取真实末尾之后触发 EOF；seek 后按 Symphonia 返回的 packet 边界帧号同步 `symphonia_output_pos`，保证 seek 到尾部也能干净收尾。标准版与 Pro 共用该解码器与扫描器。
+- 夹具清单（FFprobe 9.1 实测）：
+
+| 文件 | 字节 | 属性（FFprobe 9.1 实测） | COMM 帧数 / 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `pcm.aiff` | 4464 | AIFF PCM s16be 22050Hz mono 0.100000s | 2205 / 2205 帧，完整解码后空块无报错 | `bd7735e4e56608a4c463eeadd952b2533aa43dca63b5b3b15894736eb99221fc` |
+| `tag_aiff_text.aiff` | 8914 | AIFF PCM s16be 22050Hz mono 0.200000s（含 NAME/AUTH 文本块） | 4410 / 4410 帧，完整解码后空块无报错 | `6048a7cb9dbe3d1f4c0f1e318d74905355d4cccb1be4ea864853d088c94ee4cd` |
+
+- 回归断言：`aiff_scan::tests::reads_comm_sample_frames_from_aiff_fixtures`、`aiff_scan::tests::rejects_non_aiff_and_truncated_headers`、`dsd_decoder::tests::aiff_duration_matches_comm_chunk_and_ends_cleanly`（完整解码 + 到 EOF 无报错 + seek 到末尾的累计帧数等于 COMM 帧数），以及既有 `dsd_decoder::tests::symphonia_decodes_aiff_fixture`。
+
+## 17. 基础格式 P2 ADTS AAC 时长口径回归（2026-12-29）
+
+- 用途：回归裸 ADTS AAC（`.aac`）元数据时长与解码器输出帧数不一致的问题。审计中 2s 的 `base_aac.aac` 旧行为：lofty 元数据时长 2.105s，实际 88 个 ADTS 帧 × 1024 = 90112 帧、44100Hz 解码 2.043356s；截断的 `trunc_aac.aac` 旧行为：lofty 元数据 0.096s，实际只解码 3 个完整帧 = 3072 帧 = 0.069660s。
+- 根因（高置信度，FFprobe/FFmpeg 9.1 实测 + 夹具字节扫描 + Symphonia `symphonia-codec-aac/src/adts.rs` 源码）：裸 ADTS 流没有容器级的 priming/padding 元数据（M4A 的 gapless 由 MP4 edit list 给出，不能套用到裸流）；lofty 的 AAC 属性按时长/码率估算，Symphonia `AdtsReader::approximate_frame_count` 对可 seek 文件只采样 4 个位置的平均帧长来估算 `n_frames`，并在读到末尾后抛 EOF。FFprobe 对 raw ADTS 的 format duration 同样按码率估算（2.086458s），不是帧级精确值；按 ADTS 包计数为 88 包，每包 1024/44100s，末包时间戳 2.020136s 加一帧为 2.043356s。
+- 口径决策：裸 ADTS AAC 以「完整 ADTS 帧数 × 每帧 1024 × (raw_data_block 数) / ADTS 头部采样率」为唯一时长口径，与 Symphonia/FFmpeg 对裸 ADTS 的实际解码输出帧数一致；不做固定 1024 帧 priming 裁剪（裸流没有权威的编码延迟字段，FFmpeg 对同一裸流也输出 88×1024 帧；M4A 才按 edit list 裁剪）。截断的末尾帧不计入，已解析的完整帧仍然有效。
+- 实现：新增共享纯 Rust `src-tauri/src/adts_scan.rs`（`scan_adts_path`、`adts_duration_seconds`）：校验 ADTS syncword/layer/sample rate index、CRC 存在时 7/9 字节头部长度、帧长、raw_data_block 数；跳过开头 ID3v2，按帧长顺序跳过载荷只读头部（不读整首音频），末尾不完整帧/非 ADTS 尾部标签/中途采样率变化处停止；`metadata.rs` 对 `.aac` 扩展名用扫描结果覆盖 lofty 时长；`DsdDecoder` 对 AAC 轨道且扫描结果为 `Some`（M4A 魔数不是 ADTS，返回 `None`）时用 `total_samples` 覆盖 Symphonia 估算 `n_frames`，并启用 `symphonia_end_cap` 在完整帧输出后返回空块，避免尾部 EOF 报错。标准版与 Pro 共用该扫描器、元数据入口和解码器。
+- 夹具清单（FFmpeg 9.1-essentials 生成）：
+  - `adts_2s.aac` 生成命令（输出路径替换为入库夹具路径；编码器会写自身版本字符串，SHA-256 以入库文件为准）：
+
+```powershell
+ffmpeg -hide_banner -loglevel error -y `
+  -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t)|0.25*sin(2*PI*660*t):s=44100:d=2:c=stereo" `
+  -c:a aac -b:a 160k -map_metadata -1 -fflags +bitexact -flags:a +bitexact adts_2s.aac
+```
+
+  - `trunc_adts.aac` 为 `adts_2s.aac` 的前 1500 字节（3 个完整帧后第 4 帧截断，等价复现 `trunc_aac.aac` 审计行为）。
+
+| 文件 | 字节 | 属性（FFprobe 9.1 / ADTS 帧扫描实测） | 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `adts_2s.aac` | 41321 | AAC-LC 44100Hz 2ch；FFprobe 88 包、format duration 2.086458s（码率估算）；ADTS 扫描 88 完整帧、无 CRC、每帧 1024 采样 | 声明/完整解码 90112 帧 = 2.043356s；完整解码后空块无报错 | `0e0ff2d38146f0fa7e2f68c60561c98be4e18fccb2aa36cbc985c90f9828ce52` |
+| `trunc_adts.aac` | 1500 | 前 3 个完整帧 + 第 4 帧头部残缺；扫描 3 完整帧 = 3072 采样 | 声明/完整解码 3072 帧 = 0.069660s；完整解码后空块无报错；元数据 0.069660s | `d59ba331c786b67a717bbed91b959cf47eccc08a3fff3ff8d9ec5c5395331f52` |
+
+- 回归断言：`adts_scan::tests::parses_adts_headers_with_and_without_crc`、`adts_scan::tests::skips_incomplete_trailing_frame_and_leading_id3v2`、`adts_scan::tests::scans_adts_fixture_with_exact_frame_count`、`metadata::tests::adts_aac_metadata_duration_matches_complete_frames`、`dsd_decoder::tests::adts_duration_matches_complete_frames_and_ends_cleanly`，以及 `dsd_decoder::tests::aac_seek_matches_full_decode_after_mdct_preroll`（已加入 `adts_2s.aac`）。
+
+## 18. 基础格式 P2 RF64/BW64 WAV 元数据与标准版解码回归（2026-12-29）
+
+- 用途：回归 RF64/BW64 WAV（大于 4GB 或需要 64 位长度字段的 RIFF 变体）在标准版无法打开、双版元数据均失败的问题。审计夹具 `base_wav_rf64.wav`（44100Hz 2ch 24-bit 2.0s，未入库，529338B，`RF64` + `ds64` + `fmt ` 40B WAVE_FORMAT_EXTENSIBLE + `LIST/INFO` + `data`）旧行为：标准版 `Symphonia(IoError(UnexpectedEof, "end of stream"))`，Pro 通过 FFmpeg 兜底可播放 2.0s，双版元数据均报 `no format could be determined`。
+- 根因（高置信度，Symphonia fork `symphonia-format-riff/src/wave/mod.rs`、`chunks.rs`、`common.rs` 源码 + 夹具字节解析）：`WavReader::try_new` 只接受 `RIFF` marker，`riff_len` 与各 chunk 长度按 u32 解释，不解析 `ds64`；RF64 中 `data` 声明的长度是 `FFFFFFFF`，会被当成 4GB。lofty 0.26 也没有 RF64/BW64 的 WAV 读取入口。
+- 实现（标准版与 Pro 共用）：新增纯 Rust `src-tauri/src/wav_rf64.rs`。`inspect_rf64` 解析 `RF64`/`BW64`+`WAVE` 头、必须位于 offset 12 的 `ds64`（64 位 riffSize/dataSize/sampleCount 与 table）、`fmt ` 的 sampleRate/blockAlign、`LIST/INFO` 标签（INAM/IART/IPRD/ITRK/IPRT）以及 `data` 有效载荷范围，只读头部与必要 INFO 载荷，不读音频。`Rf64PatchedSource` 是虚拟只读 `MediaSource`：对 riff 长度和 data 长度均可放进 u32 的 RF64/BW64，在读取时把 `RF64` 替换为 `RIFF`、把 riff 与 data 的长度字段替换为 ds64 中的 u32 值，其余字节直接读原文件，从而复用 Symphonia 的 WAV 解码器；超过 u32 范围时返回 `None`，不伪装解码（此时 Pro 仍走既有 FFmpeg 兜底，标准版暂不承诺 >4GiB 单文件）。`metadata.rs` 在 lofty 之前调用 `inspect_rf64`，从 ds64 的 sampleCount（缺失时用 data_size/block_align/sample_rate）计算时长并读取 INFO 标签；`DsdDecoder::open_probe` 优先用 `open_rf64_source` 包装输入源，普通 WAV 与其它格式不变。
+- 夹具（由 `tag_wav_info.wav` 转换，保留原 LIST/INFO 标签与 PCM 数据，新增 RF64 头与 ds64，`data` 长度字段置 `FFFFFFFF`）：
+
+| 文件 | 字节 | 属性（字节解析 / FFprobe 9.1 实测） | 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `tag_rf64_info.wav` | 9010 | RF64 22050Hz mono s16 PCM 0.200000s；ds64 riffSize 9002 / dataSize 8820 / sampleCount 4410；LIST/INFO INAM=测试标题、IART=测试歌手、IPRD=测试专辑、IPRT=3；data 头 offset 182、size 字段 offset 186、payload offset 190 | 元数据 0.2s 与四个中文标签；解码 4410 帧且与同源 RIFF `tag_wav_info.wav` 逐样本一致，seek 后与完整解码一致 | `8c19b6e1d4da06fa878c6aebb4d58ff4f68c035de1eadd17fe53d410387b19ee` |
+
+- 当前边界：RF64 中的 `id3 ` 标签块/内嵌封面尚未解析；单文件数据长度超过 u32 的 RF64/BW64 在标准版不承诺打开（虚拟源明确返回 `None`，避免静默截断），Pro 继续使用 FFmpeg 兜底。
+- 回归断言：`wav_rf64::tests::inspects_tagged_rf64_fixture`、`wav_rf64::tests::rejects_non_rf64_and_missing_ds64`、`metadata::tests::rf64_wav_metadata_reads_ds64_duration_and_info_tags`、`dsd_decoder::tests::rf64_wav_decodes_identically_to_riff_fixture`；既有 WAV 元数据/解码/seek 测试保持通过。
+
+## 19. 基础格式 P1 封面/标签回归夹具：Vorbis / Opus / DSF / DFF（2026-12-29）
+
+- 用途：锁定共享元数据入口对 Ogg Vorbis / Ogg Opus 的 `METADATA_BLOCK_PICTURE` 封面，以及 DSF / DFF 的 ID3v2 文本标签与 APIC 封面的读取。此前仓库夹具只有 Vorbis/Opus 文本标签和临时 `.dsd` 内容探测，没有真实封面与 DSF/DFF 标签样本。本批只新增夹具与回归测试，未改生产代码。
+- 生成/来源：
+  - `tag_vorbis_cover.oga`：由 `tag_vorbis.oga` 复制，用 mutagen 1.48.1 写入 `METADATA_BLOCK_PICTURE`（FLAC picture block：type=3 Cover (front)、mime=`image/png`、32×32、`cover_32.png` 图片字节，base64 后作为 Vorbis comment 字段）。
+  - `tag_opus_cover.ogg`：由 `tag_opus_ogg.ogg` 复制，同样方式写入 `METADATA_BLOCK_PICTURE`。
+  - `tag_dsf_id3.dsf` / `tag_dff_id3.dff`：沿用 `metadata.rs` 现有最小 DSF/DFF 字节结构生成最小容器，再用 mutagen 1.48.1 写入 ID3v2（TIT2=测试标题、TPE1=测试歌手、TALB=测试专辑、TPE2=测试专辑歌手、TRCK=9/12 或 10/12）与 APIC（`image/png` 32×32、type=3、desc=Cov、`cover_32.png` 图片字节）。
+  - 全部为合成最小样本/合成音，无第三方素材；DSF/DFF 仅用于元数据回归，不用于解码时长校验。
+- 夹具清单（项目元数据入口与 FFprobe 9.1 实测）：
+
+| 文件 | 字节 | 容器/扩展名 | 标签/封面 | SHA-256 |
+|---|---:|---|---|---|
+| `tag_vorbis_cover.oga` | 7807 | Ogg Vorbis 22050Hz mono 0.2s | 原有中文标签 + `METADATA_BLOCK_PICTURE` 32×32 PNG 封面 | `698b08bbd24d63f93611489ca0a59a9ea3f85cfd32cedebe928449df62198628` |
+| `tag_opus_cover.ogg` | 6028 | Ogg Opus 48000Hz mono 0.2s（`.ogg` 扩展名） | 原有中文标签 + `METADATA_BLOCK_PICTURE` 32×32 PNG 封面 | `853efea7d14afa580e2aff15a116e7e1228c7d28a625ab037b5d1df5ba110cc8` |
+| `tag_dsf_id3.dsf` | 11549 | DSF DSD64 2ch（1 block） | ID3v2 中文标题/歌手/专辑/专辑歌手/轨号 9 + APIC 32×32 PNG 封面 | `d0ef89e58eb0096d2bf761e899a1c01a0741774356ff67215ee9ad61542a8a2d` |
+| `tag_dff_id3.dff` | 3904 | DSDIFF DSD64 2ch（每声道 256B） | ID3v2 中文标题/歌手/专辑/专辑歌手/轨号 10 + APIC 32×32 PNG 封面 | `5789138462a9527e5155b52b7c88e2381dd05f98641a5f68feb14c685b33f112` |
+
+- 回归断言：`metadata::tests::base_format_embedded_cover_reads_vorbis_opus_dsf_dff`（四个夹具均断言标题/歌手/专辑/专辑歌手/轨号、时长 > 0、封面可解码为 32×32）。标准版与 Pro 共用同一元数据入口，双版全量测试均覆盖。
+- 实测结果：Vorbis/Opus 沿用原 Ogg 文本标签并读出 32×32 PNG 封面；DSF/DFF 读出 ID3v2 文本标签与 APIC 封面。FFprobe 9.1 可显示 Vorbis/Opus/DSF 的 PNG 封面流；FFprobe 9.1 对 DFF 不显示标签/封面流，但 mutagen 1.48.1 与项目 lofty 入口均确认 ID3v2 与 APIC 存在。说明：本次仅验证元数据读取，不包含封面写回/修复功能（修复写回归 JfixMusic），也不覆盖 `COVERART` 旧字段。
+
+## 20. 基础格式 P3 RF64 id3  标签与封面回归夹具（2026-12-29）
+
+- 用途：回归 RF64/BW64 WAV 在 data 之后携带 id3 （ID3v2）块时，元数据入口能读取 ID3v2 文本标签与 APIC 封面，且标准版/Pro 解码仍与同源 RIFF WAV 逐样本一致。此前 inspect_rf64 在遇到 data 即停止扫描，且 xtract_rf64 只读 LIST/INFO。
+- 来源：由 	ag_wav_id3.wav 转换（保留 fmt/LIST/data/id3 块与 PCM 数据）：文件头改为 RF64+ds64（28 字节：riffSize=11172、dataSize=8820、sampleCount=4410、tableLength=0），data 长度字段置 FFFFFFFF；id3  块位于 data 之后，载荷 2238 字节，offset 8942。
+- 夹具清单（FFprobe 9.1 实测 format duration=0.200000s，标签 title=测试标题 / artist=测试歌手 / album=测试专辑 / album_artist=测试专辑歌手 / track=7/12）：
+
+| 文件 | 字节 | 属性 | SHA-256 |
+|---|---:|---|---|
+| 	ag_rf64_id3.wav | 11180 | RF64 PCM16 22050Hz mono 0.2s；ds64 + LIST/INFO + data + id3 （ID3v2.4 TIT2/TPE1/TALB/TPE2/TRCK 7/12 + 32×32 APIC） | 541722be3c13f48dc623f5b821e8df68aec4b9c4787e6f54344e8647110f101b |
+
+- 边界：id3  块上限 32 MiB（超过则忽略）；RF64 的 id3  与 LIST/INFO 同时存在时 ID3v2 优先、缺失字段由 INFO 补齐；解码打开路径只记录偏移不读取标签载荷。
+- 回归断言：wav_rf64::tests::inspects_tagged_rf64_fixture（id3 块偏移/长度/读取）、metadata::tests::rf64_wav_metadata_reads_id3_tags_and_cover、dsd_decoder::tests::rf64_wav_with_id3_after_data_decodes_identically_to_riff。

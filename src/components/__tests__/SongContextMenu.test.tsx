@@ -8,6 +8,7 @@ import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
+import { AURA_VERSION_LABEL } from '../../editions/aura/devVersion'
 import { toast } from 'sonner'
 import type { Song } from '../../types'
 
@@ -331,5 +332,31 @@ describe('歌曲加入歌单入口', () => {
     const toggle = screen.getByRole('menuitem', { name: '关闭歌词' })
     fireEvent.click(toggle)
     expect(onToggleMiniLyrics).toHaveBeenCalledTimes(1)
+  })
+
+  it('Aura mini 兜底菜单：使用小窗歌词文案，不显示返回主界面', () => {
+    usePlaylistDialogStore.setState({ dialog: null })
+    useSongMenuStore.setState({
+      menu: {
+        songs: [SONGS[0]],
+        x: 10,
+        y: 10,
+        onShowMiniQueue: vi.fn(),
+        onToggleMiniLyrics: vi.fn(),
+        miniLyricsOpen: false,
+        miniVariant: 'compact',
+        miniVersionLabel: AURA_VERSION_LABEL,
+      },
+    })
+    render(<SongContextMenu />)
+
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '显示小窗歌词',
+      '显示播放列表',
+      '加入歌单',
+    ])
+    expect(screen.queryByRole('menuitem', { name: '最小化' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '返回主界面' })).toBeNull()
+    expect(screen.getByText(AURA_VERSION_LABEL)).toBeInTheDocument()
   })
 })

@@ -409,6 +409,31 @@ describe('LyricsView', () => {
     localStorage.removeItem('jlocal:lyrics-font-size')
   })
 
+  it('普通歌词页右键菜单与全屏歌词共用同一 B3 布局', async () => {
+    render(<LyricsView onClose={() => {}} />)
+    const secondLine = await screen.findByText('这是第二句歌词')
+    fireEvent.contextMenu(secondLine.closest('[data-line-index]') as HTMLElement)
+    const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+    expect(dialog).toHaveClass('w-[228px]', 'rounded-[16px]')
+    expect(dialog.querySelector('[role="menuitem"]')?.textContent).toContain('进入全屏歌词')
+    const styleGroup = dialog.querySelector(
+      '[role="group"][aria-label="切换歌词样式"]'
+    ) as HTMLElement
+    expect(styleGroup).toBeInTheDocument()
+    expect(styleGroup.querySelectorAll('[role="menuitemradio"]')).toHaveLength(
+      IS_PRO_EDITION ? 9 : 2
+    )
+    if (IS_PRO_EDITION) {
+      expect(styleGroup).toHaveClass('flex-wrap')
+    } else {
+      expect(styleGroup).not.toHaveClass('flex-wrap')
+    }
+    expect(screen.getByRole('button', { name: '减小歌词字号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '增大歌词字号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /歌词提前/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /歌词延后/ })).toBeInTheDocument()
+  })
+
   it('普通歌词右上角全屏按钮与上、右边界保持等距', async () => {
     render(<LyricsView onClose={() => {}} />)
     await screen.findByText('这是第一句歌词')
@@ -486,10 +511,17 @@ describe('LyricsView', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('Aura 模式锁定样式 1 沉浸歌词，右上角与底栏退出按钮都直接返回小窗', async () => {
-    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+  it('Aura 模式复用标准版沉浸歌词，右上角与底栏退出按钮都直接返回小窗', async () => {
+    localStorage.removeItem('jlocal:lyrics-immersive-style')
     const onClose = vi.fn()
-    render(<LyricsView onClose={onClose} mode="aura" />)
+    render(
+      <LyricsView
+        onClose={onClose}
+        immersiveExitMode="close"
+        immersiveExitLabel="返回小窗 (Esc)"
+        immersiveExitAriaLabel="返回小窗"
+      />
+    )
 
     expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
     expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
@@ -503,14 +535,63 @@ describe('LyricsView', () => {
       },
       { timeout: 2200 }
     )
-    // Aura 锁定样式不读写播放器持久化的样式偏好
-    expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
-    localStorage.removeItem('jlocal:lyrics-immersive-style')
+    expect(document.querySelector('[data-lyrics-mode="normal"]')).not.toBeInTheDocument()
+  })
+
+  // Pro 版把 apple-css 归一化为 6-1-1，本用例只覆盖标准/Aura 的 6-1 偏好。
+  it.runIf(!IS_PRO_EDITION)('Aura 模式读取标准版样式偏好，右键菜单可切换样式且「返回主界面」回到小窗', async () => {
+    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+    const onClose = vi.fn()
+    try {
+      render(
+        <LyricsView
+          onClose={onClose}
+          immersiveExitMode="close"
+          immersiveExitLabel="返回小窗 (Esc)"
+          immersiveExitAriaLabel="返回小窗"
+        />
+      )
+
+      expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+      expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: '返回小窗' }).length).toBeGreaterThan(0)
+
+      fireEvent.contextMenu(document.querySelector('[data-apple-lyrics="css"]') as HTMLElement)
+      const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+      const styleButtons = Array.from(
+        dialog.querySelectorAll('[role="menuitemradio"]')
+      ) as HTMLElement[]
+      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '6-1'])
+      fireEvent.click(styleButtons[0])
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+      })
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
+
+      fireEvent.contextMenu(document.querySelector('[data-line-index]') as HTMLElement)
+      fireEvent.click(screen.getByRole('menuitem', { name: '返回主界面' }))
+      await waitFor(
+        () => {
+          expect(onClose).toHaveBeenCalledTimes(1)
+        },
+        { timeout: 2200 }
+      )
+      expect(document.querySelector('[data-lyrics-mode="normal"]')).not.toBeInTheDocument()
+    } finally {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+    }
   })
 
   it('Aura 模式按 Esc 直接返回小窗，不落到普通歌词页', async () => {
     const onClose = vi.fn()
-    render(<LyricsView onClose={onClose} mode="aura" />)
+    render(
+      <LyricsView
+        onClose={onClose}
+        immersiveExitMode="close"
+        immersiveExitLabel="返回小窗 (Esc)"
+        immersiveExitAriaLabel="返回小窗"
+      />
+    )
     expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
 
     act(() => {
@@ -522,7 +603,7 @@ describe('LyricsView', () => {
       },
       { timeout: 2200 }
     )
-    expect(screen.queryByRole('button', { name: '全屏歌词' })).not.toBeInTheDocument()
+    expect(document.querySelector('[data-lyrics-mode="normal"]')).not.toBeInTheDocument()
   })
 
   it('点击歌手 / 专辑名跳转到对应详情，沉浸模式同样可点', async () => {
@@ -842,6 +923,12 @@ describe('LyricsView', () => {
       ) as HTMLElement
       expect(styleGroup).toHaveClass('flex', 'items-center', 'gap-0.5')
       expect(styleGroup).not.toHaveClass('grid-cols-2')
+      if (IS_PRO_EDITION) {
+        expect(styleGroup).toHaveClass('flex-wrap')
+        expect(styleButtons.every((btn) => btn.classList.contains('flex-1'))).toBe(true)
+      } else {
+        expect(styleGroup).not.toHaveClass('flex-wrap')
+      }
       expect(dialog.textContent).toContain('歌词样式')
       expect(dialog.textContent).not.toContain('开发中')
       expect(styleButtons.map((btn) => btn.getAttribute('aria-label'))).toEqual(

@@ -19,6 +19,20 @@ export interface ProducerPick {
   analyzedCount: number
 }
 
+/** 整库后台预热进度事件名；payload 与 getAutoMixPrewarmStatus 返回值一致。 */
+export const AUTOMIX_PREWARM_PROGRESS_EVENT = 'automix_prewarm_progress'
+
+/** 整库后台预热分析进度快照。 */
+export interface AutoMixPrewarmProgress {
+  status: 'idle' | 'running' | 'completed' | 'cancelled'
+  runId: number
+  total: number
+  processed: number
+  analyzed: number
+  cached: number
+  failed: number
+}
+
 /** 设置 AutoMix 档位（仅 Pro 构建导入该模块并注册对应命令）。 */
 export async function setAutoMixMode(mode: AutoMixMode): Promise<void> {
   await invokeWriteApi<void>('set_automix_mode', { mode })
@@ -42,4 +56,19 @@ export async function pickProducerNextTrack(
     { currentPath, candidates },
     { timeoutMs: 60_000, mode: 'read' }
   )
+}
+
+/** 启动整库后台预热分析：后端去重并跳过已有索引，立即返回初始进度。 */
+export async function startAutoMixPrewarm(paths: string[]): Promise<AutoMixPrewarmProgress> {
+  return invokeWriteApi<AutoMixPrewarmProgress>('start_automix_prewarm', { paths }, 30_000)
+}
+
+/** 取消进行中的整库后台预热分析；未运行时返回当前状态。 */
+export async function cancelAutoMixPrewarm(): Promise<AutoMixPrewarmProgress> {
+  return invokeWriteApi<AutoMixPrewarmProgress>('cancel_automix_prewarm', undefined, 30_000)
+}
+
+/** 读取整库后台预热进度快照，用于晚订阅时补齐状态。 */
+export async function getAutoMixPrewarmStatus(): Promise<AutoMixPrewarmProgress> {
+  return invokeApi<AutoMixPrewarmProgress>('get_automix_prewarm_status')
 }

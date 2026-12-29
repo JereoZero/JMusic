@@ -26,6 +26,8 @@ interface CoverCardProps {
   primaryColor: string
   /** 用于「正在播放」定位的实体 key（专辑 / 歌手） */
   locateKey?: string
+  /** 列表 ↔ 详情共享封面过渡 key（如 `album:xxx` / `artist:xxx`） */
+  motionKey?: string
   /** 被「正在播放」定位后短暂高亮 */
   isLocateTarget?: boolean
   /** 高亮动画变体：连续定位同一卡片时在 A/B 动画间切换以重启脉冲 */
@@ -48,6 +50,7 @@ const CoverCard = memo(function CoverCard({
   isPlaying,
   primaryColor,
   locateKey,
+  motionKey,
   isLocateTarget = false,
   locatePulseAlt = false,
   onOpen,
@@ -61,6 +64,8 @@ const CoverCard = memo(function CoverCard({
         isLocateTarget && cn('song-locate-pulse', locatePulseAlt && 'song-locate-pulse-alt')
       )}
       data-entity-key={locateKey}
+      data-motion-card={motionKey ? '' : undefined}
+      data-motion-key={motionKey}
       data-context-hint={onContextMenu ? 'true' : undefined}
       onContextMenu={onContextMenu}
     >

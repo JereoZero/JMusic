@@ -1,6 +1,8 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adts_scan;
+mod aiff_scan;
 mod album_identity;
 mod app_log;
 mod artist_avatar;
@@ -47,6 +49,7 @@ mod test_support;
 mod text_decode;
 mod thumbnail;
 mod tray;
+mod wav_rf64;
 mod window_health;
 
 use tauri::Manager;
@@ -118,6 +121,8 @@ fn main() {
         crate::branding::APP_DISPLAY_NAME,
         env!("CARGO_PKG_VERSION")
     );
+    #[cfg(feature = "aura-beta")]
+    info!("Aura 开发号: {}", crate::branding::AURA_DEV_VERSION);
     match &log_file_path {
         Some(path) => info!("Persistent log file: {}", path.display()),
         None => warn!("Persistent log file is disabled (failed to initialize)"),
@@ -346,7 +351,7 @@ fn main() {
                 warn!("Failed to install macOS dock menu item");
             }
 
-            // macOS 原生 SwiftUI Mini 模块（编译/加载失败时前端自动回退 React Mini）
+            // macOS 原生 SwiftUI Mini 模块（编译/加载失败时前端自动回退 React Mini；Aura 在 init 内部按 feature 跳过）
             native_mini::init(&app_handle);
 
             // 可选文件夹监听（低频轮询，仅在设置开启时工作）
@@ -583,6 +588,12 @@ fn main() {
             commands::set_producer_mode,
             #[cfg(feature = "pro-formats")]
             commands::pick_producer_next_track,
+            #[cfg(feature = "pro-formats")]
+            commands::start_automix_prewarm,
+            #[cfg(feature = "pro-formats")]
+            commands::cancel_automix_prewarm,
+            #[cfg(feature = "pro-formats")]
+            commands::get_automix_prewarm_status,
             commands::list_output_devices,
             commands::set_output_device,
             commands::prepare_next_song,
@@ -618,6 +629,7 @@ fn main() {
             native_mini::native_mini_update,
             native_mini::native_mini_progress,
             native_mini::native_mini_hide,
+            native_mini::native_mini_reveal_main,
             native_mini::native_mini_minimize,
             // 前端同步当前界面模式，供托盘 / Dock「显示界面」按模式恢复
             tray::set_interface_mode,

@@ -36,6 +36,76 @@ private let kMiniSkipGlyphSize: CGFloat = 22
 private let kMiniSkipMaskFeather: CGFloat = 4
 private let kMiniSkipTravel: CGFloat = kMiniSkipGlyphSize + kMiniSkipMaskFeather
 
+// 方向 C：弹性交叉淡入强化。面板内容图层做缩放 + 轻微位移，窗口 alpha 淡入淡出；
+// 主窗口由 Rust 侧同时用 NSWindow alphaValue 淡出/淡入。
+// 透明度与弹性变换分开计时：主窗先快速让出（easeOut），面板稍后再淡入（延迟 40ms），
+// 避免两个窗口在同一位置长时间各占一半透明度造成双重曝光；缩放过冲仍保留可见的弹性落位。
+private let kMiniEnterDuration: TimeInterval = 0.34
+private let kMiniEnterStartScale: CGFloat = 0.88
+private let kMiniEnterStartOffsetY: CGFloat = -8
+private let kMiniEnterFadeDelay: TimeInterval = 0.04
+private let kMiniEnterFadeDuration: TimeInterval = 0.22
+private let kMiniExitDuration: TimeInterval = 0.18
+private let kMiniExitEndScale: CGFloat = 0.94
+private let kMiniExitEndOffsetY: CGFloat = 6
+private let kMiniExitFadeDuration: TimeInterval = 0.14
+private let kMiniFadeInDuration: TimeInterval = 0.16
+private let kMiniHideDuration: TimeInterval = 0.12
+private let kMiniMinimizeDuration: TimeInterval = 0.16
+private let kMiniReducedMotionDuration: TimeInterval = 0.16
+
+private struct MiniMotionCurve {
+    let x1: Double
+    let y1: Double
+    let x2: Double
+    let y2: Double
+
+    /// 求 cubic-bezier(x1,y1,x2,y2) 在横轴 t 处的纵轴进度；y 允许 >1 形成轻微过冲。
+    func value(at t: Double) -> Double {
+        let target = min(1, max(0, t))
+        var lo = 0.0
+        var hi = 1.0
+        for _ in 0..<10 {
+            let mid = (lo + hi) / 2
+            let x = cubic(mid, x1, x2)
+            if x < target { lo = mid } else { hi = mid }
+        }
+        let u = (lo + hi) / 2
+        return cubic(u, y1, y2)
+    }
+
+    private func cubic(_ u: Double, _ p1: Double, _ p2: Double) -> Double {
+        let inv = 1 - u
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u
+    }
+}
+
+// easeOutBack 弹性曲线：峰值约 1.10（落位时约 +1.2% 缩放过冲），收尾平滑回 1。
+private let kMiniEnterCurve = MiniMotionCurve(x1: 0.34, y1: 1.56, x2: 0.64, y2: 1.0)
+// 退场缩放/上浮曲线：先缓后急地吸走；透明度另用 easeOut 提前淡出，缩短两窗重叠。
+private let kMiniExitCurve = MiniMotionCurve(x1: 0.4, y1: 0.0, x2: 1.0, y2: 1.0)
+private let kMiniEaseOutCurve = MiniMotionCurve(x1: 0.0, y1: 0.0, x2: 0.58, y2: 1.0)
+
+private struct PanelMotionState {
+    let token: Int
+    let startTime: CFTimeInterval
+    let duration: TimeInterval
+    let fromScale: CGFloat
+    let toScale: CGFloat
+    let fromOffsetY: CGFloat
+    let toOffsetY: CGFloat
+    let fromAlpha: CGFloat
+    let toAlpha: CGFloat
+    let curve: MiniMotionCurve
+    let fadeDelay: TimeInterval
+    let fadeDuration: TimeInterval
+    let fadeCurve: MiniMotionCurve
+    let hidesOnEnd: Bool
+
+    /// 变换与透明度分开计时，动画总时长取两者较晚结束的一段。
+    var totalDuration: TimeInterval { max(duration, fadeDelay + fadeDuration) }
+}
+
 private let kSideDefaultsKey = "jlocal.nativeMini.side"
 private let kPositionXDefaultsKey = "jlocal.nativeMini.positionX"
 private let kPositionTopDefaultsKey = "jlocal.nativeMini.positionTop"
@@ -2939,6 +3009,10 @@ private final class NativeMiniController {
     /// 面板显示 / 淡出动画的令牌：新的 show / present 会取消旧的淡出收尾，避免误 orderOut。
     private var visibilityToken = 0
     private var isFadeOutInProgress = false
+    /// 面板静止（未缩放、未位移）时的窗口 frame；缩放动画只改内容图层 transform，不反复改窗口 frame。
+    private var restingFrame: NSRect = .zero
+    private var motion: PanelMotionState?
+    private var motionTimer: Timer?
     // 专辑框内滚轮调进度：先本地预览，停下 200ms 后 seek，等待后端回位期间不被旧进度覆盖
     private var wheelSeekGeneration: UInt = 0
     private var wheelSeekTimer: DispatchWorkItem?
@@ -2952,6 +3026,7 @@ private final class NativeMiniController {
     }
 
     deinit {
+        motionTimer?.invalidate()
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }
@@ -3007,6 +3082,7 @@ private final class NativeMiniController {
         clearResizeState()
         cancelWheelPreview()
         let panel = ensureWindow()
+        settleActiveMotion(panel)
         if !didPlaceWindow {
             didPlaceWindow = true
             placeWindowInitially(panel)
@@ -3018,7 +3094,8 @@ private final class NativeMiniController {
                 saveTopLeft(adjusted)
             }
         }
-        showPanel(panel)
+        restingFrame = panel.frame
+        showPanel(panel, style: .enter)
         miniLog("show side=\(Int(model.side)) queue=\(model.showQueue) lyrics=\(model.showLyrics) title=\(model.title)")
         return 1
     }
@@ -3115,10 +3192,37 @@ private final class NativeMiniController {
     }
 
     /// 托盘 / Dock / 点 Dock 图标唤回当前界面时，恢复已被主窗口隐藏流程让出前台的原生 Mini：
-    /// 不重建面板、不重置状态，只把现有面板置前并聚焦。
+    /// 不重建面板、不重置状态，只把现有面板置前并聚焦；若正在退场则从当前状态平滑唤回。
     func present() -> Int32 {
         guard let panel = window else { return 0 }
-        showPanel(panel)
+        if let state = motion {
+            if state.hidesOnEnd {
+                let current = sampleMotion(state, at: CACurrentMediaTime())
+                stopMotionTimer()
+                motion = nil
+                isFadeOutInProgress = false
+                if restingFrame.width > 0 { panel.setFrame(restingFrame, display: false) }
+                bringPanelFront(panel)
+                startMotion(
+                    panel,
+                    fromScale: current.scale,
+                    toScale: 1,
+                    fromOffsetY: current.offsetY,
+                    toOffsetY: 0,
+                    fromAlpha: current.alpha,
+                    toAlpha: 1,
+                    duration: kMiniFadeInDuration,
+                    curve: kMiniEaseOutCurve,
+                    hidesOnEnd: false
+                )
+                miniLog("present interrupt-exit")
+                return 1
+            }
+            bringPanelFront(panel)
+            miniLog("present")
+            return 1
+        }
+        showPanel(panel, style: .present)
         miniLog("present")
         return 1
     }
@@ -3127,12 +3231,12 @@ private final class NativeMiniController {
     /// 直接淡出并 orderOut 隐藏；托盘 / Dock「显示界面」经 present() 恢复。
     func minimize() -> Int32 {
         guard let panel = window else { return 0 }
-        saveTopLeft(panel.frame)
+        saveTopLeft(restingFrame.width > 0 ? restingFrame : panel.frame)
         clearResizeState()
         resetCursorState()
         cancelWheelPreview()
         ui.reset()
-        _ = fadeOutPanel(panel, duration: 0.16)
+        _ = startFadeOutMotion(panel, duration: kMiniMinimizeDuration)
         miniLog("minimize fade-hide")
         return 1
     }
@@ -3144,71 +3248,315 @@ private final class NativeMiniController {
         resetCursorState()
         cancelWheelPreview()
         if panel.isVisible {
-            saveTopLeft(panel.frame)
+            saveTopLeft(restingFrame.width > 0 ? restingFrame : panel.frame)
             miniLog("hide")
-            _ = fadeOutPanel(panel, duration: 0.12)
+            _ = startFadeOutMotion(panel, duration: kMiniHideDuration)
         } else {
+            stopMotionTimer()
+            motion = nil
             visibilityToken += 1
             isFadeOutInProgress = false
+            applyContentTransform(panel, scale: 1, offsetY: 0)
+            if restingFrame.width > 0 { panel.setFrame(restingFrame, display: false) }
             panel.alphaValue = 1
             panel.orderOut(nil)
         }
         return 1
     }
 
-    /// 显示并聚焦面板：隐藏状态下淡入；从淡出中途唤回时从当前透明度平滑恢复。
-    private func showPanel(_ panel: NSWindow) {
+    private enum PanelShowStyle {
+        case enter
+        case present
+    }
+
+    /// 显示并聚焦面板：进入 Mini 时做 0.88→1 带轻微过冲的缩放 + 上浮入场；
+    /// present（托盘 / Dock 唤回）只做 0.16s 淡入，不重播弹跳。
+    /// 系统开启「减少动态效果」时只保留 0.16s 纯 alpha 淡入。
+    private func showPanel(_ panel: NSWindow, style: PanelShowStyle) {
+        stopMotionTimer()
+        motion = nil
         visibilityToken += 1
         isFadeOutInProgress = false
         cursorResizeHandle = nil
         if panel.isMiniaturized {
             panel.deminiaturize(nil)
         }
+        let target = restingFrame.width > 0 ? restingFrame : panel.frame
+        panel.setFrame(target, display: false)
         if panel.isVisible && panel.alphaValue >= 0.99 {
+            applyContentTransform(panel, scale: 1, offsetY: 0)
             panel.alphaValue = 1
             panel.orderFrontRegardless()
             panel.makeKey()
             activateApp()
             return
         }
-        if !panel.isVisible || panel.alphaValue <= 0.01 {
-            panel.alphaValue = 0
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let startScale: CGFloat
+        let startOffset: CGFloat
+        let duration: TimeInterval
+        let curve: MiniMotionCurve
+        let fadeDelay: TimeInterval
+        let fadeDuration: TimeInterval
+        let fadeCurve: MiniMotionCurve
+        if style == .enter && !reduceMotion {
+            startScale = kMiniEnterStartScale
+            startOffset = kMiniEnterStartOffsetY
+            duration = kMiniEnterDuration
+            curve = kMiniEnterCurve
+            fadeDelay = kMiniEnterFadeDelay
+            fadeDuration = kMiniEnterFadeDuration
+            fadeCurve = kMiniEaseOutCurve
+        } else {
+            startScale = 1
+            startOffset = 0
+            duration = reduceMotion ? kMiniReducedMotionDuration : kMiniFadeInDuration
+            curve = kMiniEaseOutCurve
+            fadeDelay = 0
+            fadeDuration = duration
+            fadeCurve = kMiniEaseOutCurve
+        }
+        panel.alphaValue = 0
+        applyContentTransform(panel, scale: startScale, offsetY: startOffset)
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        activateApp()
+        startMotion(
+            panel,
+            fromScale: startScale,
+            toScale: 1,
+            fromOffsetY: startOffset,
+            toOffsetY: 0,
+            fromAlpha: 0,
+            toAlpha: 1,
+            duration: duration,
+            curve: curve,
+            fadeDelay: fadeDelay,
+            fadeDuration: fadeDuration,
+            fadeCurve: fadeCurve,
+            hidesOnEnd: false
+        )
+    }
+
+    private func bringPanelFront(_ panel: NSWindow) {
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
         }
         panel.orderFrontRegardless()
         panel.makeKey()
         activateApp()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
+    }
+
+    private func stopMotionTimer() {
+        motionTimer?.invalidate()
+        motionTimer = nil
+    }
+
+    private func sampleMotion(
+        _ state: PanelMotionState,
+        at now: CFTimeInterval
+    ) -> (scale: CGFloat, offsetY: CGFloat, alpha: CGFloat) {
+        let elapsed = now - state.startTime
+        let rawTransform = state.duration > 0 ? elapsed / state.duration : 1
+        let t = min(1, max(0, rawTransform))
+        let p = CGFloat(state.curve.value(at: t))
+        let scale = state.fromScale + (state.toScale - state.fromScale) * p
+        let offset = state.fromOffsetY + (state.toOffsetY - state.fromOffsetY) * p
+        let rawFade = state.fadeDuration > 0 ? (elapsed - state.fadeDelay) / state.fadeDuration : 1
+        let fadeT = min(1, max(0, rawFade))
+        let fadeP = CGFloat(min(1, max(0, state.fadeCurve.value(at: fadeT))))
+        let alpha = state.fromAlpha + (state.toAlpha - state.fromAlpha) * fadeP
+        return (scale, offset, min(1, max(0, alpha)))
+    }
+
+    /// 缩放 / 位移只作用于内容图层 transform，窗口 frame 始终保持 restingFrame：
+    /// 避免逐帧改 NSWindow frame 时 SwiftUI 重新布局造成“文字字号不变、只改窗口尺寸”的观感。
+    private func applyContentTransform(_ panel: NSWindow, scale: CGFloat, offsetY: CGFloat) {
+        guard let content = panel.contentView, let layer = content.layer else { return }
+        if scale == 1 && offsetY == 0 {
+            layer.transform = CATransform3DIdentity
+            panel.invalidateShadow()
+            return
+        }
+        let size = content.bounds.size
+        guard size.width > 0, size.height > 0 else {
+            layer.transform = CATransform3DIdentity
+            return
+        }
+        let anchor = layer.anchorPoint
+        let ax = anchor.x * size.width
+        let ay = anchor.y * size.height
+        let cx = size.width / 2
+        let cy = size.height / 2
+        let dy = content.isFlipped ? -offsetY : offsetY
+        let deltaX = (cx - ax) * (1 - scale)
+        let deltaY = (cy - ay) * (1 - scale) + dy
+        layer.transform = CATransform3DTranslate(
+            CATransform3DMakeScale(scale, scale, 1),
+            deltaX,
+            deltaY,
+            0
+        )
+        panel.invalidateShadow()
+    }
+
+    private func startMotion(
+        _ panel: NSWindow,
+        fromScale: CGFloat,
+        toScale: CGFloat,
+        fromOffsetY: CGFloat,
+        toOffsetY: CGFloat,
+        fromAlpha: CGFloat,
+        toAlpha: CGFloat,
+        duration: TimeInterval,
+        curve: MiniMotionCurve,
+        fadeDelay: TimeInterval = 0,
+        fadeDuration: TimeInterval? = nil,
+        fadeCurve: MiniMotionCurve? = nil,
+        hidesOnEnd: Bool
+    ) {
+        stopMotionTimer()
+        motion = nil
+        visibilityToken += 1
+        let token = visibilityToken
+        isFadeOutInProgress = hidesOnEnd
+        if restingFrame.width > 0 { panel.setFrame(restingFrame, display: false) }
+        let state = PanelMotionState(
+            token: token,
+            startTime: CACurrentMediaTime(),
+            duration: max(0.01, duration),
+            fromScale: fromScale,
+            toScale: toScale,
+            fromOffsetY: fromOffsetY,
+            toOffsetY: toOffsetY,
+            fromAlpha: min(1, max(0, fromAlpha)),
+            toAlpha: min(1, max(0, toAlpha)),
+            curve: curve,
+            fadeDelay: max(0, fadeDelay),
+            fadeDuration: max(0.01, fadeDuration ?? duration),
+            fadeCurve: fadeCurve ?? curve,
+            hidesOnEnd: hidesOnEnd
+        )
+        motion = state
+        panel.alphaValue = state.fromAlpha
+        applyContentTransform(panel, scale: fromScale, offsetY: fromOffsetY)
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self, weak panel] _ in
+            guard let self, let panel else { return }
+            self.tickMotion(panel)
+        }
+        timer.tolerance = 0.004
+        motionTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func tickMotion(_ panel: NSWindow) {
+        guard let state = motion else {
+            stopMotionTimer()
+            return
+        }
+        let now = CACurrentMediaTime()
+        if now - state.startTime >= state.totalDuration {
+            finishMotion(panel, state: state)
+            return
+        }
+        let sampled = sampleMotion(state, at: now)
+        panel.alphaValue = sampled.alpha
+        applyContentTransform(panel, scale: sampled.scale, offsetY: sampled.offsetY)
+    }
+
+    private func finishMotion(_ panel: NSWindow, state: PanelMotionState) {
+        guard let current = motion, current.token == state.token else { return }
+        stopMotionTimer()
+        motion = nil
+        applyContentTransform(panel, scale: 1, offsetY: 0)
+        if restingFrame.width > 0 { panel.setFrame(restingFrame, display: false) }
+        panel.alphaValue = 1
+        isFadeOutInProgress = false
+        if state.hidesOnEnd {
+            panel.orderOut(nil)
+            resetCursorState()
         }
     }
 
-    /// 淡出后隐藏面板；不触发系统最小化动画与台前调度缩略图。
+    /// 立即结束进行中的动画并回到静止态（用于拖动 / 缩放 / 重新 show 前收口）。
+    private func settleActiveMotion(_ panel: NSWindow) {
+        guard let state = motion else {
+            applyContentTransform(panel, scale: 1, offsetY: 0)
+            return
+        }
+        stopMotionTimer()
+        motion = nil
+        applyContentTransform(panel, scale: 1, offsetY: 0)
+        if restingFrame.width > 0 { panel.setFrame(restingFrame, display: false) }
+        panel.alphaValue = 1
+        isFadeOutInProgress = false
+        if state.hidesOnEnd {
+            panel.orderOut(nil)
+            resetCursorState()
+        }
+    }
+
     @discardableResult
-    private func fadeOutPanel(_ panel: NSWindow, duration: TimeInterval) -> Bool {
+    private func startFadeOutMotion(_ panel: NSWindow, duration: TimeInterval) -> Bool {
         if !panel.isVisible {
+            stopMotionTimer()
+            motion = nil
             visibilityToken += 1
             isFadeOutInProgress = false
+            applyContentTransform(panel, scale: 1, offsetY: 0)
             panel.alphaValue = 1
             return false
         }
         if isFadeOutInProgress { return true }
-        visibilityToken += 1
-        let token = visibilityToken
-        isFadeOutInProgress = true
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self, weak panel] in
-            guard let self, let panel, self.window === panel else { return }
-            guard self.visibilityToken == token else { return }
-            panel.orderOut(nil)
+        let now = CACurrentMediaTime()
+        let current = motion.map { sampleMotion($0, at: now) }
+            ?? (scale: 1, offsetY: 0, alpha: panel.alphaValue)
+        startMotion(
+            panel,
+            fromScale: current.scale,
+            toScale: current.scale,
+            fromOffsetY: current.offsetY,
+            toOffsetY: current.offsetY,
+            fromAlpha: current.alpha,
+            toAlpha: 0,
+            duration: duration,
+            curve: kMiniEaseOutCurve,
+            hidesOnEnd: true
+        )
+        return true
+    }
+
+    @discardableResult
+    private func startExitMotion(_ panel: NSWindow) -> Bool {
+        if !panel.isVisible {
+            stopMotionTimer()
+            motion = nil
+            visibilityToken += 1
+            isFadeOutInProgress = false
+            applyContentTransform(panel, scale: 1, offsetY: 0)
             panel.alphaValue = 1
-            self.isFadeOutInProgress = false
-            self.resetCursorState()
-        })
+            return false
+        }
+        if isFadeOutInProgress { return true }
+        let now = CACurrentMediaTime()
+        let current = motion.map { sampleMotion($0, at: now) }
+            ?? (scale: 1, offsetY: 0, alpha: panel.alphaValue)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        startMotion(
+            panel,
+            fromScale: current.scale,
+            toScale: reduceMotion ? current.scale : kMiniExitEndScale,
+            fromOffsetY: current.offsetY,
+            toOffsetY: reduceMotion ? current.offsetY : kMiniExitEndOffsetY,
+            fromAlpha: current.alpha,
+            toAlpha: 0,
+            duration: reduceMotion ? kMiniReducedMotionDuration : kMiniExitDuration,
+            curve: kMiniExitCurve,
+            fadeDelay: 0,
+            fadeDuration: reduceMotion ? kMiniReducedMotionDuration : kMiniExitFadeDuration,
+            fadeCurve: kMiniEaseOutCurve,
+            hidesOnEnd: true
+        )
         return true
     }
 
@@ -3219,6 +3567,11 @@ private final class NativeMiniController {
     /// 手动拖动结束后的收尾：只记住位置，不再把窗口拉回/弹到屏幕中央。
     func endWindowDrag() {
         guard let panel = window else { return }
+        if let state = motion {
+            if state.hidesOnEnd { return }
+            settleActiveMotion(panel)
+        }
+        restingFrame = panel.frame
         saveTopLeft(panel.frame)
         let visual = visualTopLeft(of: panel.frame)
         sendDebugLog("dragEnd x=\(Int(visual.x.rounded())) top=\(Int(visual.top.rounded())) side=\(Int(model.side)) queue=\(model.showQueue)")
@@ -3226,6 +3579,9 @@ private final class NativeMiniController {
 
     func resizeWindow(handle: MiniResizeHandle, mouse: NSPoint) {
         guard let panel = window else { return }
+        if motion != nil {
+            settleActiveMotion(panel)
+        }
         if resizeStartMouse == nil {
             activeResizeHandle = handle
             resizeStartMouse = mouse
@@ -3258,6 +3614,7 @@ private final class NativeMiniController {
         model.setSide(newSide)
         // display: true —— 拖动过程中每帧即时重绘，避免 display:false 导致窗口卡住、松手才跳变。
         panel.setFrame(newFrame, display: true)
+        restingFrame = newFrame
     }
 
     func endWindowResize() {
@@ -3265,8 +3622,9 @@ private final class NativeMiniController {
         clearResizeState()
         guard let panel = window else { return }
         panel.displayIfNeeded()
+        if motion == nil { restingFrame = panel.frame }
         saveSide(model.side)
-        saveTopLeft(panel.frame)
+        saveTopLeft(restingFrame.width > 0 ? restingFrame : panel.frame)
         miniLog("resize side=\(Int(model.side))")
         let visual = visualTopLeft(of: panel.frame)
         sendDebugLog("resizeEnd side=\(Int(model.side)) queue=\(model.showQueue) x=\(Int(visual.x.rounded())) top=\(Int(visual.top.rounded()))")
@@ -3412,6 +3770,7 @@ private final class NativeMiniController {
             )
             if isFrameReachable(frame) {
                 panel.setFrame(frame, display: false)
+                restingFrame = frame
                 return
             }
         }
@@ -3419,12 +3778,21 @@ private final class NativeMiniController {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let x = (visible.midX - size.width / 2).rounded()
         let y = (visible.midY - size.height / 2).rounded()
-        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: false)
+        let frame = NSRect(x: x, y: y, width: size.width, height: size.height)
+        panel.setFrame(frame, display: false)
+        restingFrame = frame
     }
 
     private func resizeWindowToContent(_ panel: NSWindow, animated: Bool) {
+        if let state = motion {
+            if state.hidesOnEnd { return }
+            settleActiveMotion(panel)
+        }
         let size = windowSize
-        if panel.frame.size == size { return }
+        if panel.frame.size == size {
+            restingFrame = panel.frame
+            return
+        }
         let top = panel.frame.maxY
         let x = panel.frame.minX
         var frame = NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
@@ -3434,6 +3802,7 @@ private final class NativeMiniController {
         } else {
             panel.setFrame(frame, display: true)
         }
+        restingFrame = frame
         saveTopLeft(frame)
     }
 
@@ -3578,10 +3947,21 @@ private final class NativeMiniController {
             sendAction("exit")
             return
         }
-        saveTopLeft(panel.frame)
+        let exitFrame = restingFrame.width > 0 ? restingFrame : panel.frame
+        saveTopLeft(exitFrame)
         miniLog("exit")
-        _ = fadeOutPanel(panel, duration: 0.14)
-        sendAction("exit")
+        _ = startExitMotion(panel)
+        sendAction(
+            "exit",
+            extra: [
+                "miniFrame": [
+                    "x": Double(exitFrame.minX),
+                    "y": Double(exitFrame.minY),
+                    "width": Double(exitFrame.width),
+                    "height": Double(exitFrame.height),
+                ],
+            ]
+        )
     }
 
     private func sendAction(_ action: String, extra: [String: Any] = [:]) {
