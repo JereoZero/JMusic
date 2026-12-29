@@ -1,5 +1,16 @@
 //! AutoMix 控制器与执行器：拍点等待、顺序/滤波/等功率过渡执行、旧曲淡出与兜底恢复。
 
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use kira::sound::PlaybackPosition;
+use kira::{Decibels, PlaybackRate, Tween};
+use tauri::Emitter;
+use tracing::{info, warn};
+
+use super::super::gapless::PreparedNext;
+use super::super::state::{effective_decibels, PlaybackState};
 use super::*;
 
 pub(super) async fn run_controller(

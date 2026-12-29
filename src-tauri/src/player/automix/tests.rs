@@ -1,6 +1,14 @@
 use super::*;
 
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use kira::Easing;
+use tokio::sync::Semaphore;
+
+use super::super::automix_analysis::{BeatGrid, LoudnessProfile, TrackAnalysis};
+use super::super::automix_producer::ProducerCandidate;
 
 #[test]
 fn normalize_prewarm_paths_dedupes_and_keeps_order() {
