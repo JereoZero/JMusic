@@ -2,6 +2,17 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.1',
+    date: '2026-12-29',
+    changes: [
+      '界面与动效：补齐专辑、歌手、歌单详情切换的连线过渡与共享封面手感，卡片网格加入近邻 hover 联动；「正在播放」长距离定位更顺滑并保留落定时的轻微过冲回弹；播放栏切歌文字、单行歌词与封面进出转场更连贯，减少封面落点二次淡入',
+      '播放与歌词：播放栏进度条与歌词界面滚轮支持惯性滑行，非 Windows 端点击歌词行会立即停止惯性；侧边栏滚动时显示悬浮滚动条，并改善逐帧缩放与悬停性能',
+      'Windows Mini：缩放热区收敛为右下角单热区，避免其他边缘误触缩放',
+      '基础格式：修复 Apple AAC（iTunSMPB）无缝播放元数据解析，提升 gapless 播放兼容性',
+      'macOS：修复主窗口顶部拖动时窗口与鼠标起拖位置跳位；启用 .app 完整 ad-hoc 签名，提升安装包签名完整性',
+    ],
+  },
+  {
     version: 'v1.15.0',
     date: '2026-12-29',
     changes: [
@@ -13,6 +24,17 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.1',
+    date: '2026-12-29',
+    changes: [
+      'Interface & motion: added connecting transitions and a shared cover feel for album, artist and playlist detail switches, plus neighbor hover coupling on card grids; Now Playing long-distance scrolling is smoother and keeps a subtle overshoot settle; player-bar track text, single-line lyrics and cover enter/exit transitions are more continuous with less double-fade at the cover landing point',
+      'Playback & lyrics: the player-bar progress bar and lyrics pages gain wheel inertia, which stops immediately when a lyric line is clicked on non-Windows platforms; the side rail now shows a floating scrollbar while scrolling and improves frame-by-frame hover scaling performance',
+      'Windows Mini: the resize hot zone is now limited to the bottom-right corner to prevent accidental resizing from other edges',
+      'Base formats: fixed Apple AAC (iTunSMPB) gapless metadata parsing for more reliable gapless playback',
+      'macOS: fixed the main window jumping on drag start; enabled complete ad-hoc signing for the .app bundle to improve installer signature integrity',
+    ],
+  },
   {
     version: 'v1.15.0',
     date: '2026-12-29',

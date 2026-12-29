@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.15.1 (2026-12-29)
+
+> 1.15.1 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-8 @ a03e3c64`（merge commit `957cac59`，基线 v1.15.0 `76000517`），并补入 Mac 端已验证的两个提交：`2f1b51db`（对应 Mac `254f67e`，窗口拖拽起点坐标转换修复）与 `00cda0b0`（对应 Mac `edd0dc5`，`.app` 完整 ad-hoc 签名配置）。候选包含 2 号视觉动效收口（`bb85c638` 等 14 个提交）、4 号 `fb9f0af4` Mini 右下角单热区、7 号 `fa13a1ea` Apple AAC iTunSMPB gapless 元数据解析。快照后新增的 2 号 P1 提交（`ec3e8b14` / `b7e50492` / `9a5fecdf`）与 4 号 Mac 分支 `86c5a67` 未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 界面与动效
+
+- 详情切换连线与共享封面手感：补齐专辑、歌手、歌单详情切换的连线过渡与共享封面手感；卡片网格补充近邻 hover 联动。
+- 「正在播放」长距离定位滚动：优化长距离定位惯性与落定，并恢复落定时的轻微过冲回弹。
+- 播放栏与歌词转场：播放栏切歌文字、单行歌词与封面进出转场补齐淡入过渡；避免封面转场落点二次淡入，减少加载感。
+- 侧栏 `EntityRail`：滚动时显示悬浮滚动条；优化 Dock hover 逐帧缩放与布局隔离，降低悬停联动时的布局开销。
+- 滚轮惯性：底部播放栏进度条与歌词界面加入滚轮惯性滑行；非 Windows 端点击歌词行立即停止惯性。
+
+### 🪟 Windows Mini
+
+- `fb9f0af4`：仅保留右下角缩放热区，移除其余边缘缩放热区，避免误触缩放。
+
+### 🎼 基础格式
+
+- `fa13a1ea`：解析 Apple AAC `iTunSMPB` gapless 元数据并增强健壮性；新增 `aac_apple_gapless_48.m4a` 测试夹具覆盖 Apple AAC 无缝播放元数据路径。
+
+### 🍎 macOS
+
+- `2f1b51db`（对应 Mac `254f67e`）：`window_health.rs` 将 `NSEvent.mouseLocation` 屏幕全局坐标经 `convertPointFromScreen:` 转为目标窗口 base 坐标后再构造 mouseDown 事件，修复主窗口顶部拖动起拖瞬间窗口跳位。
+- `00cda0b0`（对应 Mac `edd0dc5`）：`tauri.conf.json` 的 `bundle.macOS` 增加 `"signingIdentity": "-"`，启用 `.app` 完整 ad-hoc 签名；Mac 端已用 `codesign --verify --deep --strict` 验证通过。
+
+### ✅ 验证与版本
+
+- 9号大检查（候选树 `a03e3c64`）：前端标准版 258 passed / 1 skipped 文件（2159 passed / 16 skipped），Pro 259 文件（2169 passed / 6 skipped），Aura 258 passed / 1 skipped 文件（2160 passed / 15 skipped）；三套 build 均通过；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 513 / Pro 658 / Aura 513 passed，0 failed；2 / 7 / 2 ignored）通过；标准 / Pro 隔离界面冒烟通过，标准版实测 Mini 右下角单热区拖拽 240→291、播放/切歌/打开歌词页正常，全流程 0 exceptions / 0 consoleErrors。Aura 独立实机、2号部分动效观感、EntityRail 溢出滚动条与 Apple AAC 真实听感为剩余人工确认项。
+- 本地复验（版本与文档同步后）：`npm run check` 通过（258 通过 / 1 跳过文件，2159 passed / 16 skipped）；`npm run check:pro` 通过（259 文件，2169 passed / 6 skipped）；`npm run check:aura` 通过（258 通过 / 1 跳过文件，2160 passed / 15 skipped）；`git diff --check` 通过。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.1`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.0 (2026-12-29)
 
 > 1.15.0 大版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-7 @ 648f77d2`（merge commit `142abf42`，基线 v1.14.8 `cf9defb`）。候选包含 3 号 `fa74085` 歌词 6 定稿 62B6、4 号 `3052f2d` Windows Mini 悬停交互层修复、5 号 `69bc2cd` / `8590978` / `4843c21` Aura 空曲库首启引导与右键菜单/弹窗基础边界拆分及入口/显示名收口。快照后提交（4 号 `8a8cbdb8`、5 号 `2e03ce7` 等）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

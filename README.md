@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.0** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.1** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,14 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.15.1 (2026-12-29)
+
+- Interface & motion: connecting transitions and a shared cover feel for album, artist and playlist detail switches, neighbor hover coupling on card grids, smoother Now Playing long-distance scrolling with a subtle overshoot settle, and more continuous player-bar track text, single-line lyrics and cover transitions with less double-fade.
+- Playback & lyrics: wheel inertia for the player-bar progress bar and lyrics pages (stopped immediately when clicking a lyric line on non-Windows platforms), plus a floating side-rail scrollbar while scrolling and smoother hover scaling.
+- Windows Mini: the resize hot zone is limited to the bottom-right corner to prevent accidental resizing.
+- Base formats: fixed Apple AAC (iTunSMPB) gapless metadata parsing for more reliable gapless playback.
+- macOS: fixed the main window jumping on drag start and enabled complete ad-hoc signing for the .app bundle.
 
 ### v1.15.0 (2026-12-29)
 
