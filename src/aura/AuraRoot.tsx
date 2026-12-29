@@ -5,6 +5,9 @@ import { EDITION_PROFILE } from '@edition-profile'
 import MiniPlayerView from '../views/MiniPlayerView'
 import LyricsView from '../views/LyricsView'
 import SongContextMenu from '../components/SongContextMenu'
+import PlaylistPickerPopover from '../components/PlaylistPickerPopover'
+import PlaylistDialogs from '../components/PlaylistDialogs'
+import AuraToaster from './AuraToaster'
 import ThemeShellSync from '../components/ThemeShellSync'
 import AlbumSurfaceThemeSync from '../components/AlbumSurfaceThemeSync'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -26,7 +29,7 @@ import { invokeRaw } from '../api/core'
  * 打开即进入 Mini；在 Mini 双击专辑封面（或右上角展开键）进入全屏沉浸歌词，
  * 歌词界面复用标准版布局与全部可用样式；歌词界面退出按钮 / Esc / 右键「返回主界面」都直接回 Mini。
  * 主界面 UI 永不渲染，但 useAppLifecycle 等核心能力
- * 仍然挂载（曲库、播放器、主题、封面、右键菜单），与标准版/Pro 共用曲库与数据库。
+ * 仍然挂载（曲库、播放器、主题、封面、右键菜单、歌单浮层与操作提示），与标准版/Pro 共用曲库与数据库。
  *
  * 窗口形态复用 useMiniWindow：
  * - 启动阶段 initialMini=true：隐藏窗口按 mini 尺寸/位置落位后再 show；
@@ -235,6 +238,9 @@ export default function AuraRoot() {
         />
       )}
       <SongContextMenu />
+      <PlaylistPickerPopover />
+      <PlaylistDialogs />
+      <AuraToaster />
     </ErrorBoundary>
   )
 }
