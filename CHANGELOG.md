@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.15.2 (2026-12-29)
+
+> 1.15.2 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-9 @ 0cfcdf0f`（merge commit `4d1c6b06`，基线 v1.15.1 `73096568`）。候选包含 3 号歌词一 P4 光场主控前置布局 `422f745d`（1 commit）与 2 号 5 个提交（P1-1 `22ae9033`、P1-3 `139bc4bc`、P1-2 `d9b7fa57`、P2-1 `49b6caed`、P2-2 `650bfcf3`）。快照后新增的 2 号 P2-3/P3-1（`4ada84e6` / `d869c804`，现 7 commits）、5 号 Aura 裁剪 6 commits、8 号性能优化 6 commits 以及独立预览分支 `fix/0-mac-mini-hover-restore` 均未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 🎤 歌词
+
+- `422f745d`：歌词一全屏改为 P4 光场主控前置布局：左侧封面 + 无框主控台（标题、歌手/专辑、上一首/播放/下一首、进度条与两端时间）+ 右侧歌词玻璃面板；移除底部旧播放条与旧字号/随机按钮入口，字号仍通过整窗右键菜单调整；`ProgressBar` 同步适配 P4 主控台样式。
+
+### ✨ 界面与动效
+
+- `22ae9033` P1-1：新增 `useSlidingIndicator` / `SlidingTabIndicator`，设置页签与专辑/歌手页分段控件共用滑动选中指示器（280ms gravity-snap；减少动态效果/低性能关闭过渡）。
+- `d9b7fa57` P1-2 / `139bc4bc` P1-3：新增 `useOverlayPresence`，全局搜索、歌曲属性弹窗、歌曲/专辑/歌手/歌单右键菜单与歌单选择浮层统一入场/退场（关闭后保留最后内容与定位 150ms 并退场，退场期间禁用指针命中）。
+- `49b6caed` P2-1 / `650bfcf3` P2-2：多选勾选与播放行状态反馈加入过渡，多选工具条收起保留末帧再退场；播放队列筛选切换加入 `.queue-list-swap` 淡入替换，移除歌曲时保留退场残影与剩余行位移动画。
+
+### ✅ 验证与版本
+
+- 9号大检查（候选树 `0cfcdf0f`）：前端标准 266 passed + 1 skipped 文件（2179 passed / 16 skipped），Pro 267 文件（2189 / 6），Aura 266 + 1 skipped（2180 / 15）；三套 build exit 0；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 513 / Pro 658 / Aura 513 passed，0 failed；2 / 7 / 2 ignored）通过；标准版/Pro 版隔离界面验证通过，标准版验证 P4 光场主控前置布局、播停/切歌/退出全屏，2号设置页签滑动指示、全局搜索/右键菜单退场、多选收拢、队列筛选/移除 ghost 等路径，0 exceptions / 0 consoleErrors。剩余人工确认项：P4 真实封面/歌词与长曲名排版、2号动效观感/帧率、Pro classic 风格 P4、Aura 独立实机、Mac 跨端。
+- 本地复验（版本与文档同步后）：`git diff --check` 通过；`npm run check` 266 passed + 1 skipped 文件 / 2179 passed / 16 skipped，`npm run check:pro` 267 文件 / 2189 passed / 6 skipped，`npm run check:aura` 266 + 1 skipped 文件 / 2180 passed / 15 skipped；`cargo check --locked`（jlocal 1.15.2）通过；日志存于 `E:\AI-dev-app\JLocal\logs\v1.15.2-local-verify\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.2`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.1 (2026-12-29)
 
 > 1.15.1 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-8 @ a03e3c64`（merge commit `957cac59`，基线 v1.15.0 `76000517`），并补入 Mac 端已验证的两个提交：`2f1b51db`（对应 Mac `254f67e`，窗口拖拽起点坐标转换修复）与 `00cda0b0`（对应 Mac `edd0dc5`，`.app` 完整 ad-hoc 签名配置）。候选包含 2 号视觉动效收口（`bb85c638` 等 14 个提交）、4 号 `fb9f0af4` Mini 右下角单热区、7 号 `fa13a1ea` Apple AAC iTunSMPB gapless 元数据解析。快照后新增的 2 号 P1 提交（`ec3e8b14` / `b7e50492` / `9a5fecdf`）与 4 号 Mac 分支 `86c5a67` 未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

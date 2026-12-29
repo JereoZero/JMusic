@@ -2,6 +2,15 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.2',
+    date: '2026-12-29',
+    changes: [
+      '歌词：全屏歌词一改为 P4 光场主控前置布局，左侧封面与无框主控台集中展示曲名、歌手/专辑、上一首/播放/下一首与进度时间，右侧为歌词玻璃面板',
+      '界面动效：设置页签与专辑/歌手页分段控件加入滑动选中指示器；全局搜索、歌曲属性弹窗、右键菜单与歌单浮层补齐统一的入场、退场与拖尾过渡',
+      '列表与队列：多选勾选与播放行状态反馈加入过渡，多选工具条收起时保留末帧再退场；播放队列筛选切换加入淡入替换，移除歌曲时保留退场残影与剩余行位移动画',
+    ],
+  },
+  {
     version: 'v1.15.1',
     date: '2026-12-29',
     changes: [
@@ -24,6 +33,15 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.2',
+    date: '2026-12-29',
+    changes: [
+      'Lyrics: full-screen Style 1 now uses the P4 light-field console-first layout, placing the cover and a frameless console with title, artist/album, previous/play/next and progress/time on the left, and a glass lyrics panel on the right',
+      'Interface motion: settings tabs and album/artist segmented controls gain a sliding selected indicator; global search, song properties, context menus and playlist overlays gain unified enter, exit and settling transitions',
+      'Lists & queue: multi-select checkmarks and playing-row states now transition smoothly, with the selection toolbar holding its last frame before closing; playback queue filter changes fade in a fresh list, and removing a song keeps a departing ghost while remaining rows shift',
+    ],
+  },
   {
     version: 'v1.15.1',
     date: '2026-12-29',

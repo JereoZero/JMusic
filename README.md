@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.1** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.2** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,12 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.15.2 (2026-12-29)
+
+- Lyrics: full-screen Style 1 now uses the P4 light-field console-first layout, with the cover and a frameless console (title, artist/album, previous/play/next, progress and timestamps) on the left and a glass lyrics panel on the right.
+- Interface motion: settings tabs and album/artist segmented controls gain a sliding selected indicator; global search, song properties, context menus and playlist overlays gain unified enter and exit transitions.
+- Lists & queue: multi-select checkmarks and playing-row states transition smoothly, with the selection toolbar holding its last frame before closing; playback queue filter changes fade in a fresh list, and removing a song keeps a departing ghost while remaining rows shift.
 
 ### v1.15.1 (2026-12-29)
 
