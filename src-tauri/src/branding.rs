@@ -11,6 +11,7 @@ compile_error!("Cargo features `pro-formats` and `aura-beta` are mutually exclus
 /// 标准版应用标识（也是各版共享的曲库指针所在目录名）。
 pub const STANDARD_APP_IDENTIFIER: &str = "com.jlocalmusic.app";
 /// Aura Beta 应用标识（独立单实例锁 / 数据目录，曲库指针重定向到标准版目录）。
+#[cfg(feature = "aura-beta")]
 pub const AURA_BETA_APP_IDENTIFIER: &str = "com.jlocalmusic.aura.beta";
 
 #[cfg(feature = "aura-beta")]
