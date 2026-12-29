@@ -152,6 +152,39 @@ fn resolve_changed_cover_paths(
     }
 }
 
+/// 找出扫描阶段值得预热缩略图的歌曲路径：
+/// - 新增且带封面的路径（`before` 中不存在）；
+/// - 已存在且封面 token 真正变化的路径。
+///
+/// 仅元数据变化、封面未变 / 封面被清空 / 已移除 / 无封面的路径都不预热。
+/// 任一侧快照缺失时无法可靠判断封面是否变化，返回空集合，避免无差别重解码全库；
+/// 首屏封面仍由前端有界预取兜底。
+fn compute_scan_prewarm_targets(
+    before: Option<&[(String, Option<String>)]>,
+    after: Option<&[(String, Option<String>)]>,
+) -> std::collections::HashSet<String> {
+    let (Some(before), Some(after)) = (before, after) else {
+        return std::collections::HashSet::new();
+    };
+    let before_map: std::collections::HashMap<&str, &Option<String>> = before
+        .iter()
+        .map(|(path, cover)| (path.as_str(), cover))
+        .collect();
+    let mut targets = std::collections::HashSet::new();
+    for (path, after_cover) in after {
+        if after_cover.is_none() {
+            continue;
+        }
+        match before_map.get(path.as_str()) {
+            Some(before_cover) if *before_cover == after_cover => {}
+            _ => {
+                targets.insert(path.clone());
+            }
+        }
+    }
+    targets
+}
+
 /// 随曲库规模线性膨胀，而前端只需要计数。
 pub async fn scan_and_persist<E>(
     db: &Database,
@@ -517,7 +550,6 @@ where
             let song_count = valid_paths.len();
             if let Err(e) = tokio::task::spawn_blocking(move || {
                 crate::thumbnail::cleanup_orphan_thumbnails(&valid_paths);
-                crate::thumbnail::enforce_thumbnail_cache_limit();
                 // 曲库规模变化后同步刷新封面预算（结合磁盘剩余空间）
                 crate::cover_store::refresh_cover_cache_budget(song_count);
             })
@@ -547,16 +579,10 @@ where
     // 5.5 扫描阶段预热首屏缩略图：本次新增/更新封面的歌曲在 scan_complete 之前
     //     先完成 112 + 512 两档持久化缩略图，保证冷启动首次进入列表后立即拖动
     //     滚动条也能直接命中磁盘缓存，不必在拖动过程中等逐张解码。
-    //     只处理封面 token 真正变化的路径（首次全量扫描即全部新增歌曲）；增量扫描
-    //     的无变化歌曲不会重复生成。相同封面内容合并解码，最多 4 线程。
-    let mut prewarm_targets: std::collections::HashSet<&str> = result
-        .normal_songs
-        .iter()
-        .map(|song| song.path.as_str())
-        .collect();
-    if let Some(changed) = changed_cover_paths.as_deref() {
-        prewarm_targets.extend(changed.iter().map(String::as_str));
-    }
+    //     只处理新增或封面 token 真正变化的路径（首次全量扫描即全部新增歌曲）；
+    //     增量扫描里仅元数据变化的歌曲不会重复生成。相同封面内容合并解码，最多 4 线程。
+    let prewarm_targets =
+        compute_scan_prewarm_targets(cover_pairs_before.as_deref(), cover_pairs_after.as_deref());
     let covers_to_prewarm: Vec<(String, String)> = cover_pairs_after
         .as_deref()
         .map(|pairs| {
@@ -587,6 +613,14 @@ where
             ),
             Err(e) => warn!("Scan cover thumbnail prewarm task failed: {}", e),
         }
+    }
+
+    // 5.6 缩略图缓存预算必须在预热写入之后执行，确保本次刚生成的缩略图计入
+    //     256MB 上限，而不是等下次扫描才回收。
+    if let Err(e) =
+        tokio::task::spawn_blocking(crate::thumbnail::enforce_thumbnail_cache_limit).await
+    {
+        warn!("Thumbnail cache limit enforcement task failed: {}", e);
     }
 
     if save_failed > 0 {
@@ -768,6 +802,77 @@ mod tests {
         assert_eq!(resolve_changed_cover_paths(None, Some(&after)), None);
         assert_eq!(resolve_changed_cover_paths(Some(&before), None), None);
         assert_eq!(resolve_changed_cover_paths(None, None), None);
+    }
+
+    #[test]
+    fn scan_prewarm_targets_only_include_added_or_cover_changed_paths() {
+        let before = vec![
+            (
+                "/music/same-cover.flac".to_string(),
+                Some("hash-a".to_string()),
+            ),
+            (
+                "/music/same-cover-meta.flac".to_string(),
+                Some("hash-b".to_string()),
+            ),
+            (
+                "/music/changed-cover.flac".to_string(),
+                Some("hash-old".to_string()),
+            ),
+            (
+                "/music/cleared-cover.flac".to_string(),
+                Some("hash-c".to_string()),
+            ),
+            (
+                "/music/removed-cover.flac".to_string(),
+                Some("hash-d".to_string()),
+            ),
+            ("/music/no-cover.flac".to_string(), None),
+        ];
+        let after = vec![
+            (
+                "/music/same-cover.flac".to_string(),
+                Some("hash-a".to_string()),
+            ),
+            (
+                "/music/same-cover-meta.flac".to_string(),
+                Some("hash-b".to_string()),
+            ),
+            (
+                "/music/changed-cover.flac".to_string(),
+                Some("hash-new".to_string()),
+            ),
+            ("/music/cleared-cover.flac".to_string(), None),
+            ("/music/no-cover.flac".to_string(), None),
+            (
+                "/music/added-cover.flac".to_string(),
+                Some("hash-new-song".to_string()),
+            ),
+            ("/music/added-no-cover.flac".to_string(), None),
+        ];
+
+        let targets = compute_scan_prewarm_targets(Some(&before), Some(&after));
+        let expected: std::collections::HashSet<String> = [
+            "/music/changed-cover.flac".to_string(),
+            "/music/added-cover.flac".to_string(),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(targets, expected);
+    }
+
+    #[test]
+    fn scan_prewarm_targets_empty_when_either_snapshot_missing() {
+        let before = vec![("/music/a.flac".to_string(), Some("hash-a".to_string()))];
+        let after = vec![("/music/a.flac".to_string(), Some("hash-b".to_string()))];
+
+        assert_eq!(
+            compute_scan_prewarm_targets(Some(&before), Some(&after)),
+            ["/music/a.flac".to_string()].into_iter().collect()
+        );
+        assert!(compute_scan_prewarm_targets(None, Some(&after)).is_empty());
+        assert!(compute_scan_prewarm_targets(Some(&before), None).is_empty());
+        assert!(compute_scan_prewarm_targets(None, None).is_empty());
     }
     #[derive(Clone)]
     struct NoopScanEmitter;
