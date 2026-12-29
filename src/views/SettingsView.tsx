@@ -3,6 +3,7 @@ import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { IS_PRO_EDITION } from '../config/edition'
 import { AGENT_CONTROL_ENABLED } from '../config/agentFeature'
 import { TabButton } from '../components/settings'
+import { SlidingTabIndicator } from '../components/SlidingTabIndicator'
 import * as api from '../api/modules'
 import { useOperationLogStore } from '../stores/operationLogStore'
 import type { CoverCacheStats } from '../api/modules/types'
@@ -150,7 +151,8 @@ export default function SettingsView({
           >
             设置
           </h2>
-          <div className="flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]">
+          <div className="relative isolate flex gap-1 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]">
+            <SlidingTabIndicator activeKey={activeTab} background={primaryColor} />
             <TabButton
               active={activeTab === 'general'}
               onClick={() => handleTabChange('general')}

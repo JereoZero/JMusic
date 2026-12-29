@@ -9,6 +9,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useAnchoredOverlay } from '../hooks/useAnchoredOverlay'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import OverlayShell from './OverlayShell'
 import { cn } from '../utils/cn'
 import type { PlaylistSummary } from '../types'
@@ -33,7 +34,7 @@ const MENU_CLASS =
  * 菜单通过 portal 挂到 body，并按光标位置夹到视口内。
  */
 export default function PlaylistContextMenu({
-  menu,
+  menu: activeMenu,
   onClose,
   onSetCover,
   onRename,
@@ -59,6 +60,7 @@ export default function PlaylistContextMenu({
   canMoveBefore?: boolean
   canMoveAfter?: boolean
 }) {
+  const { value: menu, leaving } = useOverlayPresence(activeMenu)
   const { ref, position } = useAnchoredOverlay({
     open: Boolean(menu),
     point: menu,
@@ -79,6 +81,7 @@ export default function PlaylistContextMenu({
       role="menu"
       ariaLabel="歌单操作"
       className={MENU_CLASS}
+      leaving={leaving}
       style={{
         left: position?.left ?? menu.x,
         top: position?.top ?? menu.y,

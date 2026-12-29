@@ -6,6 +6,10 @@ html.low-performance .main-bg-layer-enter {
   animation: none !important;
 }
 
+html.low-performance .sliding-tab-indicator {
+  transition: none !important;
+}
+
 html.low-performance .main-bg-theme-shell [data-player-bar],
 html.low-performance .main-bg-glass-shell [data-player-bar],
 html.low-performance .main-bg-theme-shell .sidebar-shell:not([data-sidebar-collapsed='true']),

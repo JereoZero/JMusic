@@ -196,7 +196,7 @@ const SongItem = memo(function SongItem({
           >
             {isSelected ? (
               <span
-                className="w-4 h-4 rounded flex items-center justify-center"
+                className="song-select-check w-4 h-4 rounded flex items-center justify-center"
                 style={{ backgroundColor: primaryColor }}
               >
                 <Check size={12} className="text-white" />
@@ -232,7 +232,7 @@ const SongItem = memo(function SongItem({
           </button>
         ) : isSelected ? (
           <div
-            className="w-4 h-4 rounded flex items-center justify-center"
+            className="song-select-check w-4 h-4 rounded flex items-center justify-center"
             style={{ backgroundColor: primaryColor }}
           >
             <Check size={12} className="text-white" />

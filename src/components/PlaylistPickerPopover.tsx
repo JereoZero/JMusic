@@ -6,6 +6,7 @@ import AddSongsToPlaylistPanel from './playlist/AddSongsToPlaylistPanel'
 import Tooltip from './Tooltip'
 import OverlayShell from './OverlayShell'
 import { useOverlayDismiss } from '../hooks/useOverlayDismiss'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import { placeAnchorRect, OVERLAY_EDGE_GAP, ANCHOR_GAP } from '../utils/overlayPlacement'
 
 const POPOVER_WIDTH = 280
@@ -19,7 +20,8 @@ const ADD_SONGS_WIDTH = 420
  * 下方放不下则翻到按钮上方。没有锚点时退化为视口中央的小面板（仍然不遮罩）。
  */
 export default function PlaylistPickerPopover() {
-  const dialog = usePlaylistDialogStore((s) => s.dialog)
+  const activeDialog = usePlaylistDialogStore((s) => s.dialog)
+  const { value: dialog, leaving } = useOverlayPresence(activeDialog)
   const close = usePlaylistDialogStore((s) => s.close)
 
   const kind = dialog?.kind === 'add' || dialog?.kind === 'addSongs' ? dialog.kind : null
@@ -115,6 +117,7 @@ export default function PlaylistPickerPopover() {
       ref={ref}
       role="dialog"
       ariaLabel={title}
+      leaving={leaving}
       className="theme-overlay z-[110] p-2.5 flex flex-col overflow-hidden overscroll-contain rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] animate-card-in"
       style={{
         left,

@@ -1,5 +1,6 @@
 import { cn } from '../../utils/cn'
 import OneShotEntranceDiv from '../OneShotEntranceDiv'
+import { SlidingTabIndicator } from '../SlidingTabIndicator'
 import { GRID_COLUMNS } from './albumShared'
 
 interface SegmentedOption<T extends string> {
@@ -26,29 +27,27 @@ function SegmentedControl<T extends string>({
   return (
     <div
       className={cn(
-        'flex items-center gap-0.5 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]',
+        'relative isolate flex items-center gap-0.5 p-1 rounded-full bg-[var(--surface-2)] border border-[color:var(--hairline)]',
         className
       )}
       role="group"
       aria-label={ariaLabel}
     >
+      <SlidingTabIndicator activeKey={value} background="var(--primary-container)" />
       {options.map((option) => {
         const active = value === option.key
         return (
           <button
             key={option.key}
             type="button"
+            data-tab-item
             onClick={() => onChange(option.key)}
             aria-pressed={active}
             className={cn(
-              'm3-state gravity-press-soft px-3 h-8 rounded-full text-[12px] font-medium whitespace-nowrap',
+              'm3-state gravity-press-soft px-3 h-8 rounded-full text-[12px] font-medium whitespace-nowrap relative z-[1]',
               active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
             )}
-            style={
-              active
-                ? { backgroundColor: 'var(--primary-container)', color: primaryColor }
-                : undefined
-            }
+            style={active ? { color: primaryColor } : undefined}
           >
             {option.label}
           </button>

@@ -9,6 +9,7 @@ import { useEntityNavStore } from '../stores/entityNavStore'
 import { usePinyinEngine } from '../hooks/usePinyinEngine'
 import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import { useBlockingOverlay } from '../stores/overlayStore'
 import { cn } from '../utils/cn'
 import { loadPinyinEngine } from '../utils/pinyinMatch'
@@ -42,6 +43,8 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
   const listRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const pinyinVersion = usePinyinEngine()
+  const { value: renderedOpen, leaving } = useOverlayPresence(open ? true : null)
+  const visible = Boolean(renderedOpen)
 
   const songs = useLibraryStore((s) => s.songs)
   const hiddenPaths = useLibraryStore((s) => s.hiddenPaths)
@@ -178,7 +181,7 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
     onClose()
   }
 
-  if (!open) return null
+  if (!visible) return null
 
   const renderRow = (
     item: PaletteItem,
@@ -221,14 +224,15 @@ export default function GlobalCommandPalette({ open, onClose }: GlobalCommandPal
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[180] flex items-start justify-center bg-[var(--scrim)] px-4 pt-[12vh]"
+      className="overlay-dialog-scrim-in fixed inset-0 z-[180] flex items-start justify-center bg-[var(--scrim)] px-4 pt-[12vh]"
+      data-state={leaving ? 'closing' : 'open'}
       onClick={onClose}
       role="presentation"
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="theme-overlay w-[600px] max-w-full max-h-[70vh] flex flex-col overflow-hidden rounded-[24px] bg-[var(--surface-1)] border border-[color:var(--hairline)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)]"
+        className="overlay-dialog-in theme-overlay w-[600px] max-w-full max-h-[70vh] flex flex-col overflow-hidden rounded-[24px] bg-[var(--surface-1)] border border-[color:var(--hairline)] shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

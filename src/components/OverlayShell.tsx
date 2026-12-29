@@ -14,6 +14,8 @@ interface OverlayShellProps {
   ariaLabel: string
   style?: CSSProperties
   className?: string
+  /** 退场过渡中：保留旧内容淡出，禁止再次命中内部按钮 */
+  leaving?: boolean
   /** 是否阻止浮层自身的右键菜单（默认 true） */
   preventContextMenu?: boolean
   children: ReactNode
@@ -25,6 +27,7 @@ export default function OverlayShell({
   ariaLabel,
   style,
   className,
+  leaving = false,
   preventContextMenu = true,
   children,
 }: OverlayShellProps) {
@@ -36,6 +39,7 @@ export default function OverlayShell({
       ref={ref}
       role={role}
       aria-label={ariaLabel}
+      data-state={leaving ? 'closing' : 'open'}
       style={{ ...surfaceVars, position: 'fixed', ...style }}
       className={className}
       onContextMenu={preventContextMenu ? (e) => e.preventDefault() : undefined}

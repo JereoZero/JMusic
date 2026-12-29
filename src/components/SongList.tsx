@@ -27,6 +27,7 @@ import { useSongListKeyboard } from '../hooks/useSongListKeyboard'
 import { useSongListScrollbar } from '../hooks/useSongListScrollbar'
 import { useSongListCoverPrefetch } from '../hooks/useSongListCoverPrefetch'
 import { useSongListScroll } from '../hooks/useSongListScroll'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import { useViewActive } from '../app/viewActivity'
 
 export interface SongListHandle {
@@ -208,6 +209,14 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     setSelectedPaths,
   } = selection
 
+  // 多选工具条：退出多选/清空选区后保留最后一帧内容做淡出与高度收拢，避免 DOM 瞬间抽走导致列表跳一下
+  const toolbarVisible = selectionMode || selectedPaths.size > 0
+  const toolbarSnapshot = useMemo(
+    () => (toolbarVisible ? { selectionMode, selectedPaths, selectedList } : null),
+    [toolbarVisible, selectionMode, selectedPaths, selectedList]
+  )
+  const toolbarPresence = useOverlayPresence(toolbarSnapshot, 170)
+
   const scroll = useSongListScroll({
     scrollerRef: scrollRef,
     songsRef,
@@ -321,30 +330,37 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
         />
       )}
 
-      {(selectionMode || selectedPaths.size > 0) && (
-        <SongListToolbar
-          columnConfig={columnConfig}
-          selectionMode={selectionMode}
-          selectedPaths={selectedPaths}
-          selectedList={selectedList}
-          songs={songs}
-          scrollbarWidth={scrollbarWidth}
-          showLikeButton={showLikeButton}
-          showHiddenButton={showHiddenButton}
-          onSelectAll={selectAll}
-          onInvert={invertSelection}
-          onClearPaths={() => setSelectedPaths(new Set())}
-          onExitSelection={clearSelection}
-          onBatchAddToQueue={handleBatchAddToQueue}
-          onBatchAddToPlaylist={
-            onBatchAddToPlaylist
-              ? (anchor) => onBatchAddToPlaylist(selectedList, anchor)
-              : undefined
-          }
-          onBatchLike={handleBatchLike}
-          onBatchHide={handleBatchHide}
-          onBatchRemoveFromPlaylist={onBatchRemoveFromPlaylist}
-        />
+      {toolbarPresence.value && (
+        <div
+          className="song-selection-toolbar-wrap shrink-0"
+          data-state={toolbarPresence.leaving ? 'closing' : 'open'}
+        >
+          <div className="song-selection-toolbar-inner">
+            <SongListToolbar
+              columnConfig={columnConfig}
+              selectionMode={toolbarPresence.value.selectionMode}
+              selectedPaths={toolbarPresence.value.selectedPaths}
+              selectedList={toolbarPresence.value.selectedList}
+              songs={songs}
+              scrollbarWidth={scrollbarWidth}
+              showLikeButton={showLikeButton}
+              showHiddenButton={showHiddenButton}
+              onSelectAll={selectAll}
+              onInvert={invertSelection}
+              onClearPaths={() => setSelectedPaths(new Set())}
+              onExitSelection={clearSelection}
+              onBatchAddToQueue={handleBatchAddToQueue}
+              onBatchAddToPlaylist={
+                onBatchAddToPlaylist
+                  ? (anchor) => onBatchAddToPlaylist(toolbarPresence.value!.selectedList, anchor)
+                  : undefined
+              }
+              onBatchLike={handleBatchLike}
+              onBatchHide={handleBatchHide}
+              onBatchRemoveFromPlaylist={onBatchRemoveFromPlaylist}
+            />
+          </div>
+        </div>
       )}
 
       <div
