@@ -334,6 +334,8 @@ interface PrefetchEntry {
   foreground?: boolean
   /** 后台全库预热批次允许后端做文件夹/同专辑封面回退，避免纯 cover.jpg 曲库预热拿不到图 */
   includeFallback?: boolean
+  /** 冷启动首屏预载：按批量接口单次上限合批，避免 xlarge 被滚动窗口小批拆成多轮串行等待 */
+  bulk?: boolean
 }
 const prefetchQueue = new Map<string, PrefetchEntry>()
 
@@ -402,11 +404,14 @@ export function prefetchCovers(
     size?: CoverSize
     background?: boolean
     fallback?: boolean
+    /** 冷启动首屏预载：按后端批量接口上限（100）合批，而不是按滚动窗口小批串行 */
+    bulk?: boolean
   }
 ): Promise<void> {
   const size = options?.size ?? 'small'
   const background = options?.background === true
   const includeFallback = options?.fallback === true
+  const bulk = options?.bulk === true
   const wanted = options?.replacePending ? new Set(paths.filter(Boolean)) : null
   // 快速滚动：新一次可见集合到达时，丢弃上一次尚未发出的陈旧路径，
   // 避免把拖拽途中扫过的几百首歌全部送给后端批量生成缩略图；
@@ -462,6 +467,7 @@ export function prefetchCovers(
       background,
       foreground: !background,
       includeFallback,
+      bulk,
     })
     trackPendingRequest(path, size, promise)
     waits.push(promise)
@@ -510,19 +516,25 @@ function flushPrefetchQueue(size: CoverSize): void {
   const foregroundSlots = MAX_CONCURRENT_BATCHES[size] - activeForegroundBatches[size]
   const backgroundSlots = MAX_CONCURRENT_BACKGROUND_BATCHES - activeBackgroundBatches[size]
 
-  const maxChunk = Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
   const buildChunks = (entries: PrefetchEntry[], slotLimit: number): PrefetchEntry[][] => {
     if (slotLimit <= 0) return []
-    // 只在同一 fallback 标志内合批：开启 fallback 的批次不与轻量批次混发，避免慢路径拖住轻量项。
+    // 只在同一 fallback / 合批模式内合批：开启 fallback 的批次不与轻量批次混发，
+    // 冷启动 bulk 批次不与滚动窗口小批混发，避免慢路径拆散首屏合批。
     const chunks: PrefetchEntry[][] = []
     let cursor = 0
     while (cursor < entries.length && chunks.length < slotLimit) {
-      const fallbackFlag = entries[cursor].includeFallback === true
+      const first = entries[cursor]
+      const fallbackFlag = first.includeFallback === true
+      const bulkFlag = first.bulk === true
+      const maxChunk = bulkFlag
+        ? COVER_BATCH_SIZE
+        : Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
       const chunkEntries: PrefetchEntry[] = []
       while (
         cursor < entries.length &&
         chunkEntries.length < maxChunk &&
-        (entries[cursor].includeFallback === true) === fallbackFlag
+        (entries[cursor].includeFallback === true) === fallbackFlag &&
+        (entries[cursor].bulk === true) === bulkFlag
       ) {
         chunkEntries.push(entries[cursor])
         cursor += 1

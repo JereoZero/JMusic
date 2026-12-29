@@ -67,16 +67,25 @@ export async function preloadColdRevealCovers(
     localTargets.push({ albumKey, path: song.path })
   }
 
-  const jobs: Array<Promise<void>> = []
-  if (gridTargets.length > 0) {
-    jobs.push(prefetchAlbumCovers(gridTargets, { size: 'xlarge', fallback: true }))
-  }
-  if (artistTargets.length > 0) {
-    jobs.push(prefetchAlbumCovers(artistTargets, { size: 'xlarge', fallback: true }))
+  // 专辑网格与默认「歌手」页签共用 xlarge 尺寸，缓存键同为「xlarge:路径」：
+  // 合并成一次请求去重，避免同一路径在后端重复做路径校验与 mtime/缩略图读取。
+  // 冷启动预载走 bulk 合批（一次最多 100），避免 xlarge 被滚动窗口 12 张的小批
+  // 拆成多轮串行等待。
+  // 两批按「网格 xlarge → 本地 small」顺序等待而不是并发：Windows 杀软过滤环境下
+  // 并发两批会争抢源文件句柄校验（实测并发约 2.1s，顺序约 1.1s+0.5s），顺序更快
+  // 且仍保证歌曲写入 store 时两套首屏封面都已就绪。
+  // 单张失败/无封面不阻塞首屏显示：批量预取内部已按路径兑现 null，这里再兜底吞掉异常。
+  const gridPrefetchTargets = [...gridTargets, ...artistTargets]
+  if (gridPrefetchTargets.length > 0) {
+    await prefetchAlbumCovers(gridPrefetchTargets, {
+      size: 'xlarge',
+      fallback: true,
+      bulk: true,
+    }).catch(() => undefined)
   }
   if (localTargets.length > 0) {
-    jobs.push(prefetchAlbumCovers(localTargets, { size: 'small', fallback: true }))
+    await prefetchAlbumCovers(localTargets, { size: 'small', fallback: true, bulk: true }).catch(
+      () => undefined
+    )
   }
-  // 单张失败/无封面不阻塞首屏显示：批量预取内部已按路径兑现 null。
-  await Promise.allSettled(jobs)
 }
