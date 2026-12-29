@@ -27,6 +27,7 @@ import {
   APPLE_BROWSE_RESUME_MS,
   APPLE_CSS_FOCUS_RATIO,
   APPLE_CSS_TILT_DEPTH_PROFILE,
+  APPLE_CSS_TILT_DEPTH_PROFILE_FINAL,
   APPLE_CSS_TILT_PLANE_PROFILE,
   APPLE_TOKEN_MOTION_PROFILE,
   APPLE_TOKEN_MOTION_PROFILE_STRONG,
@@ -167,7 +168,7 @@ function renderAppleLineContent(text: string, glyphs: AppleSweepGlyph[] | null) 
  * 与后续 7–10 号的区别：本版是纯 DOM + CSS mask 的基准实现，不引入逐字节点、Canvas、SVG 或 WebGL。
  */
 export default function AppleCssLyrics({
-  appleCssVariant = '6-1',
+  appleCssVariant = '6-1-2b6',
   palette,
   accent,
   styleVars,
@@ -198,8 +199,6 @@ export default function AppleCssLyrics({
   isLiked,
   onToggleLike,
   onSeek,
-  controls,
-  actions,
   topControls,
   fontMenuPortal,
 }: LyricsAppleImmersiveProps) {
@@ -212,11 +211,13 @@ export default function AppleCssLyrics({
   const tokenMotionProfile =
     appleCssVariant === '6-2' ? APPLE_TOKEN_MOTION_PROFILE_STRONG : APPLE_TOKEN_MOTION_PROFILE
   const tiltProfile: AppleTiltMotionProfile | null =
-    appleCssVariant === '6-1-1'
-      ? APPLE_CSS_TILT_PLANE_PROFILE
-      : appleCssVariant === '6-1-2'
-        ? APPLE_CSS_TILT_DEPTH_PROFILE
-        : null
+    appleCssVariant === '6-1-2b6'
+      ? APPLE_CSS_TILT_DEPTH_PROFILE_FINAL
+      : appleCssVariant === '6-1-1'
+        ? APPLE_CSS_TILT_PLANE_PROFILE
+        : appleCssVariant === '6-1-2'
+          ? APPLE_CSS_TILT_DEPTH_PROFILE
+          : null
   const cssMotionMode: 'stretch' | 'tilt' | 'clean' = tiltProfile
     ? 'tilt'
     : appleCssVariant === '6-2-clean'
@@ -1033,11 +1034,7 @@ export default function AppleCssLyrics({
                 tone="light"
               />
             </div>
-
-            <div className="lyrics-apple-utility" data-no-drag>
-              <div className="lyrics-apple-utility-actions">{actions}</div>
-              <div className="lyrics-apple-utility-controls">{controls}</div>
-            </div>
+            {/* 样式 6：按产品口径取消进度条下方的字号加减与快捷操作（隐藏、加入歌单等），保持界面干净 */}
           </div>
         </aside>
 

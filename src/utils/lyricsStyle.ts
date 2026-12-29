@@ -8,16 +8,13 @@ import { readStorageString, writeStorageString } from './storage'
  * - 2 flat-fx：平面 + 特效（专辑色底、错版描边回声、扫光、动态纹理）
  * - 3 windows：Windows 适配版，纯平面排版（专辑色底 + 色块 + 超大当前行）
  * - 4 wild：狂野平面，参考样式 3 的平面海报但更夸张：超大当前句、更少更小的上下文行、超大播放按钮
- * - 6-1 apple-css：Apple 原生歌词 · 旧版克制逐字上浮（标准版保留）
- * - 6-1-1 apple-css-611：Apple 原生歌词 · 平面倾斜扶正 + 轻微过冲（Pro 试验档）
- * - 6-1-2 apple-css-612：Apple 原生歌词 · 轻 3D 后仰倾斜扶正 + 轻微过冲（Pro 试验档）
- * - 6-2 apple-css-2：Apple 原生歌词 · Pro 试验档纯白光优雅扫光（标准版已隐藏）
- * - 7-1 apple-token-71：Apple 原生歌词 · 整行柔光扫过（Pro 试验档）
- * - 7-2 apple-token-72：Apple 原生歌词 · 整行柔和渐亮与轻浮（Pro 试验档）
+ * - 6 apple-css：Apple 原生歌词 · 轻 3D 后仰扶正（60 系列 62B6 定稿，标准版 / Pro 共用）
+ * - 7-1 apple-token-71：Apple 原生歌词 · 整行柔光扫过（Pro）
+ * - 7-2 apple-token-72：Apple 原生歌词 · 整行柔和渐亮与轻浮（Pro）
  *
- * 标准版当前只保留 1（classic）与 6-1（apple-css）；旧版保存的其他样式读取时统一回退 1。
- * 样式 2/3/6-2 目前仅在 Pro 构建开放，样式 4 与 7–10 仅 Pro 构建可用。
- * 6 的所有子档共用数字 6、7 的所有子档共用数字 7 供 Agent/CLI 兼容。
+ * 标准版当前只保留 1（classic）与 6（apple-css）；旧版保存的其他样式读取时统一回退 1。
+ * 样式 2/3 目前仅在 Pro 构建开放，样式 4 与 7–10 仅 Pro 构建可用。
+ * 6 的子档共用数字 6、7 的子档共用数字 7 供 Agent/CLI 兼容。
  */
 export type ImmersiveLyricsStyle =
   | 'classic'
@@ -25,9 +22,6 @@ export type ImmersiveLyricsStyle =
   | 'flat-fx'
   | 'wild'
   | 'apple-css'
-  | 'apple-css-611'
-  | 'apple-css-612'
-  | 'apple-css-2'
   | 'apple-token'
   | 'apple-token-71'
   | 'apple-token-72'
@@ -42,9 +36,6 @@ export const IMMERSIVE_STYLE_NUMBER: Record<ImmersiveLyricsStyle, ImmersiveLyric
   windows: 3,
   wild: 4,
   'apple-css': 6,
-  'apple-css-611': 6,
-  'apple-css-612': 6,
-  'apple-css-2': 6,
   'apple-token': 7,
   'apple-token-71': 7,
   'apple-token-72': 7,
@@ -55,7 +46,7 @@ const IMMERSIVE_STYLE_BY_NUMBER: Record<ImmersiveLyricsStyleNumber, ImmersiveLyr
   2: 'flat-fx',
   3: 'windows',
   4: 'wild',
-  6: IS_PRO_EDITION ? 'apple-css-611' : 'apple-css',
+  6: 'apple-css',
   7: IS_PRO_EDITION ? 'apple-token-71' : 'apple-token',
 }
 
@@ -74,17 +65,17 @@ export function getImmersiveLyricsStyleByNumber(
 /** 当前构建支持的全屏歌词样式编号上限（标准版 6，Pro 版 7；5 号跳过不可用） */
 export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = IS_PRO_EDITION ? 7 : 6
 /** 界面说明用的编号范围文案 */
-export const IMMERSIVE_STYLE_RANGE_LABEL = IS_PRO_EDITION ? '1–4、6–7' : '1、6-1'
+export const IMMERSIVE_STYLE_RANGE_LABEL = IS_PRO_EDITION ? '1–4、6–7' : '1、6'
 
 const STANDARD_IMMERSIVE_STYLE_OPTIONS: Array<{
   value: ImmersiveLyricsStyle
   label: string
 }> = [
   { value: 'classic', label: '1' },
-  { value: 'apple-css', label: '6-1' },
+  { value: 'apple-css', label: '6' },
 ]
 
-/** 放大歌词界面风格选项：统一在歌词右键菜单中切换；标准版只保留 1 / 6-1，Pro 构建开放全部档位 */
+/** 放大歌词界面风格选项：统一在歌词右键菜单中切换；标准版只保留 1 / 6，Pro 构建开放全部档位 */
 export const IMMERSIVE_STYLE_OPTIONS: Array<{
   value: ImmersiveLyricsStyle
   label: string
@@ -94,9 +85,7 @@ export const IMMERSIVE_STYLE_OPTIONS: Array<{
       { value: 'flat-fx', label: '2' },
       { value: 'windows', label: '3' },
       { value: 'wild', label: '4' },
-      { value: 'apple-css-611', label: '6-1-1' },
-      { value: 'apple-css-612', label: '6-1-2' },
-      { value: 'apple-css-2', label: '6-2' },
+      { value: 'apple-css', label: '6' },
       { value: 'apple-token-71', label: '7-1' },
       { value: 'apple-token-72', label: '7-2' },
     ]
@@ -119,10 +108,19 @@ export function defaultImmersiveLyricsStyle(platform: Platform = PLATFORM): Imme
   return platform === 'windows' ? 'windows' : 'classic'
 }
 
-/** 把历史值迁到当前构建的对应试验档：Pro 的旧 6-1 / 7 分别落到 6-1-1 / 7-1；标准版仅保留 6-1，其余归 1 */
+/**
+ * 旧版 6 子档（6-1-1 / 6-1-2 / 6-2）已统一收敛为正式歌词 6（60 系列 62B6）。
+ * 持久化里残留的旧子档键值读取时迁移到 apple-css，不再作为独立可选项。
+ */
+const LEGACY_SIX_STYLE_VALUES: ReadonlySet<string> = new Set([
+  'apple-css-611',
+  'apple-css-612',
+  'apple-css-2',
+])
+
+/** 把历史值迁到当前构建的对应档位：Pro 的旧 7 落到 7-1；标准版仅保留 6，其余归 1 */
 export function normalizeImmersiveLyricsStyle(style: ImmersiveLyricsStyle): ImmersiveLyricsStyle {
   if (!IS_PRO_EDITION) return style === 'apple-css' ? 'apple-css' : 'classic'
-  if (style === 'apple-css') return 'apple-css-611'
   if (style === 'apple-token') return 'apple-token-71'
   return style
 }
@@ -134,19 +132,20 @@ export function isImmersiveLyricsStyle(value: unknown): value is ImmersiveLyrics
   return (
     value === 'windows' ||
     value === 'flat-fx' ||
-    value === 'apple-css-2' ||
     value === 'wild' ||
     value === 'apple-token' ||
-    value === 'apple-css-611' ||
-    value === 'apple-css-612' ||
     value === 'apple-token-71' ||
     value === 'apple-token-72'
   )
 }
 
-/** 读取持久化的风格偏好；无记录 / 非法值 / 当前构建不支持 / localStorage 不可用时回退平台默认 */
+/** 读取持久化的风格偏好；无记录 / 旧 6 子档 / 非法值 / 当前构建不支持 / localStorage 不可用时回退平台默认 */
 export function readImmersiveLyricsStyle(): ImmersiveLyricsStyle {
   const saved = readStorageString('local', IMMERSIVE_LYRICS_STYLE_KEY)
+  if (typeof saved === 'string' && LEGACY_SIX_STYLE_VALUES.has(saved)) {
+    // Pro 的旧 6 子档迁到唯一正式 6；标准版从未开放这些子档，仍按旧口径回退平台默认（样式 1）
+    return IS_PRO_EDITION ? 'apple-css' : defaultImmersiveLyricsStyle()
+  }
   if (isImmersiveLyricsStyle(saved)) return normalizeImmersiveLyricsStyle(saved)
   return defaultImmersiveLyricsStyle()
 }
