@@ -425,20 +425,20 @@ fn biquad_common(sample_rate: f64, cutoff_hz: f64, q: f64) -> Option<(f64, f64, 
 const VOCAL_BAND_FILTER_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// 1–4 kHz 人声频段带通滤波器链（二阶高通 + 二阶低通，Butterworth 响应）。
-struct VocalBandFilter {
+pub(crate) struct VocalBandFilter {
     high_pass: Biquad,
     low_pass: Biquad,
 }
 
 impl VocalBandFilter {
-    fn new(sample_rate: f64) -> Option<Self> {
+    pub(crate) fn new(sample_rate: f64) -> Option<Self> {
         Some(Self {
             high_pass: Biquad::high_pass(sample_rate, VOCAL_BAND_LOW_HZ, VOCAL_BAND_FILTER_Q)?,
             low_pass: Biquad::low_pass(sample_rate, VOCAL_BAND_HIGH_HZ, VOCAL_BAND_FILTER_Q)?,
         })
     }
 
-    fn process(&mut self, mono: f64) -> f64 {
+    pub(crate) fn process(&mut self, mono: f64) -> f64 {
         let high = self.high_pass.process(mono);
         self.low_pass.process(high)
     }

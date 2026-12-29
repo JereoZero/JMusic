@@ -540,12 +540,12 @@ const MIN_FILTER_HANDOFF_SECS: f64 = 0.25;
 
 /// 滤波家族各档位的扫频/交接与音色参数。
 #[derive(Debug, Clone, Copy)]
-struct FilterTuning {
+pub(crate) struct FilterTuning {
     mode: AutoMixMode,
     /// 等待与总重叠上限（秒）。
-    total_secs: f64,
+    pub(crate) total_secs: f64,
     /// 极晚启动时至少保留的扫频 + 交接总时长（秒）。
-    min_overlap_secs: f64,
+    pub(crate) min_overlap_secs: f64,
     /// 扫频终点截止频率（Hz）。
     cutoff_floor_hz: f64,
     resonance_start: f64,
@@ -591,7 +591,7 @@ impl FilterTuning {
         }
     }
 
-    fn phases(&self, total_overlap: f64) -> (f64, f64) {
+    pub(crate) fn phases(&self, total_overlap: f64) -> (f64, f64) {
         if self.mode == AutoMixMode::FilterFast {
             filter_fast_phases(total_overlap)
         } else if self.mode == AutoMixMode::FilterLight {
@@ -611,13 +611,13 @@ const MATCH_HOLD_UNTIL: f64 = 0.6;
 
 /// 两首曲目过渡时的响度与峰值材料（曲尾 A + 曲首 B）。
 #[derive(Debug, Clone, Copy)]
-struct TransitionLoudness {
+pub(crate) struct TransitionLoudness {
     tail: LoudnessProfile,
     head: LoudnessProfile,
 }
 
 impl TransitionLoudness {
-    fn new(tail: LoudnessProfile, head: LoudnessProfile) -> Option<Self> {
+    pub(crate) fn new(tail: LoudnessProfile, head: LoudnessProfile) -> Option<Self> {
         (tail.is_valid() && head.is_valid()).then_some(Self { tail, head })
     }
 }
@@ -2240,64 +2240,31 @@ fn plan_smooth_long_transition(
     )
 }
 
-async fn run_controller(
-    ctx: AutoMixControllerContext,
-    generation: u64,
-    mode: AutoMixMode,
-    source_path: String,
-) {
-    let (current_playback_path, next_playback_path) = {
-        let g = ctx.gapless.lock().await;
-        (
-            g.current_playback_path.clone(),
-            g.prepared.as_ref().map(|p| p.playback_path.clone()),
-        )
-    };
+/// 控制器规划结果：execution path 与 eval / 日志共用同一份规划核心。
+struct PlannedModeTransition {
+    plan: TransitionPlan,
+    wait_beat: Option<BeatWait>,
+    filter_entry_offset: f64,
+    filter_tuning: Option<FilterTuning>,
+    current_bpm: Option<f64>,
+    next_bpm: Option<f64>,
+}
 
+/// 由已取得的分析材料执行纯规划（不触碰播放器状态），控制器与离线评测共用，
+/// 保证评测看到的 shape / 重叠 / 入场点 / 回退链与实际执行一致。
+fn plan_mode_transition(
+    mode: AutoMixMode,
+    current_analysis: Option<&TrackAnalysis>,
+    tail_grid: Option<BeatGrid>,
+    next_analysis: Option<&TrackAnalysis>,
+    loudness: Option<TransitionLoudness>,
+    trailing_silence: f64,
+    head_entry_offset: f64,
+) -> PlannedModeTransition {
     let mut wait_beat: Option<BeatWait> = None;
     let mut filter_entry_offset: f64 = 0.0;
     let mut current_bpm: Option<f64> = None;
     let mut next_bpm: Option<f64> = None;
-
-    // 所有档位（含柔滑渐变）都先用轻量曲首/曲尾分析取得响度，供过渡期响度匹配。
-    let (tail_loudness, head_loudness) = tokio::join!(
-        async {
-            match current_playback_path.as_deref() {
-                Some(path) => ctx.automix.ensure_tail_loudness(path, None).await,
-                None => None,
-            }
-        },
-        async {
-            match next_playback_path.as_deref() {
-                Some(path) => ctx.automix.ensure_head_loudness(path, None).await,
-                None => None,
-            }
-        }
-    );
-    if ctx.automix.generation() != generation {
-        return;
-    }
-    if ctx.automix.mode() != mode {
-        ctx.automix.mark_failed(generation, None).await;
-        return;
-    }
-    let loudness = match (tail_loudness, head_loudness) {
-        (Some(tail), Some(head)) => TransitionLoudness::new(tail, head),
-        _ => None,
-    };
-    if loudness.is_none() {
-        warn!("AutoMix loudness profiles unavailable; skip loudness match");
-    }
-    let trailing_silence = tail_loudness
-        .filter(|profile| profile.is_valid())
-        .map(|profile| profile.trailing_silence.max(0.0))
-        .unwrap_or(0.0);
-    // 柔滑、节拍/切点回退短叠与无可靠分析的回退路径都从下一首首个可听点进入，
-    // 避免前导静音让交叉淡化前半段只有旧曲在淡出；节拍/强起音档位随后覆盖为各自入场点。
-    let head_entry_offset = head_loudness
-        .filter(|head| head.is_valid())
-        .map(|head| head.first_audible)
-        .unwrap_or(0.0);
     let filter_tuning = FilterTuning::for_mode(mode);
     let spec = mode.spec();
 
@@ -2307,53 +2274,19 @@ async fn run_controller(
         TransitionPlan::from_spec(mode, spec, head_entry_offset, loudness, trailing_silence);
 
     if mode.needs_next_beat_analysis() {
-        let next_analysis = match next_playback_path.as_deref() {
-            Some(path) => ctx.automix.ensure_analysis(path, None).await,
-            None => None,
-        };
-        let (current_analysis, tail_grid) = if mode.uses_current_beat_grid() {
-            let current_fut = async {
-                match current_playback_path.as_deref() {
-                    Some(path) => ctx.automix.ensure_analysis(path, None).await,
-                    None => None,
-                }
-            };
-            let tail_fut = async {
-                match current_playback_path.as_deref() {
-                    Some(path) => ctx.automix.ensure_tail_beat(path, None).await,
-                    None => None,
-                }
-            };
-            tokio::join!(current_fut, tail_fut)
-        } else {
-            (None, None)
-        };
-        if ctx.automix.generation() != generation {
-            return;
-        }
-        if ctx.automix.mode() != mode {
-            ctx.automix.mark_failed(generation, None).await;
-            return;
-        }
-
         current_bpm = current_analysis
-            .as_deref()
             .filter(|analysis| analysis.is_reliable())
             .map(|analysis| analysis.bpm);
-        next_bpm = next_analysis
-            .as_ref()
-            .filter(|b| b.is_reliable())
-            .map(|b| b.bpm);
+        next_bpm = next_analysis.filter(|b| b.is_reliable()).map(|b| b.bpm);
         match mode {
             AutoMixMode::SmoothLong => {
                 let wait_grid = current_analysis
-                    .as_deref()
                     .and_then(|analysis| select_wait_grid(analysis, tail_grid))
                     .map(|(grid, _)| grid);
                 let (long_plan, long_wait) = plan_smooth_long_transition(
                     spec,
                     wait_grid,
-                    next_analysis.as_deref(),
+                    next_analysis,
                     head_entry_offset,
                     loudness,
                     trailing_silence,
@@ -2363,9 +2296,9 @@ async fn run_controller(
             }
             AutoMixMode::Beat | AutoMixMode::BeatQuick => {
                 let entry = plan_beat_aligned_entry(
-                    current_analysis.as_deref(),
+                    current_analysis,
                     tail_grid,
-                    next_analysis.as_deref(),
+                    next_analysis,
                     head_entry_offset,
                 )
                 .filter(|entry| entry.beat_aligned);
@@ -2417,15 +2350,13 @@ async fn run_controller(
                     BEATS_PER_BAR
                 };
                 let downbeat_wait = current_analysis
-                    .as_deref()
                     .and_then(|a| select_wait_grid(a, tail_grid))
                     .filter(|(grid, _)| grid.has_reliable_downbeat());
                 let mut aligned = false;
                 if let Some((wait_grid, _)) = downbeat_wait {
-                    if let (Some(b), Some(b_bpm)) = (
-                        next_analysis.as_deref().filter(|b| b.is_reliable()),
-                        next_bpm,
-                    ) {
+                    if let (Some(b), Some(b_bpm)) =
+                        (next_analysis.filter(|b| b.is_reliable()), next_bpm)
+                    {
                         let (start_offset, entry_aligned) = if phrase_long {
                             b.phrase_entry_offset()
                         } else {
@@ -2468,9 +2399,9 @@ async fn run_controller(
                     // 乐句/强拍不可靠或长叠合速度漂移超限：先降级到短拍点叠合，
                     // 仍无法保证拍点对齐时再退回连续尾端直切，绝不转成顺序静默交接。
                     let beat_entry = plan_beat_aligned_entry(
-                        current_analysis.as_deref(),
+                        current_analysis,
                         tail_grid,
-                        next_analysis.as_deref(),
+                        next_analysis,
                         head_entry_offset,
                     )
                     .filter(|entry| entry.beat_aligned);
@@ -2525,20 +2456,19 @@ async fn run_controller(
             }
             AutoMixMode::Filter | AutoMixMode::FilterFast | AutoMixMode::FilterLight => {
                 filter_entry_offset = next_analysis
-                    .as_ref()
                     .filter(|b| b.is_reliable())
                     .map(|b| b.strong_entry)
                     .unwrap_or(head_entry_offset);
                 plan.start_offset_b = filter_entry_offset;
-                if next_analysis.as_ref().is_some_and(|b| !b.is_reliable()) {
+                if next_analysis.is_some_and(|b| !b.is_reliable()) {
                     plan.fallback_reason = Some("strong_entry_unavailable");
                 }
             }
             AutoMixMode::CutSweep => {
                 if let Some(entry) = plan_beat_aligned_entry(
-                    current_analysis.as_deref(),
+                    current_analysis,
                     tail_grid,
-                    next_analysis.as_deref(),
+                    next_analysis,
                     head_entry_offset,
                 ) {
                     plan = TransitionPlan::from_spec(
@@ -2559,7 +2489,6 @@ async fn run_controller(
                     // 拍点不可靠时仍执行曲尾短扫切（仍属平顺收束方向），只把下一首入场
                     // 对齐到其强起音或首个可听点。
                     filter_entry_offset = next_analysis
-                        .as_ref()
                         .filter(|b| b.is_reliable())
                         .map(|b| b.strong_entry)
                         .unwrap_or(head_entry_offset);
@@ -2569,9 +2498,9 @@ async fn run_controller(
             }
             AutoMixMode::CutBeat => {
                 let cut = plan_beat_aligned_entry(
-                    current_analysis.as_deref(),
+                    current_analysis,
                     tail_grid,
-                    next_analysis.as_deref(),
+                    next_analysis,
                     head_entry_offset,
                 )
                 .filter(|entry| entry.beat_aligned);
@@ -2620,6 +2549,177 @@ async fn run_controller(
             _ => {}
         }
     }
+
+    PlannedModeTransition {
+        plan,
+        wait_beat,
+        filter_entry_offset,
+        filter_tuning,
+        current_bpm,
+        next_bpm,
+    }
+}
+
+/// 离线评测/诊断可见的模式规划摘要；与控制器执行路径共享 `plan_mode_transition`。
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, Clone)]
+pub(crate) struct ModePlanSummary {
+    pub(crate) requested_mode: AutoMixMode,
+    pub(crate) mode: AutoMixMode,
+    pub(crate) direction: TransitionDirection,
+    pub(crate) shape: TransitionShape,
+    pub(crate) overlap_secs: f64,
+    pub(crate) min_overlap_secs: f64,
+    pub(crate) start_offset_b: f64,
+    pub(crate) fallback_reason: Option<&'static str>,
+    pub(crate) filter_tuning: Option<FilterTuning>,
+    /// 顺序交接：旧曲全频淡出的目标时长（秒）。
+    pub(crate) handoff_fade_secs: Option<f64>,
+}
+
+/// 纯规划入口：只使用传入的分析结果，不读文件、不依赖播放器状态。
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn plan_mode_summary(
+    mode: AutoMixMode,
+    current_analysis: Option<&TrackAnalysis>,
+    tail_grid: Option<BeatGrid>,
+    next_analysis: Option<&TrackAnalysis>,
+    loudness: Option<TransitionLoudness>,
+    trailing_silence: f64,
+    head_entry_offset: f64,
+) -> ModePlanSummary {
+    let planned = plan_mode_transition(
+        mode,
+        current_analysis,
+        tail_grid,
+        next_analysis,
+        loudness,
+        trailing_silence,
+        head_entry_offset,
+    );
+    ModePlanSummary {
+        requested_mode: mode,
+        mode: planned.plan.mode,
+        direction: planned.plan.direction,
+        shape: planned.plan.shape,
+        overlap_secs: planned.plan.overlap_target,
+        min_overlap_secs: planned.plan.min_overlap,
+        start_offset_b: planned.plan.start_offset_b,
+        fallback_reason: planned.plan.fallback_reason,
+        filter_tuning: planned.filter_tuning,
+        handoff_fade_secs: (planned.plan.shape == TransitionShape::SequentialHandoff).then(|| {
+            planned
+                .plan
+                .mode
+                .smooth_handoff_fade_secs()
+                .unwrap_or(planned.plan.overlap_target)
+        }),
+    }
+}
+
+async fn run_controller(
+    ctx: AutoMixControllerContext,
+    generation: u64,
+    mode: AutoMixMode,
+    source_path: String,
+) {
+    let (current_playback_path, next_playback_path) = {
+        let g = ctx.gapless.lock().await;
+        (
+            g.current_playback_path.clone(),
+            g.prepared.as_ref().map(|p| p.playback_path.clone()),
+        )
+    };
+
+    // 所有档位（含柔滑渐变）都先用轻量曲首/曲尾分析取得响度，供过渡期响度匹配。
+    let (tail_loudness, head_loudness) = tokio::join!(
+        async {
+            match current_playback_path.as_deref() {
+                Some(path) => ctx.automix.ensure_tail_loudness(path, None).await,
+                None => None,
+            }
+        },
+        async {
+            match next_playback_path.as_deref() {
+                Some(path) => ctx.automix.ensure_head_loudness(path, None).await,
+                None => None,
+            }
+        }
+    );
+    if ctx.automix.generation() != generation {
+        return;
+    }
+    if ctx.automix.mode() != mode {
+        ctx.automix.mark_failed(generation, None).await;
+        return;
+    }
+    let loudness = match (tail_loudness, head_loudness) {
+        (Some(tail), Some(head)) => TransitionLoudness::new(tail, head),
+        _ => None,
+    };
+    if loudness.is_none() {
+        warn!("AutoMix loudness profiles unavailable; skip loudness match");
+    }
+    let trailing_silence = tail_loudness
+        .filter(|profile| profile.is_valid())
+        .map(|profile| profile.trailing_silence.max(0.0))
+        .unwrap_or(0.0);
+    // 柔滑、节拍/切点回退短叠与无可靠分析的回退路径都从下一首首个可听点进入，
+    // 避免前导静音让交叉淡化前半段只有旧曲在淡出；节拍/强起音档位随后覆盖为各自入场点。
+    let head_entry_offset = head_loudness
+        .filter(|head| head.is_valid())
+        .map(|head| head.first_audible)
+        .unwrap_or(0.0);
+
+    let (next_analysis, current_analysis, tail_grid) = if mode.needs_next_beat_analysis() {
+        let next_analysis = match next_playback_path.as_deref() {
+            Some(path) => ctx.automix.ensure_analysis(path, None).await,
+            None => None,
+        };
+        let (current_analysis, tail_grid) = if mode.uses_current_beat_grid() {
+            let current_fut = async {
+                match current_playback_path.as_deref() {
+                    Some(path) => ctx.automix.ensure_analysis(path, None).await,
+                    None => None,
+                }
+            };
+            let tail_fut = async {
+                match current_playback_path.as_deref() {
+                    Some(path) => ctx.automix.ensure_tail_beat(path, None).await,
+                    None => None,
+                }
+            };
+            tokio::join!(current_fut, tail_fut)
+        } else {
+            (None, None)
+        };
+        if ctx.automix.generation() != generation {
+            return;
+        }
+        if ctx.automix.mode() != mode {
+            ctx.automix.mark_failed(generation, None).await;
+            return;
+        }
+        (next_analysis, current_analysis, tail_grid)
+    } else {
+        (None, None, None)
+    };
+    let PlannedModeTransition {
+        plan,
+        wait_beat,
+        filter_entry_offset,
+        filter_tuning,
+        current_bpm,
+        next_bpm,
+    } = plan_mode_transition(
+        mode,
+        current_analysis.as_deref(),
+        tail_grid,
+        next_analysis.as_deref(),
+        loudness,
+        trailing_silence,
+        head_entry_offset,
+    );
 
     // 框架不变量：连续混音方向的任何规划结果都不得退化为顺序静默交接；
     // 若未来新增规划分支破坏该约束，测试构建会立即暴露。
