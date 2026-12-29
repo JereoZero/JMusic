@@ -161,13 +161,38 @@ pub(crate) struct AutoMixRuntime {
     /// 上一次启动失败对应的下一首源路径；同一路径不反复尝试，让 Gapless 兜底。
     pub(crate) failed_source_path: Option<String>,
 }
+fn stop_outgoing_locked(rt: &mut AutoMixRuntime) {
+    if let Some(mut outgoing) = rt.outgoing.take() {
+        outgoing.handle.stop(Tween::default());
+    }
+    rt.outgoing_deck = None;
+}
+
+/// AutoMix 过渡生命周期：Idle 可启动新过渡，Active 表示控制器令牌已占用。
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TransitionLifecycle {
+    Idle = 0,
+    Active = 1,
+}
+
+impl TransitionLifecycle {
+    fn from_u8(raw: u8) -> Self {
+        if raw == Self::Active as u8 {
+            Self::Active
+        } else {
+            Self::Idle
+        }
+    }
+}
+
 /// 跨命令共享的 AutoMix 状态（Arc 内部可变，供进度循环、控制器与播放控制并发访问）。
 pub struct AutoMixShared {
     pub(crate) mode: AtomicU8,
     /// 过渡令牌代数：任何取消/切歌/seek/停止都会递增，使旧控制器自行退出。
     pub(crate) generation: AtomicU64,
-    /// 0 = idle，1 = armed / running（含过渡期）。
-    pub(crate) status: AtomicU8,
+    /// 当前过渡生命周期状态（Idle / Active）。
+    pub(crate) lifecycle: AtomicU8,
     /// 当前主句柄的淡入增益系数（0..=1），供 set_volume 计算实际 dB。
     pub(crate) current_fade_bits: AtomicU32,
     /// 当前主句柄在过渡期的额外增益（dB：响度匹配），供 set_volume 同步。
@@ -214,6 +239,28 @@ pub struct AutoMixControllerContext {
     pub app_handle: AppHandle,
 }
 
+/// 控制器令牌的 RAII 守卫：正常完成或取消时会先把生命周期置为 Idle，Drop 无事发生；
+/// 若控制器 future 提前返回、被取消或 panic 展开且仍持有当前令牌，则兜底释放 busy 与混音状态。
+pub(crate) struct TransitionGuard {
+    automix: Arc<AutoMixShared>,
+    generation: u64,
+}
+
+impl TransitionGuard {
+    pub(crate) fn new(automix: Arc<AutoMixShared>, generation: u64) -> Self {
+        Self {
+            automix,
+            generation,
+        }
+    }
+}
+
+impl Drop for TransitionGuard {
+    fn drop(&mut self) {
+        self.automix.abandon_if_current(self.generation);
+    }
+}
+
 impl AutoMixShared {
     #[cfg(test)]
     pub fn new() -> Arc<Self> {
@@ -229,7 +276,7 @@ impl AutoMixShared {
         Arc::new(Self {
             mode: AtomicU8::new(AutoMixMode::Off.to_u8()),
             generation: AtomicU64::new(0),
-            status: AtomicU8::new(0),
+            lifecycle: AtomicU8::new(TransitionLifecycle::Idle as u8),
             current_fade_bits: AtomicU32::new(1.0f32.to_bits()),
             current_extra_db_bits: AtomicU64::new(0.0f64.to_bits()),
             runtime: Mutex::new(AutoMixRuntime {
@@ -383,7 +430,30 @@ impl AutoMixShared {
     }
 
     pub fn is_busy(&self) -> bool {
-        self.status.load(Ordering::Acquire) != 0
+        self.lifecycle() != TransitionLifecycle::Idle
+    }
+
+    pub(crate) fn lifecycle(&self) -> TransitionLifecycle {
+        TransitionLifecycle::from_u8(self.lifecycle.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn set_active(&self) {
+        self.lifecycle
+            .store(TransitionLifecycle::Active as u8, Ordering::Release);
+    }
+
+    pub(crate) fn set_idle(&self) {
+        self.lifecycle
+            .store(TransitionLifecycle::Idle as u8, Ordering::Release);
+    }
+
+    /// 统一复位过渡期混音状态；调用方负责与 runtime 生命周期操作串行化。
+    pub(crate) fn reset_transition_mix_state(&self) {
+        self.set_current_fade(1.0);
+        self.set_current_extra_db(0.0);
+        self.reset_deck_vocals();
+        self.reset_filter();
+        self.set_limiter_enabled(false);
     }
 
     pub fn current_fade(&self) -> f32 {
@@ -424,22 +494,16 @@ impl AutoMixShared {
         self.mode() != AutoMixMode::Off && self.prefetch_epoch.load(Ordering::Acquire) == epoch
     }
 
-    /// 恢复普通播放：取消控制器令牌、停掉 outgoing、重置淡入系数。
+    /// 恢复普通播放：取消控制器令牌、停掉 outgoing、重置淡入系数与过渡处理状态。
     pub async fn cancel_transition_only(&self) {
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        self.status.store(0, Ordering::Release);
-        self.set_current_fade(1.0);
-        self.set_current_extra_db(0.0);
-        {
-            let mut rt = self.runtime.lock().await;
-            if let Some(mut outgoing) = rt.outgoing.take() {
-                outgoing.handle.stop(Tween::default());
-            }
-            rt.outgoing_deck = None;
+        let cancel_generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut rt = self.runtime.lock().await;
+        if self.generation.load(Ordering::Acquire) != cancel_generation {
+            return;
         }
-        self.reset_deck_vocals();
-        self.reset_filter();
-        self.set_limiter_enabled(false);
+        stop_outgoing_locked(&mut rt);
+        self.reset_transition_mix_state();
+        self.set_idle();
     }
 
     /// 应用退出前按指定淡出曲线停掉仍在发声的 outgoing 旧曲，并作废过渡控制器令牌。
@@ -506,7 +570,7 @@ impl AutoMixShared {
         }
         rt.failed_source_path = None;
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
-        self.status.store(1, Ordering::Release);
+        self.set_active();
         self.set_current_fade(1.0);
         self.set_current_extra_db(0.0);
         Some(generation)
@@ -516,14 +580,52 @@ impl AutoMixShared {
         if self.generation.load(Ordering::Acquire) != generation {
             return;
         }
-        self.status.store(0, Ordering::Release);
-        self.set_current_fade(1.0);
-        self.set_current_extra_db(0.0);
-        self.set_limiter_enabled(false);
+        // 与 try_arm / cancel 共用 runtime 锁串行化：复位混音状态、写入完整失败记录后再开放下次启动。
+        let mut rt = self.runtime.lock().await;
+        if self.generation.load(Ordering::Acquire) != generation {
+            return;
+        }
+        self.reset_transition_mix_state();
         if let Some(path) = source_path {
-            let mut rt = self.runtime.lock().await;
             rt.failed_source_path = Some(path);
         }
+        self.set_idle();
+    }
+
+    /// 控制器 future 被提前丢弃 / panic 展开时的同步兜底：只在仍持有当前令牌且处于 Active 时复位。
+    /// runtime 锁竞争失败时转交异步清理任务，避免在 Drop 中阻塞或留下永久 busy。
+    pub(crate) fn abandon_if_current(self: &Arc<Self>, generation: u64) {
+        if self.generation.load(Ordering::Acquire) != generation || !self.is_busy() {
+            return;
+        }
+        match self.runtime.try_lock() {
+            Ok(mut rt) => {
+                if self.generation.load(Ordering::Acquire) != generation || !self.is_busy() {
+                    return;
+                }
+                stop_outgoing_locked(&mut rt);
+                self.reset_transition_mix_state();
+                self.set_idle();
+            }
+            Err(_) => {
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    let automix = Arc::clone(self);
+                    handle.spawn(async move {
+                        automix.finish_abandoned_transition(generation).await;
+                    });
+                }
+            }
+        }
+    }
+
+    async fn finish_abandoned_transition(&self, generation: u64) {
+        let mut rt = self.runtime.lock().await;
+        if self.generation.load(Ordering::Acquire) != generation || !self.is_busy() {
+            return;
+        }
+        stop_outgoing_locked(&mut rt);
+        self.reset_transition_mix_state();
+        self.set_idle();
     }
 
     /// 首次访问制作人索引时从 SQLite 一次性加载并校验文件指纹；

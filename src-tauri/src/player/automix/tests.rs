@@ -2045,3 +2045,131 @@ async fn producer_pick_uses_persisted_analysis_and_tempo_priority() {
     assert_eq!(pick.bpm_a, Some(128.0));
     assert_eq!(pick.bpm_b, Some(127.0));
 }
+
+#[tokio::test]
+async fn transition_guard_releases_busy_and_mix_state_when_abandoned() {
+    let automix = AutoMixShared::new();
+    let generation = automix.try_arm("/music/guard.mp3").await.expect("arm");
+    assert!(automix.is_busy());
+    automix.set_current_fade(0.2);
+    automix.set_current_extra_db(-4.0);
+    {
+        let mut rt = automix.runtime.lock().await;
+        rt.outgoing_deck = Some(1);
+    }
+    {
+        let _guard = TransitionGuard::new(Arc::clone(&automix), generation);
+    }
+    assert!(!automix.is_busy());
+    assert_eq!(automix.current_fade(), 1.0);
+    assert_eq!(automix.current_extra_db(), 0.0);
+    assert_eq!(automix.runtime.lock().await.outgoing_deck, None);
+}
+
+#[tokio::test]
+async fn transition_guard_does_not_clobber_newer_transition_or_completed_state() {
+    let automix = AutoMixShared::new();
+    let first_generation = automix.try_arm("/music/a.mp3").await.expect("arm");
+    let first_guard = TransitionGuard::new(Arc::clone(&automix), first_generation);
+    automix.cancel_transition_only().await;
+    let second_generation = automix.try_arm("/music/b.mp3").await.expect("rearm");
+    drop(first_guard);
+    assert!(automix.is_busy());
+    assert_eq!(automix.generation(), second_generation);
+
+    let second_guard = TransitionGuard::new(Arc::clone(&automix), second_generation);
+    automix.set_current_fade(0.4);
+    automix.set_current_extra_db(3.0);
+    automix.mark_failed(second_generation, None).await;
+    assert!(!automix.is_busy());
+    assert_eq!(automix.current_fade(), 1.0);
+    assert_eq!(automix.current_extra_db(), 0.0);
+    drop(second_guard);
+    assert!(!automix.is_busy());
+}
+
+#[tokio::test]
+async fn transition_guard_releases_on_controller_task_panic() {
+    let automix = AutoMixShared::new();
+    let generation = automix.try_arm("/music/panic.mp3").await.expect("arm");
+    let guard_automix = Arc::clone(&automix);
+    let task = tokio::spawn(async move {
+        let _guard = TransitionGuard::new(guard_automix, generation);
+        panic!("simulated controller panic");
+    });
+    assert!(task.await.is_err());
+    for _ in 0..100 {
+        if !automix.is_busy() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(!automix.is_busy());
+    assert_eq!(automix.current_fade(), 1.0);
+    assert_eq!(automix.current_extra_db(), 0.0);
+    assert_eq!(automix.runtime.lock().await.outgoing_deck, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn transition_guard_and_cancel_stress_never_leave_busy_or_mix_residue() {
+    let automix = AutoMixShared::new();
+    let mut tasks = Vec::new();
+    for worker in 0..8 {
+        let automix = Arc::clone(&automix);
+        tasks.push(tokio::spawn(async move {
+            for iter in 0..80 {
+                if let Some(generation) = automix
+                    .try_arm(&format!("/music/{worker}-{iter}.mp3"))
+                    .await
+                {
+                    let guard = TransitionGuard::new(Arc::clone(&automix), generation);
+                    automix.set_current_fade(0.3);
+                    automix.set_current_extra_db(2.5);
+                    match (worker + iter) % 4 {
+                        0 => drop(guard),
+                        1 => {
+                            automix.cancel_transition_only().await;
+                            drop(guard);
+                        }
+                        2 => {
+                            automix.mark_failed(generation, None).await;
+                            drop(guard);
+                        }
+                        _ => {
+                            tokio::task::yield_now().await;
+                            drop(guard);
+                        }
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        }));
+    }
+    for _ in 0..2 {
+        let automix = Arc::clone(&automix);
+        tasks.push(tokio::spawn(async move {
+            for _ in 0..120 {
+                automix.cancel_transition_only().await;
+                tokio::task::yield_now().await;
+            }
+        }));
+    }
+    for task in tasks {
+        task.await.expect("stress task");
+    }
+    for _ in 0..100 {
+        if !automix.is_busy() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(!automix.is_busy());
+    assert_eq!(automix.current_fade(), 1.0);
+    assert_eq!(automix.current_extra_db(), 0.0);
+    let generation = automix
+        .try_arm("/music/final.mp3")
+        .await
+        .expect("final arm");
+    automix.mark_failed(generation, None).await;
+    assert!(!automix.is_busy());
+}

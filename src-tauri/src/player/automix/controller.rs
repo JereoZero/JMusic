@@ -18,6 +18,7 @@ pub(super) async fn run_controller(
     generation: u64,
     mode: AutoMixMode,
     source_path: String,
+    _guard: TransitionGuard,
 ) {
     let (current_playback_path, next_playback_path) = {
         let g = ctx.gapless.lock().await;
@@ -572,7 +573,7 @@ async fn start_filter_overlap_entry(
     ctx.automix.reset_deck_vocals();
     ctx.automix.set_current_fade(0.0);
     ctx.automix.set_current_extra_db(trim_db);
-    ctx.automix.status.store(1, Ordering::Release);
+    ctx.automix.set_active();
     info!(
         "AutoMix {} filter overlap entry started (new deck {}, old deck {}, offset {:.2}s, loudness trim {:.2}dB, src {})",
         mode.as_str(),
@@ -841,7 +842,7 @@ async fn run_filter_transition(
         ctx.automix.reset_deck_vocals();
         ctx.automix.set_current_fade(1.0);
         ctx.automix.set_current_extra_db(0.0);
-        ctx.automix.status.store(0, Ordering::Release);
+        ctx.automix.set_idle();
         ctx.automix.set_limiter_enabled(false);
         if entry.trim_db <= -0.05 {
             spawn_dry_entry_match_release(ctx, generation, entry.gain_b, entry.trim_db);
@@ -1195,11 +1196,11 @@ async fn start_transition(
     ctx.automix.reset_deck_vocals();
     ctx.automix.set_current_fade(0.0);
     ctx.automix.set_current_extra_db(0.0);
-    ctx.automix.status.store(1, Ordering::Release);
+    ctx.automix.set_active();
     if old_already_silent {
         // 旧曲已完全淡出：下一首干声微淡入后即完成交接，不进入双轨等功率/限幅阶段。
         ctx.automix.set_current_fade(1.0);
-        ctx.automix.status.store(0, Ordering::Release);
+        ctx.automix.set_idle();
         ctx.automix.set_limiter_enabled(false);
         if dry_entry_trim_db <= -0.05 {
             spawn_dry_entry_match_release(ctx, generation, gain_b, dry_entry_trim_db);
@@ -1411,7 +1412,7 @@ async fn run_equal_power_fade(
         rt.outgoing_deck = None;
         drop(rt);
         ctx.automix.reset_deck_vocals();
-        ctx.automix.status.store(0, Ordering::Release);
+        ctx.automix.set_idle();
         ctx.automix.set_current_fade(1.0);
         ctx.automix.set_limiter_enabled(false);
         info!("AutoMix {} transition finished", mode.as_str());

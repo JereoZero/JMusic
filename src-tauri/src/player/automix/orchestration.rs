@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::super::automix_analysis::{BeatGrid, TrackAnalysis};
 use super::controller::run_controller;
 use super::dsp::audible_remaining_secs;
-use super::shared::{AutoMixControllerContext, AutoMixShared};
+use super::shared::{AutoMixControllerContext, AutoMixShared, TransitionGuard};
 use super::spec::*;
 
 /// 按当前 AutoMix 档位列出需要预分析的曲目：
@@ -181,8 +181,9 @@ pub async fn maybe_arm_and_spawn(
     let Some(generation) = ctx.automix.try_arm(&prepared_source_path).await else {
         return false;
     };
+    let guard = TransitionGuard::new(Arc::clone(&ctx.automix), generation);
     tauri::async_runtime::spawn(async move {
-        run_controller(ctx, generation, mode, prepared_source_path).await;
+        run_controller(ctx, generation, mode, prepared_source_path, guard).await;
     });
     true
 }
