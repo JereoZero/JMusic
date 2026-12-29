@@ -26,6 +26,8 @@ import type { LyricsAppleImmersiveProps } from '../../lyricsAppleTypes'
 import {
   APPLE_BROWSE_RESUME_MS,
   APPLE_CSS_FOCUS_RATIO,
+  APPLE_CSS_TILT_DEPTH_PROFILE,
+  APPLE_CSS_TILT_PLANE_PROFILE,
   APPLE_TOKEN_MOTION_PROFILE,
   APPLE_TOKEN_MOTION_PROFILE_STRONG,
   appleSweepMaskPercent,
@@ -35,11 +37,13 @@ import {
   computeAppleLineProgress,
   computeAppleRowDepth,
   computeAppleRowSweeps,
+  computeAppleTiltMotion,
   computeAppleTokenMotion,
   createApplePlaybackClock,
   getAppleLineGlyphs,
   getAppleSpringParams,
   groupAppleVisualRowWidths,
+  type AppleTiltMotionProfile,
   type AppleSweepGlyph,
   type ApplePlaybackClock,
   type AppleSpringParams,
@@ -207,6 +211,25 @@ export default function AppleCssLyrics({
   const [skipFlash, triggerSkipRoll] = useAppleSkipRoll()
   const tokenMotionProfile =
     appleCssVariant === '6-2' ? APPLE_TOKEN_MOTION_PROFILE_STRONG : APPLE_TOKEN_MOTION_PROFILE
+  const tiltProfile: AppleTiltMotionProfile | null =
+    appleCssVariant === '6-1-1'
+      ? APPLE_CSS_TILT_PLANE_PROFILE
+      : appleCssVariant === '6-1-2'
+        ? APPLE_CSS_TILT_DEPTH_PROFILE
+        : null
+  const cssMotionMode: 'stretch' | 'tilt' | 'clean' = tiltProfile
+    ? 'tilt'
+    : appleCssVariant === '6-2-clean'
+      ? 'clean'
+      : 'stretch'
+  const dataLyricsStyle =
+    appleCssVariant === '6-2' || appleCssVariant === '6-2-clean'
+      ? 'apple-css-2'
+      : appleCssVariant === '6-1-1'
+        ? 'apple-css-611'
+        : appleCssVariant === '6-1-2'
+          ? 'apple-css-612'
+          : 'apple-css'
 
   const activeIndex =
     localFocusIndex !== null && localFocusIndex >= 0 && localFocusIndex < lyricLines.length
@@ -286,6 +309,10 @@ export default function AppleCssLyrics({
   }>({ index: -1, base: [], sweep: [] })
   const tokenMotionProfileRef = useRef(tokenMotionProfile)
   tokenMotionProfileRef.current = tokenMotionProfile
+  const tiltProfileRef = useRef<AppleTiltMotionProfile | null>(tiltProfile)
+  tiltProfileRef.current = tiltProfile
+  const cssMotionModeRef = useRef(cssMotionMode)
+  cssMotionModeRef.current = cssMotionMode
   const activeRowWeightsRef = useRef<{ index: number; weights: number[] }>({
     index: -1,
     weights: [1],
@@ -373,7 +400,7 @@ export default function AppleCssLyrics({
     const line = lines[idx]
     if (!line) return
 
-    if (reducedMotionRef.current) {
+    const clearMotionStyles = () => {
       for (const el of tokenEls.base) {
         if (el.style.transform) el.style.transform = ''
         if (el.style.textShadow) el.style.textShadow = ''
@@ -384,6 +411,11 @@ export default function AppleCssLyrics({
         if (el.style.textShadow) el.style.textShadow = ''
         delete el.dataset.appleTokenMotion
       }
+    }
+
+    // 降低动态效果与 6-2 纯白光扫档：当前句字形不做任何形变/辉光，只保留扫光
+    if (reducedMotionRef.current || cssMotionModeRef.current === 'clean') {
+      clearMotionStyles()
       return
     }
 
@@ -394,11 +426,17 @@ export default function AppleCssLyrics({
         ? measured.glyphs
         : scheduledGlyphs
     const effectiveMs = time * 1000 - offsetMsRef.current
-    const states = computeAppleTokenMotion(glyphs, effectiveMs, tokenMotionProfileRef.current)
+    const tiltProfileNow = tiltProfileRef.current
+    const states =
+      cssMotionModeRef.current === 'tilt' && tiltProfileNow
+        ? computeAppleTiltMotion(glyphs, effectiveMs, tiltProfileNow)
+        : computeAppleTokenMotion(glyphs, effectiveMs, tokenMotionProfileRef.current)
     const count = Math.min(states.length, tokenEls.base.length, tokenEls.sweep.length)
     for (let i = 0; i < count; i += 1) {
       const state = states[i]
-      const motionKey = `${state.liftEm.toFixed(4)}|${state.scale.toFixed(4)}|${(state.scaleY ?? state.scale).toFixed(4)}|${state.glow.toFixed(3)}`
+      const skew = state.skewDeg ?? 0
+      const rotateX = state.rotateXDeg ?? 0
+      const motionKey = `${state.liftEm.toFixed(4)}|${state.scale.toFixed(4)}|${(state.scaleY ?? state.scale).toFixed(4)}|${state.glow.toFixed(3)}|${skew.toFixed(3)}|${rotateX.toFixed(3)}`
       const base = tokenEls.base[i]
       const sweep = tokenEls.sweep[i]
       const baseChanged = base && (force || base.dataset.appleTokenMotion !== motionKey)
@@ -797,7 +835,7 @@ export default function AppleCssLyrics({
     <div
       ref={rootRef}
       data-lyrics-mode="immersive"
-      data-lyrics-style={appleCssVariant === '6-2' ? 'apple-css-2' : 'apple-css'}
+      data-lyrics-style={dataLyricsStyle}
       data-apple-lyrics="css"
       data-apple-css-variant={appleCssVariant}
       data-lyrics-playing={isPlaying ? 'true' : 'false'}

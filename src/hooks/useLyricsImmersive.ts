@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { useOperationLogStore } from '../stores/operationLogStore'
+import { IS_PRO_EDITION } from '../config/edition'
 import {
   isImmersiveLyricsStyle,
+  normalizeImmersiveLyricsStyle,
   readImmersiveLyricsStyle,
   writeImmersiveLyricsStyle,
   type ImmersiveLyricsStyle,
@@ -23,10 +25,18 @@ function getImmersiveStyleLogLabel(style: ImmersiveLyricsStyle): string {
       return '狂野平面版'
     case 'apple-css':
       return 'Apple 歌词 · CSS Mask 版 · 6-1 克制逐字'
+    case 'apple-css-611':
+      return 'Apple 歌词 · 6-1-1 平面倾斜扶正'
+    case 'apple-css-612':
+      return 'Apple 歌词 · 6-1-2 轻 3D 倾斜扶正'
     case 'apple-css-2':
-      return 'Apple 歌词 · CSS Mask 版 · 6-2 强化逐字'
+      return IS_PRO_EDITION ? 'Apple 歌词 · 6-2 纯白优雅扫光' : 'Apple 歌词 · 6-2 强化逐字'
     case 'apple-token':
       return 'Apple 歌词 · 逐词 Token 版'
+    case 'apple-token-71':
+      return 'Apple 歌词 · 7-1 整行柔光扫过'
+    case 'apple-token-72':
+      return 'Apple 歌词 · 7-2 整行渐亮轻浮'
     default:
       return '原版'
   }
@@ -68,14 +78,15 @@ export function useLyricsImmersive({ agentStyleRequest, setFontMenu }: UseLyrics
   const changeImmersiveStyle = useCallback(
     (style: ImmersiveLyricsStyle) => {
       if (!isImmersiveLyricsStyle(style)) return
+      const nextStyle = normalizeImmersiveLyricsStyle(style)
       setFontMenu(null)
       // 已经在沉浸模式下切换样式：新旧沉浸根节点瞬间交接，不播入场淡入
       if (isImmersiveRef.current) setSuppressImmersiveEnter(true)
-      setImmersiveStyle(style)
-      writeImmersiveLyricsStyle(style)
+      setImmersiveStyle(nextStyle)
+      writeImmersiveLyricsStyle(nextStyle)
       useOperationLogStore
         .getState()
-        .log('歌词模式', `切换放大歌词界面：${getImmersiveStyleLogLabel(style)}`)
+        .log('歌词模式', `切换放大歌词界面：${getImmersiveStyleLogLabel(nextStyle)}`)
     },
     [setFontMenu]
   )

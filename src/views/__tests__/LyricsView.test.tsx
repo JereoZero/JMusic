@@ -700,7 +700,7 @@ describe('LyricsView', () => {
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
       const expectedStyleLabels = IS_PRO_EDITION
-        ? ['1', '2', '3', '4', '6-1', '6-2', '7']
+        ? ['1', '2', '3', '4', '6-1-1', '6-1-2', '6-2', '7-1', '7-2']
         : ['1', '2', '3', '6-1', '6-2']
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(expectedStyleLabels)
       for (const btn of styleButtons) {
@@ -718,7 +718,7 @@ describe('LyricsView', () => {
     }
   })
 
-  it('沉浸歌词右键菜单可在 6-1 与 6-2 之间切换并持久化', async () => {
+  it('沉浸歌词右键菜单可在 6 的子档之间切换并持久化', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     try {
       render(<LyricsView onClose={() => {}} />)
@@ -731,22 +731,41 @@ describe('LyricsView', () => {
       let line = document.querySelector('[data-line-index]') as HTMLElement
       fireEvent.contextMenu(line)
       const btn62 = screen.getByRole('menuitemradio', { name: '切换歌词样式 6-2' })
-      expect(screen.getByRole('menuitemradio', { name: '切换歌词样式 6-1' })).toBeInTheDocument()
+      const first61Label = IS_PRO_EDITION ? '6-1-1' : '6-1'
+      expect(
+        screen.getByRole('menuitemradio', { name: `切换歌词样式 ${first61Label}` })
+      ).toBeInTheDocument()
       fireEvent.click(btn62)
       await waitFor(() => {
         expect(document.querySelector('[data-lyrics-style="apple-css-2"]')).toBeInTheDocument()
       })
-      expect(document.querySelector('[data-apple-css-variant="6-2"]')).toBeInTheDocument()
+      expect(
+        document.querySelector(
+          IS_PRO_EDITION ? '[data-apple-css-variant="6-2-clean"]' : '[data-apple-css-variant="6-2"]'
+        )
+      ).toBeInTheDocument()
       expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css-2')
 
       line = document.querySelector('[data-line-index]') as HTMLElement
       fireEvent.contextMenu(line)
-      fireEvent.click(screen.getByRole('menuitemradio', { name: '切换歌词样式 6-1' }))
+      fireEvent.click(screen.getByRole('menuitemradio', { name: `切换歌词样式 ${first61Label}` }))
       await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+        expect(
+          document.querySelector(
+            IS_PRO_EDITION
+              ? '[data-lyrics-style="apple-css-611"]'
+              : '[data-lyrics-style="apple-css"]'
+          )
+        ).toBeInTheDocument()
       })
-      expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
+      expect(
+        document.querySelector(
+          IS_PRO_EDITION ? '[data-apple-css-variant="6-1-1"]' : '[data-apple-css-variant="6-1"]'
+        )
+      ).toBeInTheDocument()
+      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe(
+        IS_PRO_EDITION ? 'apple-css-611' : 'apple-css'
+      )
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
@@ -1077,13 +1096,22 @@ describe('LyricsView', () => {
   })
 
   it('可按偏好进入样式 6（Apple DOM 扫光）并支持点行切换焦点', async () => {
-    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+    localStorage.setItem(
+      'jlocal:lyrics-immersive-style',
+      IS_PRO_EDITION ? 'apple-css-611' : 'apple-css'
+    )
     try {
       render(<LyricsView onClose={() => {}} />)
       await screen.findByText('这是第一句歌词')
       fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
       await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+        expect(
+          document.querySelector(
+            IS_PRO_EDITION
+              ? '[data-lyrics-style="apple-css-611"]'
+              : '[data-lyrics-style="apple-css"]'
+          )
+        ).toBeInTheDocument()
       })
       const root = document.querySelector('[data-apple-lyrics="css"]') as HTMLElement
       expect(root).not.toBeNull()
@@ -1148,13 +1176,22 @@ describe('LyricsView', () => {
     usePlayQueueStore.setState({ cyclePlayMode: cycleSpy })
     useLibraryStore.setState({ toggleLike: likeSpy })
     usePlayerSettingsStore.setState({ settings: { ...originalSettings, playMode: 'list' } })
-    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+    localStorage.setItem(
+      'jlocal:lyrics-immersive-style',
+      IS_PRO_EDITION ? 'apple-css-611' : 'apple-css'
+    )
     try {
       render(<LyricsView onClose={() => {}} />)
       await screen.findByText('这是第一句歌词')
       fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
       await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+        expect(
+          document.querySelector(
+            IS_PRO_EDITION
+              ? '[data-lyrics-style="apple-css-611"]'
+              : '[data-lyrics-style="apple-css"]'
+          )
+        ).toBeInTheDocument()
       })
 
       fireEvent.click(screen.getByRole('button', { name: '顺序播放' }))
@@ -1173,7 +1210,7 @@ describe('LyricsView', () => {
   })
 
   it.runIf(IS_PRO_EDITION)(
-    'Pro 版可按偏好进入样式 7（Apple DOM 逐词 Token），增强 LRC 按词拆分、普通行回退整行',
+    'Pro 版可按偏好进入样式 7（整行柔光扫过），当前句整行点亮、不按词拆分',
     async () => {
       mockLyricsState.content = `[00:00.00]<00:00.00>这<00:00.20>是<00:00.40>第一句歌词<00:01.00>
 [00:05.00]普通第二句`
@@ -1183,27 +1220,36 @@ describe('LyricsView', () => {
         await screen.findByText('这是第一句歌词')
         fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
         await waitFor(() => {
-          expect(document.querySelector('[data-lyrics-style="apple-token"]')).toBeInTheDocument()
+          expect(document.querySelector('[data-lyrics-style="apple-token-71"]')).toBeInTheDocument()
         })
         const root = document.querySelector('[data-apple-lyrics="token"]') as HTMLElement
         expect(root).not.toBeNull()
+        expect(root).toHaveAttribute('data-apple-token-variant', '7-1')
         const rows = Array.from(root.querySelectorAll('.lyrics-apple-line'))
         expect(rows).toHaveLength(2)
         expect(rows[0]).toHaveClass('is-active')
-        const tokens = rows[0].querySelectorAll('[data-apple-token]')
-        expect(Array.from(tokens).map((token) => token.textContent)).toEqual([
-          '这',
-          '是',
-          '第一句歌词',
-        ])
+        // 整行只保留一个 .lyrics-apple-token-line，不再按词拆成多个 [data-apple-token]
+        const activeLine = rows[0].querySelector('[data-apple-token-line]') as HTMLElement
+        expect(activeLine).not.toBeNull()
+        expect(activeLine).toHaveClass('lyrics-apple-token-line-71')
+        expect(activeLine.textContent).toBe('这是第一句歌词这是第一句歌词')
+        expect(rows[0].querySelectorAll('[data-apple-token]')).toHaveLength(1)
+        expect(rows[0].querySelector('.lyrics-apple-token-line-71-base')?.textContent).toBe(
+          '这是第一句歌词'
+        )
+        expect(rows[0].querySelector('.lyrics-apple-token-line-71-sweep')?.textContent).toBe(
+          '这是第一句歌词'
+        )
         expect(rows[1].querySelector('[data-apple-token]')).toBeNull()
 
         fireEvent.click(rows[1])
         await waitFor(() => {
           expect(rows[1]).toHaveClass('is-active')
-          const fallbackTokens = rows[1].querySelectorAll('[data-apple-token]')
-          expect(fallbackTokens).toHaveLength(1)
-          expect(fallbackTokens[0].textContent).toBe('普通第二句')
+          const nextActive = rows[1].querySelector('[data-apple-token-line]') as HTMLElement
+          expect(nextActive).not.toBeNull()
+          expect(rows[1].querySelector('.lyrics-apple-token-line-71-base')?.textContent).toBe(
+            '普通第二句'
+          )
           expect(rows[0].querySelector('[data-apple-token]')).toBeNull()
         })
       } finally {
@@ -1299,7 +1345,9 @@ describe('LyricsView', () => {
         dialog.querySelectorAll('[role="menuitemradio"]')
       ) as HTMLElement[]
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(
-        IS_PRO_EDITION ? ['1', '2', '3', '4', '6-1', '6-2', '7'] : ['1', '2', '3', '6-1', '6-2']
+        IS_PRO_EDITION
+          ? ['1', '2', '3', '4', '6-1-1', '6-1-2', '6-2', '7-1', '7-2']
+          : ['1', '2', '3', '6-1', '6-2']
       )
       expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
       expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')

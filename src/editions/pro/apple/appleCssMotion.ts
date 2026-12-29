@@ -149,6 +149,49 @@ export interface AppleTokenMotionState {
   /** 纵向缩放，默认等于 scale */
   scaleY?: number
   glow: number
+  /** 6-1-1 平面斜切角度（deg）；背景行与当前行未扶正的字共用 */
+  skewDeg?: number
+  /** 6-1-2 轻 3D 后仰角度（deg）；背景行与当前行未扶正的字共用 */
+  rotateXDeg?: number
+}
+
+/** 6-1-1 / 6-1-2 倾斜扶正试验档参数：背景行持续倾斜，当前行倾斜度降低，光扫过时逐字带轻微过冲扶正 */
+export interface AppleTiltMotionProfile {
+  kind: 'plane' | 'depth'
+  /** 背景待唱行平面斜切角度（deg）；正值与负值方向由 transform-origin 与 skewX 定义 */
+  backgroundSkewDeg: number
+  /** 背景待唱行 3D 后仰角度（deg） */
+  backgroundRotateXDeg: number
+  /** 当前行起始倾斜相对背景行的保留比例（降低倾斜度） */
+  activeTiltRatio: number
+  /** 单个字从起始倾斜回正到 0 的基准时长（ms） */
+  settleMs: number
+  /** 阻尼比，0.5 时约有 16% 反向过冲，形成轻微过冲后回正 */
+  dampingRatio: number
+  glowPeakEm: number
+  glowAlpha: number
+}
+
+export const APPLE_CSS_TILT_PLANE_PROFILE: AppleTiltMotionProfile = {
+  kind: 'plane',
+  backgroundSkewDeg: -8.5,
+  backgroundRotateXDeg: 0,
+  activeTiltRatio: 0.48,
+  settleMs: 420,
+  dampingRatio: 0.5,
+  glowPeakEm: 0.9,
+  glowAlpha: 0.16,
+}
+
+export const APPLE_CSS_TILT_DEPTH_PROFILE: AppleTiltMotionProfile = {
+  kind: 'depth',
+  backgroundSkewDeg: 0,
+  backgroundRotateXDeg: 24,
+  activeTiltRatio: 0.44,
+  settleMs: 480,
+  dampingRatio: 0.46,
+  glowPeakEm: 0.95,
+  glowAlpha: 0.18,
 }
 
 /**
@@ -589,6 +632,78 @@ export function computeAppleTokenMotion(
 }
 
 /**
+ * 倾斜字被光扫过后的回正响应：t=0 时返回 1（保持当前行降低后的起始倾斜），
+ * 之后按欠阻尼弹簧回到 0；第一次过零后产生约 16% 反向过冲，再衰减并平滑归零。
+ * 返回值乘起始角度即得到该字当前应保留的倾斜比例。
+ */
+export function appleUprightSettle(
+  elapsedMs: number,
+  settleMs: number,
+  dampingRatio = 0.5
+): number {
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return 1
+  const duration = Math.max(80, Number.isFinite(settleMs) ? settleMs : 420)
+  if (elapsedMs >= duration * 2.6) return 0
+  const z = Math.max(0.25, Math.min(0.75, dampingRatio))
+  const sqrt = Math.sqrt(1 - z * z)
+  const gamma = z / sqrt
+  const firstZeroPhase = Math.PI / 2 + Math.asin(z)
+  // 让第一次过零落在约 0.58 × duration，随后保留约 16% 的反向过冲
+  const omegaD = firstZeroPhase / (0.58 * duration)
+  const x = omegaD * elapsedMs
+  const raw = Math.exp(-gamma * x) * (Math.cos(x) + gamma * Math.sin(x))
+  const tailStart = duration * 1.8
+  if (elapsedMs <= tailStart) return raw
+  const v = clamp01((elapsedMs - tailStart) / (duration * 0.8))
+  const smooth = v * v * (3 - 2 * v)
+  return raw * (1 - smooth)
+}
+
+/**
+ * 6-1-1 / 6-1-2 逐字倾斜扶正：
+ * - 当前行内每个字在光到达前保持「降低后的起始倾斜」；
+ * - 光触到字左缘后按欠阻尼响应扶正，轻微反向过冲后归零，结束保持端正；
+ * - 只改变倾斜角度、只带很轻的柔光，不拉伸、不上浮，保持字高与基线稳定。
+ */
+export function computeAppleTiltMotion(
+  glyphs: AppleSweepGlyph[],
+  effectiveMs: number,
+  profile: AppleTiltMotionProfile = APPLE_CSS_TILT_PLANE_PROFILE
+): AppleTokenMotionState[] {
+  if (!Number.isFinite(effectiveMs)) {
+    return glyphs.map(() => ({ liftEm: 0, scale: 1, scaleY: 1, glow: 0 }))
+  }
+  const msPerEm = estimateAppleMsPerEm(glyphs)
+  const activeSkew = profile.backgroundSkewDeg * profile.activeTiltRatio
+  const activeRotateX = profile.backgroundRotateXDeg * profile.activeTiltRatio
+  return glyphs.map((glyph) => {
+    if (!glyph.text.trim()) {
+      return { liftEm: 0, scale: 1, scaleY: 1, glow: 0 }
+    }
+    const elapsedMs = effectiveMs - glyph.startMs
+    const settle = appleUprightSettle(elapsedMs, profile.settleMs, profile.dampingRatio)
+    const lyrical = APPLE_LYRIC_TEXT_RE.test(glyph.text)
+    const phaseEm = Math.max(0, elapsedMs / msPerEm)
+    const glow =
+      lyrical && elapsedMs > 0 && profile.glowAlpha > 0
+        ? profile.glowAlpha *
+          appleWaveGlowEnvelope(phaseEm, profile.glowPeakEm) *
+          (glyph.emphasis ? 1.25 : 1)
+        : 0
+    const skew = activeSkew * settle
+    const rotateX = activeRotateX * settle
+    return {
+      liftEm: 0,
+      scale: 1,
+      scaleY: 1,
+      glow,
+      skewDeg: profile.backgroundSkewDeg !== 0 ? (skew === 0 ? 0 : skew) : 0,
+      rotateXDeg: profile.backgroundRotateXDeg !== 0 ? (rotateX === 0 ? 0 : rotateX) : 0,
+    }
+  })
+}
+
+/**
  * 计算字词横向缩放：长英文词的统一放大若直接等比缩放，会向两侧吞掉相邻空格；
  * 这里把单侧横向增量封顶在约 0.035em（42px 字号下约 1.5px），
  * 多字母单词主要向上「长高」而不是无限变宽，中文单字在常规档位仍接近等比放大。
@@ -607,15 +722,22 @@ export function appleTokenTransform(state: AppleTokenMotionState, text: string):
   const scaleY = state.scaleY ?? state.scale
   const hasLift = state.liftEm > 0.00005
   const hasScale = Math.abs(state.scale - 1) > 0.00005 || Math.abs(scaleY - 1) > 0.00005
-  if (!hasLift && !hasScale) return ''
-  const lift = hasLift ? `translate3d(0, ${(-state.liftEm).toFixed(4)}em, 0)` : ''
-  if (!hasScale) return lift
-  const scaleX = appleTokenHorizontalScale(state.scale, text)
-  const scalePart =
-    Math.abs(scaleX - scaleY) > 0.0005
-      ? `scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`
-      : `scale(${scaleX.toFixed(4)})`
-  return lift ? `${lift} ${scalePart}` : scalePart
+  const hasSkew = typeof state.skewDeg === 'number' && Math.abs(state.skewDeg) > 0.02
+  const hasRotateX = typeof state.rotateXDeg === 'number' && Math.abs(state.rotateXDeg) > 0.02
+  if (!hasLift && !hasScale && !hasSkew && !hasRotateX) return ''
+  const parts: string[] = []
+  if (hasLift) parts.push(`translate3d(0, ${(-state.liftEm).toFixed(4)}em, 0)`)
+  if (hasScale) {
+    const scaleX = appleTokenHorizontalScale(state.scale, text)
+    parts.push(
+      Math.abs(scaleX - scaleY) > 0.0005
+        ? `scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`
+        : `scale(${scaleX.toFixed(4)})`
+    )
+  }
+  if (hasRotateX) parts.push(`perspective(900px) rotateX(${state.rotateXDeg!.toFixed(3)}deg)`)
+  if (hasSkew) parts.push(`skewX(${state.skewDeg!.toFixed(3)}deg)`)
+  return parts.join(' ')
 }
 
 /**

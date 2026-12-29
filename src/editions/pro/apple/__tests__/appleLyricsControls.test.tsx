@@ -351,4 +351,138 @@ describe('样式 6 逐字放大原型', () => {
       usePlayerStore.setState({ currentTime: 0, isPlaying: false })
     }
   })
+
+  it('6-1-1 当前行逐字带平面斜切并随扫光扶正，根节点与样式标识区分', () => {
+    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
+    try {
+      render(
+        <AppleCssLyrics
+          {...createProps({
+            styleNumber: 6,
+            appleCssVariant: '6-1-1',
+            lyricLines: [
+              { time: 0, text: '一二三四' },
+              { time: 10_000, text: '下一句' },
+            ],
+            lineIndex: 0,
+          })}
+        />
+      )
+      expect(document.querySelector('[data-lyrics-style="apple-css-611"]')).toBeInTheDocument()
+      expect(document.querySelector('[data-apple-css-variant="6-1-1"]')).toBeInTheDocument()
+      const glyphs = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
+        )
+      )
+      expect(glyphs).toHaveLength(4)
+      expect(glyphs[0].style.transform).toContain('skewX(')
+      // 最后几个字尚未被光扫到：保持降低后的起始倾斜，不产生上浮/拉伸
+      expect(glyphs[3].style.transform).toContain('skewX(')
+      expect(glyphs[3].style.transform).not.toContain('translate3d')
+      expect(glyphs[3].style.transform).not.toContain('scale(')
+    } finally {
+      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
+    }
+  })
+
+  it('6-1-2 当前行逐字带轻 3D 后仰扶正', () => {
+    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
+    try {
+      render(
+        <AppleCssLyrics
+          {...createProps({
+            styleNumber: 6,
+            appleCssVariant: '6-1-2',
+            lyricLines: [{ time: 0, text: '一二三四' }],
+            lineIndex: 0,
+          })}
+        />
+      )
+      expect(document.querySelector('[data-lyrics-style="apple-css-612"]')).toBeInTheDocument()
+      expect(document.querySelector('[data-apple-css-variant="6-1-2"]')).toBeInTheDocument()
+      const glyph = document.querySelector<HTMLElement>(
+        '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
+      )
+      expect(glyph?.style.transform).toContain('perspective(900px) rotateX(')
+      expect(glyph?.style.transform).not.toContain('skewX(')
+    } finally {
+      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
+    }
+  })
+
+  it('6-2 clean 档字体端正：当前行保留逐字扫光节点，但不写任何逐字形变与辉光', () => {
+    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
+    try {
+      render(
+        <AppleCssLyrics
+          {...createProps({
+            styleNumber: 6,
+            appleCssVariant: '6-2-clean',
+            lyricLines: [{ time: 0, text: '一二三四' }],
+            lineIndex: 0,
+          })}
+        />
+      )
+      expect(document.querySelector('[data-lyrics-style="apple-css-2"]')).toBeInTheDocument()
+      expect(document.querySelector('[data-apple-css-variant="6-2-clean"]')).toBeInTheDocument()
+      expect(
+        document.querySelectorAll('.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep')
+      ).toHaveLength(1)
+      const glyphs = Array.from(
+        document.querySelectorAll<HTMLElement>('.lyrics-apple-line.is-active .lyrics-apple-glyph')
+      )
+      expect(glyphs).toHaveLength(8)
+      for (const glyph of glyphs) {
+        expect(glyph.style.transform).toBe('')
+        expect(glyph.style.textShadow).toBe('')
+      }
+    } finally {
+      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
+    }
+  })
+
+  it('样式 7 整行两档：7-1 写宽羽化扫光变量，7-2 写整行进度变量且不再按词拆分', () => {
+    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
+    try {
+      const { unmount } = render(
+        <AppleTokenLyrics
+          {...createProps({
+            styleNumber: 7,
+            appleTokenVariant: '7-1',
+            lyricLines: [{ time: 0, text: '一二三四' }],
+            lineIndex: 0,
+          })}
+        />
+      )
+      expect(document.querySelector('[data-lyrics-style="apple-token-71"]')).toBeInTheDocument()
+      const line71 = document.querySelector<HTMLElement>('.lyrics-apple-token-line-71')
+      expect(line71).not.toBeNull()
+      expect(
+        parseFloat(line71?.style.getPropertyValue('--apple-token-sweep') ?? '')
+      ).toBeGreaterThan(-12)
+      expect(document.querySelectorAll('.lyrics-apple-token-line-71-sweep')).toHaveLength(1)
+      unmount()
+
+      render(
+        <AppleTokenLyrics
+          {...createProps({
+            styleNumber: 7,
+            appleTokenVariant: '7-2',
+            lyricLines: [{ time: 0, text: '一二三四' }],
+            lineIndex: 0,
+          })}
+        />
+      )
+      expect(document.querySelector('[data-lyrics-style="apple-token-72"]')).toBeInTheDocument()
+      const line72 = document.querySelector<HTMLElement>('.lyrics-apple-token-line-72')
+      expect(line72).not.toBeNull()
+      const progress = parseFloat(line72?.style.getPropertyValue('--apple-token-progress') ?? 'NaN')
+      expect(progress).toBeGreaterThan(0)
+      expect(progress).toBeLessThanOrEqual(1)
+      expect(document.querySelectorAll('[data-apple-token]')).toHaveLength(1)
+    } finally {
+      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
+    }
+  })
 })
