@@ -226,6 +226,15 @@ pub struct DsdDecoder {
     track_id: u32,
     dsd_seek: Option<DsdSeekScale>,
     symphonia_trim: Option<SymphoniaRawTrim>,
+    /// Symphonia 轨道的绝对输出帧上限（输出帧坐标，独占）。Vorbis 末页 granule 给出精确
+    /// 可听帧数，但单页音频 Ogg 的最后一页可能在探测结束前已被读入而没带 trim_end；
+    /// 这里按绝对坐标统一截断，并在到达上限后直接返回空块，避免继续读取触发 EOF 报错。
+    symphonia_end_cap: Option<usize>,
+    /// 已输出到 symphonia_end_cap（本次 seek 之后是否到达由 seek 重置）。
+    symphonia_completed: bool,
+    /// 在 symphonia_end_cap 生效时已交出的输出帧数（从流起点计）；不依赖可能失真的
+    /// packet.ts（Vorbis 单页 Ogg 的末页时间戳按总时长倒推会在开头饱和到 0）。
+    symphonia_output_pos: usize,
     /// 有损格式 seek 前向回退的帧数：先解码这段 pre-roll 建立解码器历史，
     /// 再把目标位置之前的输出丢掉，保证 seek 后首个输出帧与完整解码一致。
     symphonia_seek_preroll: usize,
@@ -261,10 +270,8 @@ impl DsdDecoder {
             .any(|t| t.codec_params.codec == CODEC_TYPE_MP3)
             .then(|| crate::mp3_scan::scan_mp3_path(std::path::Path::new(path)))
             .flatten();
-        // 仅对带 Xing/Info/VBRI 头的 MP3 重新以 gapless 模式探测：让 Symphonia 按 LAME
-        // 标签对每个 packet 写入 trim_start/trim_end 并给出裁剪后的 n_frames。无 Xing 的
-        // MP3 若也启用 gapless，Symphonia 会用其错误估算的 n_frames 截断尾部 packet，
-        // 因此保持默认探测，帧数由下方 mp3_scan 结果覆盖。Ogg/Opus 也不受此重探影响。
+        // Ogg Vorbis 与 Opus 的精确时长在下方用独立的只读 gapless 探测获取，解码用的
+        // format_reader 保持默认模式，避免改变 packet 时间戳与按页 seek 的既有行为。
         if mp3_scan.is_some_and(|scan| scan.has_vbr_header) {
             format_reader = open_probe(FormatOptions {
                 enable_gapless: true,
@@ -303,6 +310,13 @@ impl DsdDecoder {
                     .n_frames
                     .ok_or(DsdDecoderError::UnknownFrameCount)?,
             }
+        } else if track.codec_params.codec == CODEC_TYPE_VORBIS {
+            // Vorbis 的 Ogg 末页 granule 是精确可听帧数；Symphonia 普通探测会把编码器尾部
+            // padding 一并计入 n_frames（2s 文件多 440 帧）。只读 gapless 重探取精确值，
+            // 解码仍使用默认格式读取器，输出再由 symphonia_end_cap 按该值截断。
+            probe_gapless_n_frames(path, track.id, CODEC_TYPE_VORBIS)
+                .or(track.codec_params.n_frames)
+                .ok_or(DsdDecoderError::UnknownFrameCount)?
         } else {
             track
                 .codec_params
@@ -375,7 +389,7 @@ impl DsdDecoder {
             // Symphonia 的 gapless 探测：Ogg 解复用器按末页 granule 给出精确输出位置
             // （含 pre-skip、已扣除尾部 padding），扣掉 OpusHead pre-skip 即真实帧数。
             // 只重探 Opus，避免改变 Vorbis 等其它 Ogg 轨道既有行为。
-            output_frames = match probe_opus_gapless_n_frames(path, track_id) {
+            output_frames = match probe_gapless_n_frames(path, track_id, CODEC_TYPE_OPUS) {
                 Some(frames_with_pre_skip) => {
                     frames_with_pre_skip.saturating_sub(opus_pre_skip as u64)
                 }
@@ -447,6 +461,12 @@ impl DsdDecoder {
         let num_frames: usize = output_frames
             .try_into()
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
+        let symphonia_end_cap =
+            if !is_dsd && !is_opus && track.codec_params.codec == CODEC_TYPE_VORBIS {
+                Some(num_frames)
+            } else {
+                None
+            };
         let decoder = if is_opus {
             DecoderBackend::Opus(Box::new(OggOpusState {
                 decoder: OggOpusPacketDecoder::new(
@@ -473,6 +493,9 @@ impl DsdDecoder {
             track_id,
             dsd_seek,
             symphonia_trim,
+            symphonia_end_cap,
+            symphonia_completed: false,
+            symphonia_output_pos: 0,
             symphonia_seek_preroll,
             pending_seek_target: None,
         })
@@ -486,11 +509,11 @@ fn opus_head_pre_skip(extra_data: Option<&[u8]>) -> usize {
         .unwrap_or(0)
 }
 
-/// 用 Symphonia 的 gapless 模式重新探测 Ogg Opus 轨道，返回末页 granule 对应的
-/// 总输出位置（含 pre-skip、已由 Ogg 解复用器扣除尾部 padding）。
+/// 用 Symphonia 的 gapless 模式重新探测 Ogg 轨道，返回末页 granule 对应的总输出位置
+/// （Opus：含 pre-skip、已扣除尾部 padding；Vorbis：末页 granule 即精确可听帧数）。
 ///
-/// 失败时返回 `None`，调用方回退到普通探测的 delay/padding 公式。
-fn probe_opus_gapless_n_frames(path: &str, track_id: u32) -> Option<u64> {
+/// 失败时返回 `None`，调用方回退到普通探测结果。
+fn probe_gapless_n_frames(path: &str, track_id: u32, codec: CodecType) -> Option<u64> {
     let file = File::open(path).ok()?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -511,7 +534,7 @@ fn probe_opus_gapless_n_frames(path: &str, track_id: u32) -> Option<u64> {
         .format
         .tracks()
         .iter()
-        .find(|t| t.id == track_id && t.codec_params.codec == CODEC_TYPE_OPUS)
+        .find(|t| t.id == track_id && t.codec_params.codec == codec)
         .and_then(|t| t.codec_params.n_frames)
 }
 
@@ -529,6 +552,9 @@ impl KiraDecoder for DsdDecoder {
     fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
         match &mut self.decoder {
             DecoderBackend::Symphonia(decoder) => loop {
+                if self.symphonia_completed {
+                    return Ok(Vec::new());
+                }
                 if let Some(trim) = &self.symphonia_trim {
                     if trim.raw_pos >= trim.end {
                         return Ok(Vec::new());
@@ -575,6 +601,23 @@ impl KiraDecoder for DsdDecoder {
                         frames.drain(..drop);
                     }
                     self.pending_seek_target = None;
+                    if self.symphonia_end_cap.is_some() {
+                        self.symphonia_output_pos = target;
+                    }
+                }
+                if let Some(cap) = self.symphonia_end_cap {
+                    let remaining = cap.saturating_sub(self.symphonia_output_pos);
+                    if remaining == 0 {
+                        self.symphonia_completed = true;
+                        return Ok(Vec::new());
+                    }
+                    if frames.len() >= remaining {
+                        frames.truncate(remaining);
+                        self.symphonia_output_pos = cap;
+                        self.symphonia_completed = true;
+                    } else {
+                        self.symphonia_output_pos += frames.len();
+                    }
                 }
                 return Ok(frames);
             },
@@ -629,6 +672,8 @@ impl KiraDecoder for DsdDecoder {
     }
 
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
+        self.symphonia_completed = false;
+        self.symphonia_output_pos = 0;
         match &mut self.decoder {
             DecoderBackend::Symphonia(decoder) => {
                 // 有损格式（MP3/Vorbis/AAC）先从目标前一段 pre-roll 的位置开始解码，丢弃
@@ -977,6 +1022,39 @@ mod tests {
                 &fixture_path(fixture),
                 &[0.0, 0.125, 0.5, 0.95, 1.0],
                 1e-4,
+            );
+        }
+    }
+
+    #[test]
+    fn vorbis_duration_matches_last_page_granule_and_ends_cleanly() {
+        for (fixture, rate, frames) in [
+            ("vorbis_2s.ogg", 44_100u32, 88_200usize),
+            ("vorbis.oga", 22_050, 4_416),
+        ] {
+            let path = fixture_path(fixture);
+            let mut decoder = DsdDecoder::new(&path).expect("open Vorbis fixture");
+            assert_eq!(decoder.sample_rate(), rate, "{fixture} sample rate");
+            assert_eq!(decoder.num_frames(), frames, "{fixture} declared frames");
+            let mut decoded = 0usize;
+            let mut empty_streak = 0usize;
+            while decoded < frames {
+                let chunk = decoder.decode().expect("decode Vorbis fixture");
+                if chunk.is_empty() {
+                    empty_streak += 1;
+                    assert!(
+                        empty_streak < 64,
+                        "{fixture} stalled before reaching n_frames"
+                    );
+                    continue;
+                }
+                empty_streak = 0;
+                decoded += chunk.len();
+            }
+            assert_eq!(decoded, frames, "{fixture} decoded frames");
+            assert!(
+                decoder.decode().expect("decode past Vorbis end").is_empty(),
+                "{fixture} should end cleanly without extra packets"
             );
         }
     }

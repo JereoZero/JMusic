@@ -309,3 +309,18 @@ ffmpeg -hide_banner -loglevel error `
 
 - CAF 无标签时长回归沿用现有 `pcm.caf`（4540 字节，22050Hz mono s16，0.1s）。
 - 回归断言：`metadata::tests::base_format_metadata_probes_content_and_reads_all_tag_sources` 与 `metadata::tests::base_format_metadata_probes_dsd_container_content`（临时构造 DSF/DFF 内容并使用 `.dsd` 扩展名，验证内容探测）；标准版与 Pro 共用同一元数据入口，两者测试均覆盖。
+
+
+## 15. 基础格式 P2 Vorbis 末页时长回归（2026-12-29）
+
+- 用途：回归 Ogg Vorbis 把编码器尾部 padding 计入播放长度的问题：`vorbis_2s.ogg` 普通探测声明 88640 帧（2.00998s）、比 ffprobe 多 440 帧；`vorbis.oga` 声明 5120 帧、多 704 帧。
+- 根因（高置信度，Symphonia fork `symphonia-format-ogg/src/logical.rs` 源码 + Ogg 页面 granulepos 实测）：普通探测的 `inspect_end_page` 会把末页 `end_delay`（编码器尾部 padding）加回 `n_frames`；而 Ogg 末页 granulepos 才是精确可听帧数。另外当整首歌只有一个音频页（`vorbis.oga`）时，末页在探测结束前就被读入缓冲，gapless 模式下最后一包也没有写入 `trim_end`。
+- 修复：对 Vorbis 轨道用只读 gapless 模式重探取末页 granule 对应的精确 `n_frames`（`probe_gapless_n_frames`，同时供 Opus 使用）；解码仍用默认格式读取器保持既有 seek 行为，`DsdDecoder` 按已输出帧数线性截断到 `num_frames` 并在到达上限后直接返回空块，不再读取末页之后触发 EOF 报错。
+- 夹具清单（FFprobe 9.1 实测）：
+
+| 文件 | 字节 | 属性（FFprobe 9.1 实测） | 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `vorbis_2s.ogg` | 13468 | Vorbis 44100Hz 2ch，duration_ts=88200，2.000000s | 声明/完整解码 88200 帧（2.000s） | `1f637b70d27ad120ddb6a3bcfc128e43784a018ad4024358a12cb41fe013b9b2` |
+| `vorbis.oga` | 3957 | Vorbis 22050Hz 2ch，duration_ts=4416，0.200272s | 声明/完整解码 4416 帧（0.200272s） | `47e81088abda3fad4cd61210df1ca83c8673bb1014ae8bc610fca67a75eae0b3` |
+
+- 回归断言：`dsd_decoder::tests::vorbis_duration_matches_last_page_granule_and_ends_cleanly`、`dsd_decoder::tests::vorbis_seek_matches_full_decode_after_lapping_preroll`，以及既有 `dsd_decoder::tests::symphonia_decodes_oga_vorbis_fixture`。
