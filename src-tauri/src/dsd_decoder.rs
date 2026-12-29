@@ -227,8 +227,9 @@ pub struct DsdDecoder {
     dsd_seek: Option<DsdSeekScale>,
     symphonia_trim: Option<SymphoniaRawTrim>,
     /// Symphonia 轨道的绝对输出帧上限（输出帧坐标，独占）。Vorbis 末页 granule 给出精确
-    /// 可听帧数，但单页音频 Ogg 的最后一页可能在探测结束前已被读入而没带 trim_end；
-    /// 这里按绝对坐标统一截断，并在到达上限后直接返回空块，避免继续读取触发 EOF 报错。
+    /// 可听帧数、AIFF 的 COMM numSampleFrames 给出权威帧数；Symphonia 自身的 n_frames
+    /// 可能包含尾部 padding 或 SSND 头字节，这里按绝对坐标统一截断，并在到达上限后
+    /// 直接返回空块，避免继续读取触发 EOF 报错。
     symphonia_end_cap: Option<usize>,
     /// 已输出到 symphonia_end_cap（本次 seek 之后是否到达由 seek 重置）。
     symphonia_completed: bool,
@@ -299,6 +300,7 @@ impl DsdDecoder {
             track.codec_params.codec,
             track.codec_params.extra_data.as_deref(),
         );
+        let aiff_frames = crate::aiff_scan::scan_aiff_sample_frames(std::path::Path::new(path));
         let input_frames = if track.codec_params.codec == CODEC_TYPE_MP3 {
             // 没有 Xing/Info/VBRI 的 MP3 由 Symphonia 用开头 16 帧估算总帧数，VBR 文件会
             // 严重偏小；用真实 MPEG 帧扫描结果覆盖。带信息头的文件继续信任 Symphonia
@@ -317,6 +319,11 @@ impl DsdDecoder {
             probe_gapless_n_frames(path, track.id, CODEC_TYPE_VORBIS)
                 .or(track.codec_params.n_frames)
                 .ok_or(DsdDecoderError::UnknownFrameCount)?
+        } else if let Some(frames) = aiff_frames {
+            // AIFF/AIFC 以 COMM 块的 numSampleFrames 为准；Symphonia 把 SSND 块长度
+            // （含 8 字节 offset/blockSize）当作纯音频长度，导致 n_frames 偏大并在真实
+            // 末尾之后继续读取出错。输出同样由 symphonia_end_cap 按此处帧数截断收尾。
+            frames
         } else {
             track
                 .codec_params
@@ -461,12 +468,14 @@ impl DsdDecoder {
         let num_frames: usize = output_frames
             .try_into()
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
-        let symphonia_end_cap =
-            if !is_dsd && !is_opus && track.codec_params.codec == CODEC_TYPE_VORBIS {
-                Some(num_frames)
-            } else {
-                None
-            };
+        let symphonia_end_cap = if !is_dsd
+            && !is_opus
+            && (track.codec_params.codec == CODEC_TYPE_VORBIS || aiff_frames.is_some())
+        {
+            Some(num_frames)
+        } else {
+            None
+        };
         let decoder = if is_opus {
             DecoderBackend::Opus(Box::new(OggOpusState {
                 decoder: OggOpusPacketDecoder::new(
@@ -764,6 +773,12 @@ impl KiraDecoder for DsdDecoder {
                         }
                     }
                 };
+                if self.symphonia_end_cap.is_some() {
+                    self.symphonia_output_pos = usize::try_from(actual_frame)
+                        .unwrap_or(usize::MAX)
+                        .min(self.num_frames);
+                    self.symphonia_completed = self.symphonia_output_pos >= self.num_frames;
+                }
                 actual_frame
                     .try_into()
                     .map_err(|_| DsdDecoderError::FrameIndexOverflow)
@@ -1055,6 +1070,45 @@ mod tests {
             assert!(
                 decoder.decode().expect("decode past Vorbis end").is_empty(),
                 "{fixture} should end cleanly without extra packets"
+            );
+        }
+    }
+
+    #[test]
+    fn aiff_duration_matches_comm_chunk_and_ends_cleanly() {
+        for (fixture, frames) in [("pcm.aiff", 2_205usize), ("tag_aiff_text.aiff", 4_410)] {
+            let path = fixture_path(fixture);
+            let mut decoder = DsdDecoder::new(&path).expect("open AIFF fixture");
+            assert_eq!(decoder.sample_rate(), 22_050, "{fixture} sample rate");
+            assert_eq!(decoder.num_frames(), frames, "{fixture} declared frames");
+
+            let mut decoded = 0usize;
+            while decoded < frames {
+                let chunk = decoder.decode().expect("decode AIFF fixture");
+                assert!(!chunk.is_empty(), "{fixture} ended before COMM frame count");
+                decoded += chunk.len();
+            }
+            assert_eq!(decoded, frames, "{fixture} decoded frames");
+            assert!(
+                decoder.decode().expect("decode past AIFF end").is_empty(),
+                "{fixture} should end cleanly without EOF error"
+            );
+
+            let target = frames / 2;
+            let actual = decoder.seek(target).expect("seek AIFF fixture");
+            assert!(actual <= target);
+            let mut after_seek = 0usize;
+            loop {
+                let chunk = decoder.decode().expect("decode AIFF after seek");
+                if chunk.is_empty() {
+                    break;
+                }
+                after_seek += chunk.len();
+            }
+            assert_eq!(
+                actual + after_seek,
+                frames,
+                "{fixture} seek-to-end frame total"
             );
         }
     }

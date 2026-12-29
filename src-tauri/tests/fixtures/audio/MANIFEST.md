@@ -324,3 +324,18 @@ ffmpeg -hide_banner -loglevel error `
 | `vorbis.oga` | 3957 | Vorbis 22050Hz 2ch，duration_ts=4416，0.200272s | 声明/完整解码 4416 帧（0.200272s） | `47e81088abda3fad4cd61210df1ca83c8673bb1014ae8bc610fca67a75eae0b3` |
 
 - 回归断言：`dsd_decoder::tests::vorbis_duration_matches_last_page_granule_and_ends_cleanly`、`dsd_decoder::tests::vorbis_seek_matches_full_decode_after_lapping_preroll`，以及既有 `dsd_decoder::tests::symphonia_decodes_oga_vorbis_fixture`。
+
+
+## 16. 基础格式 P2 AIFF 帧数与尾部 EOF 回归（2026-12-29）
+
+- 用途：回归 Symphonia AIFF 读取器把 `SSND` 块长度直接当音频长度导致的帧数偏大与尾部 EOF 报错。审计夹具 `base_aiff.aiff`（44100Hz 2ch 24-bit 2.0s，未入库）旧行为：`n_frames=88201`、解码 88200 帧后报 `Symphonia(IoError(UnexpectedEof, "end of stream"))`；入库夹具 `pcm.aiff` 旧行为 `n_frames=2209`（多 4 帧）、解码 2205 帧后同样 EOF 报错。
+- 根因（高置信度，Symphonia fork `symphonia-format-riff/src/aiff/chunks.rs` `SoundChunk::parse` 与 `common.rs::append_data_params` 源码 + 夹具字节解析）：`SoundChunk::parse` 把 `len` 设为 `SSND` 块完整长度（包含开头 8 字节 `offset`/`blockSize`），`AIFFReader::try_new` 又用该长度作为 `data_end_pos` 与 `n_frames` 计算依据；COMM 块的 `numSampleFrames` 被忽略。于是 n_frames 多出 `8 ÷ 每帧字节数` 的帧，解码器在真实音频末尾后仍认为剩余数据可读并触发 EOF。
+- 修复：新增共享纯 Rust `aiff_scan` 模块（`scan_aiff_sample_frames`）顺序扫描 FORM/AIFF/AIFC 子块，只从 `COMM` 块读取权威 `numSampleFrames`（不读整首音频，只做头部读取与 seek）；`DsdDecoder` 对 AIFF/AIFC 用该值覆盖 `n_frames`，并复用 `symphonia_end_cap` 按已输出帧数截断、到达上限后直接返回空块，不再读取真实末尾之后触发 EOF；seek 后按 Symphonia 返回的 packet 边界帧号同步 `symphonia_output_pos`，保证 seek 到尾部也能干净收尾。标准版与 Pro 共用该解码器与扫描器。
+- 夹具清单（FFprobe 9.1 实测）：
+
+| 文件 | 字节 | 属性（FFprobe 9.1 实测） | COMM 帧数 / 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `pcm.aiff` | 4464 | AIFF PCM s16be 22050Hz mono 0.100000s | 2205 / 2205 帧，完整解码后空块无报错 | `bd7735e4e56608a4c463eeadd952b2533aa43dca63b5b3b15894736eb99221fc` |
+| `tag_aiff_text.aiff` | 8914 | AIFF PCM s16be 22050Hz mono 0.200000s（含 NAME/AUTH 文本块） | 4410 / 4410 帧，完整解码后空块无报错 | `6048a7cb9dbe3d1f4c0f1e318d74905355d4cccb1be4ea864853d088c94ee4cd` |
+
+- 回归断言：`aiff_scan::tests::reads_comm_sample_frames_from_aiff_fixtures`、`aiff_scan::tests::rejects_non_aiff_and_truncated_headers`、`dsd_decoder::tests::aiff_duration_matches_comm_chunk_and_ends_cleanly`（完整解码 + 到 EOF 无报错 + seek 到末尾的累计帧数等于 COMM 帧数），以及既有 `dsd_decoder::tests::symphonia_decodes_aiff_fixture`。
