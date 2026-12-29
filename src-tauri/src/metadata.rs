@@ -1160,6 +1160,19 @@ mod tests {
             aac.duration
         );
 
+        let apple_aac = MetadataExtractor::extract_blocking(
+            fixture_dir
+                .join("aac_apple_gapless_48.m4a")
+                .to_str()
+                .unwrap(),
+        )
+        .expect("Apple iTunSMPB AAC M4A metadata");
+        assert!(
+            (apple_aac.duration - 2.0).abs() < 1e-6,
+            "Apple AAC M4A duration {} != 2.0",
+            apple_aac.duration
+        );
+
         let short_aac =
             MetadataExtractor::extract_blocking(fixture_dir.join("aac.m4a").to_str().unwrap())
                 .expect("short AAC M4A metadata");
