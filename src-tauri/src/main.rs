@@ -39,8 +39,11 @@ mod media_controls;
 mod metadata;
 mod mp3_scan;
 mod mp4_edit;
+#[cfg(not(feature = "aura-beta"))]
 mod native_glass;
+#[cfg(not(feature = "aura-beta"))]
 mod native_material;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod native_mini;
 mod ogg_opus;
 #[cfg_attr(feature = "aura-beta", allow(dead_code))]
@@ -93,6 +96,8 @@ fn set_dark_window_appearance(window: &tauri::WebviewWindow) {
 
 /// 启动首屏模式：macOS 普通版与 Pro 版每次冷启动都先进入 Mini；
 /// Windows 由独立的 startup-mini.html 启动入口接管，不经过这里自动切 Mini。
+/// Aura 独立入口始终从 Mini 启动，不使用该主界面启动模式查询。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 fn get_startup_interface_mode() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -480,7 +485,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            // 启动首屏模式（macOS 冷启动先进入 Mini）
+            // 启动首屏模式（macOS 冷启动先进入 Mini；Aura 独立入口不使用）
+            #[cfg(not(feature = "aura-beta"))]
             get_startup_interface_mode,
             // 歌曲相关
             commands::get_songs,
@@ -525,7 +531,9 @@ fn main() {
             commands::hide_song,
             commands::unhide_song,
             commands::get_hidden_paths,
+            #[cfg(not(feature = "aura-beta"))]
             commands::hide_songs_batch,
+            #[cfg(not(feature = "aura-beta"))]
             commands::unhide_songs_batch,
             #[cfg(not(feature = "aura-beta"))]
             commands::clear_hidden_songs,
@@ -540,20 +548,28 @@ fn main() {
             commands::convert_unsupported_songs,
             #[cfg(not(feature = "aura-beta"))]
             commands::select_executable,
-            // 日志管理
+            // 日志管理（Aura 只上报前端日志，不提供日志查看/导出/诊断页）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_logs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_logs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_logs_as_text,
             commands::log_frontend,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_log_file_path,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_persistent_logs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_diagnostics_report,
             // 播放历史
             commands::add_play_history,
             commands::get_play_history,
             commands::get_play_counts,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_play_last_played,
             commands::cancel_scan,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_play_history,
             // 歌单
             commands::get_playlists,
@@ -597,6 +613,7 @@ fn main() {
             commands::sync_lyric_offsets,
             // 文件夹选择
             commands::select_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::select_folders,
             // 符号链接管理
             commands::get_primary_music_folder,
@@ -649,7 +666,9 @@ fn main() {
             commands::cancel_automix_prewarm,
             #[cfg(feature = "pro-formats")]
             commands::get_automix_prewarm_status,
+            #[cfg(not(feature = "aura-beta"))]
             commands::list_output_devices,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_output_device,
             commands::prepare_next_song,
             // 系统媒体控制 / 托盘 / 自启
@@ -676,18 +695,27 @@ fn main() {
             // macOS 窗口拖动（绕过异步 IPC 丢失 currentEvent 的 tao 路径）
             #[cfg(target_os = "macos")]
             window_health::start_mac_window_drag,
-            // macOS 原生材质（开发者模式隐藏功能，非 macOS 空操作）
+            // macOS 原生材质 / 玻璃覆盖层（标准版与 Pro 主界面使用，Aura 不挂载对应同步组件）
+            #[cfg(not(feature = "aura-beta"))]
             native_material::set_native_material,
-            // macOS 原生按钮玻璃高光/描边覆盖层（非 macOS 空操作）
+            #[cfg(not(feature = "aura-beta"))]
             native_glass::native_glass_update,
+            #[cfg(not(feature = "aura-beta"))]
             native_glass::native_glass_hide,
-            // macOS SwiftUI 原生 Mini 播放器（阶段 2；非 macOS / 加载失败安全空操作）
+            // macOS SwiftUI 原生 Mini 播放器（标准版与 Pro 使用；Aura 使用自绘 Mini，不调用这些命令）
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_status,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_show,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_update,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_progress,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_hide,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_reveal_main,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_minimize,
             // 前端同步当前界面模式，供托盘 / Dock「显示界面」按模式恢复
             tray::set_interface_mode,

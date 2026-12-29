@@ -1,14 +1,18 @@
 use std::collections::HashMap;
+#[cfg(not(feature = "aura-beta"))]
 use std::fmt::Write as _;
+#[cfg(not(feature = "aura-beta"))]
 use std::fs;
 use tauri::State;
 
 use super::common::{validate_path_in_music_folder, ApiResponse};
+#[cfg(not(feature = "aura-beta"))]
 use crate::app_log;
 use crate::database::Database;
 use crate::database::PlayHistory;
 
 /// 合法日志级别白名单
+#[cfg(not(feature = "aura-beta"))]
 fn is_valid_level(level: &str) -> bool {
     const VALID_LEVELS: &[&str] = &["INFO", "WARN", "ERROR", "DEBUG", "TRACE"];
     VALID_LEVELS.contains(&level)
@@ -16,6 +20,7 @@ fn is_valid_level(level: &str) -> bool {
 
 // ==================== 日志（读取内存环形缓冲，见 crate::app_log） ====================
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_logs(
     level: Option<String>,
@@ -30,11 +35,13 @@ pub fn get_logs(
 }
 
 /// 清空当前会话系统日志与持久化日志文件（含轮转备份）；前端操作日志由调用方同步清空。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn clear_logs() -> Result<ApiResponse<usize>, String> {
     Ok(ApiResponse::ok(app_log::clear()))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_logs_as_text() -> Result<ApiResponse<String>, String> {
     let logs = app_log::get_logs(None, Some(app_log::MAX_LOG_ENTRIES as i64));
@@ -115,6 +122,7 @@ pub fn log_frontend(
 }
 
 /// 读取持久化日志末尾 `limit` 行（含上一轮轮转备份），默认 500 行、上限 2000 行。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_persistent_logs(limit: Option<usize>) -> Result<ApiResponse<String>, String> {
     let limit = limit.unwrap_or(500).clamp(1, 2000);
@@ -122,6 +130,7 @@ pub fn get_persistent_logs(limit: Option<usize>) -> Result<ApiResponse<String>, 
 }
 
 /// 返回当前持久化日志文件路径（未启用时为空字符串）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_log_file_path() -> Result<ApiResponse<String>, String> {
     Ok(ApiResponse::ok(
@@ -132,7 +141,7 @@ pub fn get_log_file_path() -> Result<ApiResponse<String>, String> {
 }
 
 /// 收集最近 3 份 macOS 崩溃报告（仅文件名 + 末尾 12000 字符，避免诊断文本过大）。
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "aura-beta")))]
 fn collect_crash_reports() -> Vec<(String, String)> {
     let Some(home) = dirs::home_dir() else {
         return Vec::new();
@@ -178,12 +187,13 @@ fn collect_crash_reports() -> Vec<(String, String)> {
         .collect()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(not(target_os = "macos"), not(feature = "aura-beta")))]
 fn collect_crash_reports() -> Vec<(String, String)> {
     Vec::new()
 }
 
 /// 生成完整的诊断文本（内存日志 + 持久化日志 + 前端操作日志 + 最近崩溃报告）。
+#[cfg(not(feature = "aura-beta"))]
 pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
     let mut output = String::new();
     let _ = writeln!(&mut output, "=== JlocalMusic 诊断信息 ===");
@@ -275,6 +285,7 @@ pub fn build_diagnostics_report(operation_logs: &[String]) -> String {
 }
 
 /// 返回完整诊断文本，供前端一键复制到剪贴板（不落盘）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_diagnostics_report(
     operation_logs: Option<Vec<String>>,
@@ -329,7 +340,8 @@ pub async fn get_play_counts(
     }
 }
 
-/// 一次性获取每首歌最近播放时间（path -> UNIX 毫秒），供「最近播放」排序使用。
+/// 一次性获取每首歌最近播放时间（path -> UNIX 毫秒），供主界面「最近播放」排序使用。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_play_last_played(
     db: State<'_, Database>,
@@ -340,6 +352,7 @@ pub async fn get_play_last_played(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn clear_play_history(db: State<'_, Database>) -> Result<ApiResponse<()>, String> {
     match db.clear_play_history().await {
@@ -348,7 +361,7 @@ pub async fn clear_play_history(db: State<'_, Database>) -> Result<ApiResponse<(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "aura-beta")))]
 mod tests {
     use super::*;
 

@@ -1256,7 +1256,7 @@ describe('libraryStore · 写超时未知与启动并行读取（S5-10 / S5-15�
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it('fetchPlayCounts 并行请求播放次数与最近播放时间，不互相等待', async () => {
+  itMainInterface('fetchPlayCounts 并行请求播放次数与最近播放时间，不互相等待', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const invokeMock = vi.mocked(invoke)
     let resolveCounts!: (value: unknown) => void
@@ -1288,7 +1288,7 @@ describe('libraryStore · 写超时未知与启动并行读取（S5-10 / S5-15�
     expect(useLibraryStore.getState().lastPlayedAt.get('/music/a.mp3')).toBe(12345)
   })
 
-  it('最近播放时间接口失败不影响播放次数提交，并保留已有最近播放时间', async () => {
+  itMainInterface('最近播放时间接口失败不影响播放次数提交，并保留已有最近播放时间', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const invokeMock = vi.mocked(invoke)
     invokeMock.mockImplementation(async (cmd: string) => {
@@ -1301,6 +1301,25 @@ describe('libraryStore · 写超时未知与启动并行读取（S5-10 / S5-15�
     useLibraryStore.setState({ lastPlayedAt: new Map([['/music/old.mp3', 999]]) })
     await useLibraryStore.getState().fetchPlayCounts()
 
+    expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(4)
+    expect(useLibraryStore.getState().lastPlayedAt.get('/music/old.mp3')).toBe(999)
+  })
+
+  itWithoutMainInterface('极简入口只拉取播放次数，不请求最近播放时间', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const commands: string[] = []
+    invokeMock.mockImplementation(async (cmd: string) => {
+      commands.push(cmd)
+      if (cmd === 'get_play_counts') return { success: true, data: { '/music/a.mp3': 4 } } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ lastPlayedAt: new Map([['/music/old.mp3', 999]]) })
+    await useLibraryStore.getState().fetchPlayCounts()
+
+    expect(commands).toEqual(['get_play_counts'])
     expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(4)
     expect(useLibraryStore.getState().lastPlayedAt.get('/music/old.mp3')).toBe(999)
   })

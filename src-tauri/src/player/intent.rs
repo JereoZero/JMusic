@@ -62,6 +62,7 @@ impl PlayIntent {
 
     /// 仅在无在途 play 时清除遗留暂停意图。输出设备切换用：在途 play 的暂停意图
     /// 属于新曲，不能被切设备流程误清（S6-07）。
+    #[cfg_attr(feature = "aura-beta", allow(dead_code))]
     pub(super) fn clear_pause_if_idle(&self) {
         let mut current = self.packed.load(Ordering::Acquire);
         loop {

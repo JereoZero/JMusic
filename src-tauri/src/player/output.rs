@@ -138,6 +138,7 @@ impl AudioEngine {
     }
 }
 
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct OutputDeviceInfo {
     pub id: String,
@@ -271,6 +272,7 @@ pub(super) fn build_audio_manager(
 }
 
 /// 列出当前系统可用的音频输出设备。
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub fn list_output_devices() -> Result<Vec<OutputDeviceInfo>, String> {
     use cpal::traits::{DeviceTrait, HostTrait};
     let host = cpal::default_host();

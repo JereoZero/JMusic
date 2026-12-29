@@ -1,6 +1,8 @@
 use tauri::State;
 
-use super::common::{validate_path_in_music_folder, ApiResponse, MAX_BATCH_SIZE};
+#[cfg(not(feature = "aura-beta"))]
+use super::common::MAX_BATCH_SIZE;
+use super::common::{validate_path_in_music_folder, ApiResponse};
 use crate::database::Database;
 
 #[tauri::command]
@@ -39,6 +41,7 @@ pub async fn get_hidden_paths(db: State<'_, Database>) -> Result<ApiResponse<Vec
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn hide_songs_batch(
     db: State<'_, Database>,
@@ -79,6 +82,7 @@ pub async fn hide_songs_batch(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn unhide_songs_batch(
     db: State<'_, Database>,

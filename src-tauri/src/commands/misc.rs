@@ -20,10 +20,11 @@ pub async fn select_folder(app: AppHandle) -> Result<ApiResponse<Option<String>>
     Ok(ApiResponse::ok(folder_path.map(dialog_file_path_to_string)))
 }
 
-/// 选择多个音乐文件夹（设置页「添加副文件夹」多选）。
+/// 选择多个音乐文件夹（设置页「添加副文件夹」多选，Aura 不提供副文件夹管理）。
 ///
 /// 返回空数组表示用户取消或未选中；调用方直接交给 `import_dropped_paths`
 /// 批量建副文件夹并只扫描新增范围。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn select_folders(app: AppHandle) -> Result<ApiResponse<Vec<String>>, String> {
     use tauri_plugin_dialog::DialogExt;

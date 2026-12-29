@@ -6,8 +6,14 @@ use crate::autostart;
 use crate::database::Database;
 use crate::media_controls::{self, MediaInfo};
 use crate::path_validator::{resolve_path_in_music_folder, validate_audio_extension};
-use crate::player::{self, AudioPlayer, OutputDeviceInfo};
-use crate::replay_gain::{self, ReplayGainMode};
+#[cfg(not(feature = "aura-beta"))]
+use crate::player;
+use crate::player::AudioPlayer;
+#[cfg(not(feature = "aura-beta"))]
+use crate::player::OutputDeviceInfo;
+#[cfg(test)]
+use crate::replay_gain;
+use crate::replay_gain::ReplayGainMode;
 #[cfg(not(feature = "aura-beta"))]
 use crate::tray::TrayState;
 use serde::Serialize;
@@ -333,6 +339,7 @@ pub async fn get_automix_prewarm_status(
     Ok(ApiResponse::ok(progress))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn list_output_devices() -> Result<ApiResponse<Vec<OutputDeviceInfo>>, String> {
     let devices = tokio::task::spawn_blocking(player::list_output_devices)
@@ -341,6 +348,7 @@ pub async fn list_output_devices() -> Result<ApiResponse<Vec<OutputDeviceInfo>>,
     Ok(ApiResponse::ok(devices))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_output_device(
     db: State<'_, Database>,
@@ -477,7 +485,7 @@ async fn read_gapless_gain_db(playback_path: &Path, gain_mode: ReplayGainMode) -
     }
     let path_for_gain = playback_path.to_string_lossy().to_string();
     tokio::task::spawn_blocking(move || {
-        replay_gain::read_replay_gain_db(&path_for_gain, gain_mode).unwrap_or(0.0)
+        crate::replay_gain::read_replay_gain_db(&path_for_gain, gain_mode).unwrap_or(0.0)
     })
     .await
     .unwrap_or(0.0)

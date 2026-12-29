@@ -233,8 +233,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     const opId = ++fetchPlayCountsOpId
     try {
       // 两个读取互不依赖：并行发出，避免最近播放时间接口慢时阻塞播放次数展示/启动恢复
+      // 最近播放时间只服务主界面「最近播放」排序；Aura 只保留播放次数用于随机热播。
       const lastPlayedPromise =
-        typeof api.getPlayLastPlayed === 'function'
+        MAIN_INTERFACE_ENABLED && typeof api.getPlayLastPlayed === 'function'
           ? api.getPlayLastPlayed().catch(() => null)
           : Promise.resolve(null)
       const [counts, timestamps] = await Promise.all([api.getPlayCounts(), lastPlayedPromise])
@@ -344,7 +345,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         api.getPlayCounts(),
       ])
       let lastPlayedRecord: Record<string, number> | null = null
-      if (typeof api.getPlayLastPlayed === 'function') {
+      if (MAIN_INTERFACE_ENABLED && typeof api.getPlayLastPlayed === 'function') {
         try {
           lastPlayedRecord = await api.getPlayLastPlayed()
         } catch {
