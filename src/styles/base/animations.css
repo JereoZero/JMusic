@@ -31,76 +31,62 @@
 }
 
 /* 设置卡片入场动画 — 纯 CSS，替代 motion.section 避免每张卡片注册 RAF 订阅 */
-/* 「正在播放」定位落点：只用 box-shadow / background-color，不触发布局。
-   多段过冲再回稳模拟落定惯性；A/B 两套关键帧用于连续点击同一目标时重启动画。 */
+/* 「正在播放」定位落点：只做无描边的柔和主色底呼吸，不再画外扩 box-shadow 框线。
+   多段渐弱模拟落定后的轻微回稳；A/B 两套关键帧用于连续点击同一目标时重启动画。 */
 @keyframes song-locate-pulse-a {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 0%, transparent);
     background-color: color-mix(in srgb, var(--primary-color) 0%, transparent);
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
   14% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary-color) 56%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 24%, transparent);
-    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    background-color: color-mix(in srgb, var(--primary-color) 20%, transparent);
+    animation-timing-function: cubic-bezier(0.34, 1.3, 0.64, 1);
   }
   28% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+    background-color: color-mix(in srgb, var(--primary-color) 11%, transparent);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  42% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color) 44%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 21%, transparent);
+  44% {
+    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
     animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
   }
-  58% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 36%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 18%, transparent);
+  62% {
+    background-color: color-mix(in srgb, var(--primary-color) 12%, transparent);
   }
-  80% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+  82% {
+    background-color: color-mix(in srgb, var(--primary-color) 9%, transparent);
     animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
   }
   100% {
-    box-shadow: 0 0 0 0 transparent;
     background-color: transparent;
   }
 }
 
 @keyframes song-locate-pulse-b {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 0%, transparent);
     background-color: color-mix(in srgb, var(--primary-color) 0%, transparent);
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
   14% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary-color) 56%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 24%, transparent);
-    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    background-color: color-mix(in srgb, var(--primary-color) 20%, transparent);
+    animation-timing-function: cubic-bezier(0.34, 1.3, 0.64, 1);
   }
   28% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+    background-color: color-mix(in srgb, var(--primary-color) 11%, transparent);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  42% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color) 44%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 21%, transparent);
+  44% {
+    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
     animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
   }
-  58% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 36%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 18%, transparent);
+  62% {
+    background-color: color-mix(in srgb, var(--primary-color) 12%, transparent);
   }
-  80% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+  82% {
+    background-color: color-mix(in srgb, var(--primary-color) 9%, transparent);
     animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
   }
   100% {
-    box-shadow: 0 0 0 0 transparent;
     background-color: transparent;
   }
 }
