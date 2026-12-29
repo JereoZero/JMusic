@@ -1,5 +1,7 @@
 use super::*;
 
+use kira::Easing;
+
 #[test]
 fn normalize_prewarm_paths_dedupes_and_keeps_order() {
     let paths = normalize_prewarm_paths(vec![
