@@ -34,6 +34,8 @@ mod automix_eval_tests;
 mod automix_limiter;
 #[cfg(feature = "pro-formats")]
 mod automix_producer;
+#[cfg(all(test, feature = "pro-formats"))]
+mod automix_render_tests;
 mod coordination;
 mod gapless;
 mod intent;
@@ -57,9 +59,9 @@ use settlement::PlaySettlement;
 use state::{effective_decibels, file_name_for_log};
 
 #[cfg(feature = "pro-formats")]
-pub use automix::AutoMixMode;
-#[cfg(feature = "pro-formats")]
 use automix::{AutoMixControllerContext, AutoMixShared};
+#[cfg(feature = "pro-formats")]
+pub use automix::{AutoMixMode, AutoMixPrewarmProgress};
 #[cfg(feature = "pro-formats")]
 pub use automix_producer::{ProducerCandidate, ProducerPick};
 pub use output::{list_output_devices, OutputDeviceInfo};
@@ -265,10 +267,10 @@ impl AudioPlayer {
         if let Some(built) = built {
             #[cfg(feature = "pro-formats")]
             {
-                let (manager, filter, limiter) = built.into_parts();
+                let (manager, filters, limiter) = built.into_parts();
                 let decks = manager.deck_vocal_handles();
                 initial_manager = Some(manager);
-                initial_handles = Some((filter, limiter, decks));
+                initial_handles = Some((filters, limiter, decks));
             }
             #[cfg(not(feature = "pro-formats"))]
             {
@@ -296,8 +298,8 @@ impl AudioPlayer {
         let automix = AutoMixShared::with_database(db.clone());
         let settlement = PlaySettlement::new(db, app_handle.clone());
         #[cfg(feature = "pro-formats")]
-        if let Some((filter, limiter, decks)) = initial_handles {
-            automix.replace_output_handles(filter, limiter, decks);
+        if let Some((filters, limiter, decks)) = initial_handles {
+            automix.replace_output_handles(filters, limiter, decks);
         }
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
@@ -847,10 +849,10 @@ impl AudioPlayer {
                 Ok(built) => {
                     #[cfg(feature = "pro-formats")]
                     {
-                        let (manager, filter, limiter) = built.into_parts();
+                        let (manager, filters, limiter) = built.into_parts();
                         let decks = manager.deck_vocal_handles();
                         *manager_guard = Some(manager);
-                        self.automix.replace_output_handles(filter, limiter, decks);
+                        self.automix.replace_output_handles(filters, limiter, decks);
                     }
                     #[cfg(not(feature = "pro-formats"))]
                     {
@@ -1302,6 +1304,26 @@ impl AudioPlayer {
             .await
     }
 
+    /// 启动整库后台预热分析（仅 Pro 构建）；替换旧任务并立即返回初始进度。
+    #[cfg(feature = "pro-formats")]
+    pub async fn start_automix_prewarm(&self, paths: Vec<String>) -> AutoMixPrewarmProgress {
+        self.automix
+            .start_library_prewarm(paths, self.app_handle.clone())
+            .await
+    }
+
+    /// 取消进行中的整库后台预热分析（仅 Pro 构建）。
+    #[cfg(feature = "pro-formats")]
+    pub async fn cancel_automix_prewarm(&self) -> AutoMixPrewarmProgress {
+        self.automix.cancel_library_prewarm(&self.app_handle).await
+    }
+
+    /// 读取当前整库后台预热进度快照（仅 Pro 构建）。
+    #[cfg(feature = "pro-formats")]
+    pub async fn automix_prewarm_status(&self) -> AutoMixPrewarmProgress {
+        self.automix.prewarm_status().await
+    }
+
     /// 设置 AutoMix 档位（仅 Pro 构建）：取消进行中的过渡并把当前句柄恢复到正常播放状态。
     #[cfg(feature = "pro-formats")]
     pub async fn set_automix_mode(&self, mode: AutoMixMode) -> Result<(), String> {
@@ -1605,13 +1627,13 @@ impl AudioPlayer {
             }
             #[cfg(feature = "pro-formats")]
             if let Some(built) = new_manager.take() {
-                let (manager, filter, limiter) = built.into_parts();
+                let (manager, filters, limiter) = built.into_parts();
                 let decks = manager.deck_vocal_handles();
                 {
                     let mut manager_guard = self.manager.lock().await;
                     *manager_guard = Some(manager);
                 }
-                self.automix.replace_output_handles(filter, limiter, decks);
+                self.automix.replace_output_handles(filters, limiter, decks);
             }
             #[cfg(not(feature = "pro-formats"))]
             {

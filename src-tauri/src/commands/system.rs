@@ -295,6 +295,37 @@ pub async fn pick_producer_next_track(
     Ok(ApiResponse::ok(pick))
 }
 
+/// 启动整库后台预热分析：替换旧任务并立即返回初始进度（仅 Pro 构建）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn start_automix_prewarm(
+    player: State<'_, AudioPlayer>,
+    paths: Vec<String>,
+) -> Result<ApiResponse<crate::player::AutoMixPrewarmProgress>, String> {
+    let progress = player.start_automix_prewarm(paths).await;
+    Ok(ApiResponse::ok(progress))
+}
+
+/// 取消进行中的整库后台预热分析；未运行时保持原状态（仅 Pro 构建）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn cancel_automix_prewarm(
+    player: State<'_, AudioPlayer>,
+) -> Result<ApiResponse<crate::player::AutoMixPrewarmProgress>, String> {
+    let progress = player.cancel_automix_prewarm().await;
+    Ok(ApiResponse::ok(progress))
+}
+
+/// 读取整库后台预热进度快照，供前端晚订阅时补齐状态（仅 Pro 构建）。
+#[cfg(feature = "pro-formats")]
+#[tauri::command]
+pub async fn get_automix_prewarm_status(
+    player: State<'_, AudioPlayer>,
+) -> Result<ApiResponse<crate::player::AutoMixPrewarmProgress>, String> {
+    let progress = player.automix_prewarm_status().await;
+    Ok(ApiResponse::ok(progress))
+}
+
 #[tauri::command]
 pub async fn list_output_devices() -> Result<ApiResponse<Vec<OutputDeviceInfo>>, String> {
     let devices = tokio::task::spawn_blocking(player::list_output_devices)
