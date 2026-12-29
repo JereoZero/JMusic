@@ -9,6 +9,7 @@
       "@utils/*": ["./src/utils/*"],
       "@types/*": ["./src/types/*"],
       "@edition-profile": ["./src/editions/aura/profile"],
+      "@edition-mini-menu": ["./src/editions/aura/miniMenu.ts"],
       "@lyrics-wild": ["./src/editions/aura/lyricsWild"],
       "@lyrics-apple": ["./src/editions/aura/lyricsApple"],
       "@agent-settings": ["./src/editions/aura/agentSettings"],

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { coverDataUrl } from '../utils/coverImage'
 import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
-import { Disc3, Heart } from 'lucide-react'
+import { Disc3, FolderOpen, Heart, Play } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import {
@@ -16,7 +16,7 @@ import { useRetainedSongCover } from '../hooks/useSongCover'
 import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { useMacWindowHoverState } from '../hooks/useMacWindowHoverState'
-import { useMiniSongContextMenu } from '../hooks/useMiniSongContextMenu'
+import { useMiniPlayerContextMenu } from '@edition-mini-menu'
 import {
   MINI_ALBUM_FRAME_RADIUS_CLASS,
   MINI_HINT_PLATFORM_CLASS,
@@ -34,7 +34,6 @@ import MiniQueuePanel from '../components/player/MiniQueuePanel'
 import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { getCachedMiniControlBlur, preblurMiniControlCover } from '../utils/miniControlBlur'
-import type { MiniContextMenuVariant } from '../utils/miniContextMenuShared'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -62,6 +61,11 @@ const MINI_CONTROLS_ROW_WIDTH = 214
 const MINI_CONTROLS_BOTTOM_GAP_STYLE = '20px'
 const MINI_CONTROLS_SIDE_GAP_STYLE = `max(13px, calc((100% - ${MINI_CONTROLS_ROW_WIDTH}px) / 2))`
 
+export interface MiniEmptyAction {
+  kind: 'choose-folder' | 'play-local'
+  onTrigger: () => Promise<unknown> | void
+}
+
 interface MiniPlayerViewProps {
   /** 双击专辑封面或点右上角展开按钮时触发：标准/Pro 退回正常模式；Aura 进入全屏歌词 */
   onExit?: () => void
@@ -70,10 +74,8 @@ interface MiniPlayerViewProps {
    * 仅影响提示文案以及是否提供「返回主界面」，不改变双击判定与窗口行为。
    */
   activationMode?: 'exit' | 'lyrics'
-  /** 右键菜单版本，由外层显式传入（默认标准版；Aura 包装层传 compact） */
-  contextMenuVariant?: MiniContextMenuVariant
-  /** 右键菜单底部版本信息（Aura 包装层注入，标准/Pro 不传） */
-  versionLabel?: string
+  /** 空状态入口：由外层按版次注入（Aura 用于选文件夹 / 播放本地），标准版不传 */
+  emptyAction?: MiniEmptyAction
 }
 
 /** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回 · 滚轮调整进度条」提示 */
@@ -281,8 +283,7 @@ function MiniPlayGlyph() {
 export default function MiniPlayerView({
   onExit,
   activationMode = 'exit',
-  contextMenuVariant = 'standard',
-  versionLabel,
+  emptyAction,
 }: MiniPlayerViewProps) {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -303,6 +304,22 @@ export default function MiniPlayerView({
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
+  // 空状态入口完全由外层注入（Aura 传入选择文件夹 / 播放本地）；无当前歌曲时才展示
+  const [emptyActionBusy, setEmptyActionBusy] = useState(false)
+  const visibleEmptyAction = !currentSong && emptyAction ? emptyAction.kind : null
+  const handleEmptyAction = useCallback(
+    async (event: ReactMouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation()
+      if (!emptyAction || emptyActionBusy) return
+      setEmptyActionBusy(true)
+      try {
+        await emptyAction.onTrigger()
+      } finally {
+        setEmptyActionBusy(false)
+      }
+    },
+    [emptyAction, emptyActionBusy]
+  )
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const { cover } = useRetainedSongCover(
@@ -320,12 +337,10 @@ export default function MiniPlayerView({
       ? '双击专辑封面进入歌词'
       : '双击专辑封面返回正常模式'
     : undefined
-  // 进入歌词形态没有可见主界面，右键菜单不提供“返回主界面”；菜单版式由外层显式指定
-  const { handleContextMenu } = useMiniSongContextMenu(
+  // 进入歌词形态没有可见主界面，右键菜单不提供“返回主界面”；菜单实现按版次由 @edition-mini-menu 解析
+  const { handleContextMenu } = useMiniPlayerContextMenu(
     currentSong ?? null,
-    enteringLyrics ? undefined : onExit,
-    contextMenuVariant,
-    versionLabel
+    enteringLyrics ? undefined : onExit
   )
 
   // 歌词 / 正在播放列表开关（共享 store；歌词进入 mini 时恢复上次记忆，播放列表默认收起）
@@ -789,11 +804,42 @@ export default function MiniPlayerView({
                     'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 42%, transparent), rgb(28, 28, 33))',
                 }}
               >
-                <Disc3
-                  className="h-[21vw] max-h-[168px] min-h-[42px] w-[21vw] max-w-[168px] min-w-[42px]"
-                  strokeWidth={1.5}
-                  style={{ color: 'rgba(255, 255, 255, 0.72)' }}
-                />
+                {visibleEmptyAction ? (
+                  <div className="flex flex-col items-center justify-center gap-2.5">
+                    <Disc3
+                      className="h-[18vw] max-h-[144px] min-h-[40px] w-[18vw] max-w-[144px] min-w-[40px] opacity-60"
+                      strokeWidth={1.5}
+                      style={{ color: 'rgba(255, 255, 255, 0.72)' }}
+                    />
+                    <button
+                      type="button"
+                      data-no-drag
+                      data-mini-empty-action={visibleEmptyAction}
+                      disabled={emptyActionBusy}
+                      onClick={(event) => void handleEmptyAction(event)}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                      aria-label={
+                        visibleEmptyAction === 'choose-folder' ? '选择音乐文件夹' : '播放本地音乐'
+                      }
+                      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 py-1.5 text-[11px] font-medium text-white shadow-[0_8px_24px_-10px_rgba(0,0,0,0.8)] transition-colors hover:bg-black/60 disabled:opacity-60"
+                    >
+                      {visibleEmptyAction === 'choose-folder' ? (
+                        <FolderOpen size={14} aria-hidden="true" />
+                      ) : (
+                        <Play size={14} fill="currentColor" aria-hidden="true" />
+                      )}
+                      <span>
+                        {visibleEmptyAction === 'choose-folder' ? '选择音乐文件夹' : '播放本地音乐'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <Disc3
+                    className="h-[21vw] max-h-[168px] min-h-[42px] w-[21vw] max-w-[168px] min-w-[42px]"
+                    strokeWidth={1.5}
+                    style={{ color: 'rgba(255, 255, 255, 0.72)' }}
+                  />
+                )}
               </div>
             )}
           </div>

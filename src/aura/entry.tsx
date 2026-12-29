@@ -38,7 +38,7 @@ if (isMiniPopup) {
   document.body.style.background = 'transparent'
   document.documentElement.style.overflow = 'hidden'
   document.body.style.overflow = 'hidden'
-  void import('../components/MiniPopupView').then(({ default: MiniPopupView }) => {
+  void import('./mini/AuraMiniPopupView').then(({ default: MiniPopupView }) => {
     ReactDOM.createRoot(root).render(<MiniPopupView />)
   })
 } else {

@@ -1,9 +1,8 @@
 import { defineEditionProfile } from '../editionProfile'
-import { AURA_VERSION_LABEL } from './devVersion'
 
 export const EDITION_PROFILE = defineEditionProfile({
   id: 'aura',
-  versionLabel: AURA_VERSION_LABEL,
+  displayName: 'Aura (Beta)',
   capabilities: {
     mainInterface: false,
     nativeMini: false,
@@ -17,7 +16,6 @@ export const EDITION_PROFILE = defineEditionProfile({
     },
     mini: {
       activationMode: 'lyrics',
-      contextMenuVariant: 'compact',
     },
   },
 })

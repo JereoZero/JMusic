@@ -8,7 +8,9 @@
  */
 import { listen } from '@tauri-apps/api/event'
 
-declare const __APP_EDITION__: 'standard' | 'pro'
+import type { AppEdition } from '../config/edition'
+
+declare const __APP_EDITION__: AppEdition
 import * as api from '../api/modules'
 import type { Song } from '../types'
 import type { PlayerStore } from './playerStore'

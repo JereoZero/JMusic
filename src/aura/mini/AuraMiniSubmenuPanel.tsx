@@ -1,20 +1,22 @@
 import type { ReactNode } from 'react'
 import { Check, Folder, Heart, ListMusic, Plus } from 'lucide-react'
 import type { PlaylistSummary, Song } from '../../types'
-import type { MiniPopupAction, MiniPopupPayload } from '../../utils/miniPopupProtocol'
-import { MENU_ITEM_CLASS } from './miniPopupStyles'
+import type {
+  AuraMiniPopupAction,
+  AuraMiniPopupPayload,
+  AuraMiniPopupSubmenuKind,
+} from './popupProtocol'
+import { MENU_ITEM_CLASS } from '../../components/miniPopup/miniPopupStyles'
 
-export type MiniPopupAuraSubmenuKind = 'switch-playlist' | 'add-to-playlist' | 'settings'
-
-interface MiniPopupAuraSubmenuPanelProps {
-  kind: MiniPopupAuraSubmenuKind
-  payload: MiniPopupPayload
+interface AuraMiniSubmenuPanelProps {
+  kind: AuraMiniPopupSubmenuKind
+  payload: AuraMiniPopupPayload
   song: Song | null
   playlists: PlaylistSummary[]
   loading: boolean
   loadError: boolean
   t: (zh: string) => string
-  onAction: (action: MiniPopupAction) => void
+  onAction: (action: AuraMiniPopupAction) => void
 }
 
 interface SubmenuRowProps {
@@ -69,7 +71,7 @@ function PlaylistRows({
   t,
   onAction,
 }: Pick<
-  MiniPopupAuraSubmenuPanelProps,
+  AuraMiniSubmenuPanelProps,
   'kind' | 'playlists' | 'loading' | 'loadError' | 't' | 'onAction'
 > & { path?: string }) {
   if (loading) return <DisabledRow label={t('加载中...')} />
@@ -106,7 +108,7 @@ function PlaylistRows({
   )
 }
 
-export function MiniPopupAuraSubmenuPanel({
+export function AuraMiniSubmenuPanel({
   kind,
   payload,
   song,
@@ -115,7 +117,7 @@ export function MiniPopupAuraSubmenuPanel({
   loadError,
   t,
   onAction,
-}: MiniPopupAuraSubmenuPanelProps) {
+}: AuraMiniSubmenuPanelProps) {
   const label =
     kind === 'switch-playlist'
       ? t('切换歌单')
