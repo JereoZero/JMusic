@@ -44,6 +44,7 @@ function CoverPlayButton({
         }}
         disabled={disabled}
         aria-label={ariaLabel}
+        data-detail-cover=""
         onContextMenu={onContextMenu}
         data-context-hint={onContextMenu ? 'true' : undefined}
         className={cn(

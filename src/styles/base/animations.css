@@ -213,6 +213,111 @@
   transition: none;
 }
 
+/* 专辑 / 歌手 / 歌单：列表 ↔ 二级详情过渡。
+   - 列表常驻 DOM（aria-hidden + inert），进入详情时快速淡出，返回时淡入并保留原滚动位置；
+   - 详情面板做轻微右侧进入 + 淡入；封面由 DetailMotionStage 的 WAAPI FLIP overlay 完成共享元素飞行；
+   - 减少动态效果或低性能模式只保留极轻/零动画，不创建共享封面 overlay。 */
+.detail-motion-stage {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+.detail-grid-stage {
+  height: 100%;
+  min-height: 0;
+  opacity: 1;
+  transition: opacity 220ms var(--md-ease-gravity);
+}
+
+.detail-grid-stage.detail-grid-covered {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 130ms cubic-bezier(0.4, 0, 1, 1),
+    visibility 0s linear 140ms;
+}
+
+@keyframes detail-grid-return {
+  from {
+    opacity: 0.55;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.detail-grid-stage.detail-grid-returning {
+  animation: detail-grid-return 220ms var(--md-ease-gravity) backwards;
+}
+
+.detail-pane-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  height: 100%;
+  min-height: 0;
+}
+
+@keyframes detail-pane-in {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.detail-pane-enter {
+  animation: detail-pane-in 300ms var(--md-ease-gravity) backwards;
+}
+
+/* 共享封面 FLIP 覆盖层：只动画 transform / border-radius，不逐帧触发布局 */
+.detail-cover-morph {
+  position: fixed;
+  z-index: 95;
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: top left;
+  box-shadow: 0 24px 52px -20px rgba(0, 0, 0, 0.85);
+  contain: layout style paint;
+}
+
+.motion-cover-hidden {
+  opacity: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-grid-stage,
+  .detail-grid-stage.detail-grid-covered {
+    transition: none !important;
+  }
+
+  .detail-pane-enter,
+  .detail-grid-stage.detail-grid-returning {
+    animation: none !important;
+  }
+}
+
+html.low-performance .detail-grid-stage {
+  transition: opacity 120ms linear;
+}
+
+html.low-performance .detail-grid-stage.detail-grid-covered {
+  transition:
+    opacity 80ms linear,
+    visibility 0s linear 90ms;
+}
+
+html.low-performance .detail-pane-enter {
+  animation: none !important;
+}
+
 /* mini 模式 ↔ 正常模式切换（方向 C：弹性交叉淡入强化；Windows / React 路径对齐 macOS 原生时序）：
    - 正常 → Mini：主层 160ms easeOut 淡出缩放，170ms 后窗口换形；Mini 层延迟 40ms 后再以
      220ms easeOut 淡入，同时 340ms easeOutBack 从 0.88 上浮 8px 弹性落位。

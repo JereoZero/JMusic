@@ -9,6 +9,7 @@ import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import ViewHeader from '../components/ViewHeader'
 import VirtualCoverGrid, { type VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
+import DetailMotionStage from '../components/DetailMotionStage'
 import PlaylistContextMenu from '../components/PlaylistContextMenu'
 import EntityRail from '../components/EntityRail'
 import { RailPlaylistCover } from '../components/playlist/PlaylistCovers'
@@ -214,60 +215,47 @@ export default function PlaylistsView() {
     [handleCardContextMenu]
   )
 
-  if (selectedPlaylist) {
-    return (
-      <>
-        <div className="h-full flex min-h-0">
-          <EntityRail
-            items={playlists}
-            selectedKey={selectedPlaylist.id}
-            getKey={railPlaylistKey}
-            getLabel={railPlaylistLabel}
-            query={railSearchQuery}
-            playingKeys={playingPlaylistKeys}
-            onSelect={openPlaylist}
-            onItemContextMenu={openDetailPlaylistMenu}
-            renderCover={renderPlaylistRailCover}
-            ariaLabel="歌单二级菜单"
-            switchLabel="歌单"
-          />
-          <div className="view-enter flex-1 min-w-0 h-full">
-            <PlaylistDetail
-              key={selectedPlaylist.id}
-              playlist={selectedPlaylist}
-              currentSongPath={currentSong?.path ?? null}
-              likedPaths={likedPaths}
-              hiddenPaths={hiddenPaths}
-              onBack={closeDetail}
-              onRefresh={() => handleRefreshPlaylistDetail(selectedPlaylist)}
-              onRename={openRename}
-              onDelete={handleDeletePlaylist}
-              onEntityContextMenu={(e) => openDetailPlaylistMenu(selectedPlaylist, e)}
-              onToggleLike={toggleLike}
-              onToggleHidden={toggleHidden}
-              onBatchLike={batchToggleLike}
-              onBatchHide={batchToggleHidden}
-              onSearchQueryChange={setRailSearchQuery}
-              onLocateCurrentClick={() => void handleLocatePlaylistCurrent()}
-              locateRequest={locateRequest}
-              onLocateHandled={handleLocateHandled}
-            />
-          </div>
-        </div>
-        {/* 歌单详情右键：保留基础歌单操作，不展示前移 / 后移一位 */}
-        <PlaylistContextMenu
-          menu={contextMenu}
-          onClose={closeContextMenu}
-          onPlayAll={(playlist) => void handleContextPlayAll(playlist)}
-          onAddToQueue={(playlist) => void handleContextAddToQueue(playlist)}
-          onSetCover={handleContextCover}
-          onRename={handleContextRename}
-          onDelete={handleContextDelete}
-          onDuplicate={handleContextDuplicate}
+  const detailKey = selectedPlaylist ? `playlist:${selectedPlaylist.id}` : null
+
+  const detailNode = selectedPlaylist ? (
+    <div className="h-full flex min-h-0">
+      <EntityRail
+        items={playlists}
+        selectedKey={selectedPlaylist.id}
+        getKey={railPlaylistKey}
+        getLabel={railPlaylistLabel}
+        query={railSearchQuery}
+        playingKeys={playingPlaylistKeys}
+        onSelect={openPlaylist}
+        onItemContextMenu={openDetailPlaylistMenu}
+        renderCover={renderPlaylistRailCover}
+        ariaLabel="歌单二级菜单"
+        switchLabel="歌单"
+      />
+      <div className="view-enter flex-1 min-w-0 h-full">
+        <PlaylistDetail
+          key={selectedPlaylist.id}
+          playlist={selectedPlaylist}
+          currentSongPath={currentSong?.path ?? null}
+          likedPaths={likedPaths}
+          hiddenPaths={hiddenPaths}
+          onBack={closeDetail}
+          onRefresh={() => handleRefreshPlaylistDetail(selectedPlaylist)}
+          onRename={openRename}
+          onDelete={handleDeletePlaylist}
+          onEntityContextMenu={(e) => openDetailPlaylistMenu(selectedPlaylist, e)}
+          onToggleLike={toggleLike}
+          onToggleHidden={toggleHidden}
+          onBatchLike={batchToggleLike}
+          onBatchHide={batchToggleHidden}
+          onSearchQueryChange={setRailSearchQuery}
+          onLocateCurrentClick={() => void handleLocatePlaylistCurrent()}
+          locateRequest={locateRequest}
+          onLocateHandled={handleLocateHandled}
         />
-      </>
-    )
-  }
+      </div>
+    </div>
+  ) : null
 
   const newPlaylistButton = (
     <button
@@ -285,7 +273,7 @@ export default function PlaylistsView() {
     </button>
   )
 
-  return (
+  const gridNode = (
     <div className="h-full flex flex-col select-none">
       <ViewHeader
         title="歌单"
@@ -363,7 +351,14 @@ export default function PlaylistsView() {
           )}
         </div>
       )}
+    </div>
+  )
 
+  return (
+    <>
+      <DetailMotionStage detailKey={detailKey} detail={detailNode} grid={gridNode} />
+
+      {/* 歌单右键菜单全视图只保留一份；详情内不展示前移 / 后移一位 */}
       <PlaylistContextMenu
         menu={contextMenu}
         onClose={closeContextMenu}
@@ -373,17 +368,20 @@ export default function PlaylistsView() {
         onRename={handleContextRename}
         onDelete={handleContextDelete}
         onDuplicate={handleContextDuplicate}
-        onMoveBefore={canReorderPlaylists ? handleContextMoveBefore : undefined}
-        onMoveAfter={canReorderPlaylists ? handleContextMoveAfter : undefined}
-        canMoveBefore={canReorderPlaylists && contextMenuPlaylistIndex > 0}
+        onMoveBefore={
+          canReorderPlaylists && !selectedPlaylist ? handleContextMoveBefore : undefined
+        }
+        onMoveAfter={canReorderPlaylists && !selectedPlaylist ? handleContextMoveAfter : undefined}
+        canMoveBefore={canReorderPlaylists && !selectedPlaylist && contextMenuPlaylistIndex > 0}
         canMoveAfter={
           canReorderPlaylists &&
+          !selectedPlaylist &&
           contextMenuPlaylistIndex >= 0 &&
           contextMenuPlaylistIndex < playlists.length - 1
         }
       />
 
-      {dragState && (
+      {!selectedPlaylist && dragState && (
         <PlaylistDragPreview
           playlist={dragState.playlist}
           width={dragState.width}
@@ -392,6 +390,6 @@ export default function PlaylistsView() {
           ghostRef={ghostRef}
         />
       )}
-    </div>
+    </>
   )
 }

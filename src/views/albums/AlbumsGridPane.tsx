@@ -230,6 +230,7 @@ export function AlbumsGridPane({
               renderItem={(artist, _index, preload) => (
                 <CoverCard
                   locateKey={artist.key}
+                  motionKey={`artist:${artist.key}`}
                   isLocateTarget={locatedKey === artist.key}
                   locatePulseAlt={locatePulseSeq % 2 === 1}
                   title={artist.name}
@@ -277,6 +278,7 @@ export function AlbumsGridPane({
             renderItem={(album, _index, preload) => (
               <CoverCard
                 locateKey={album.key}
+                motionKey={`album:${album.key}`}
                 isLocateTarget={locatedKey === album.key}
                 locatePulseAlt={locatePulseSeq % 2 === 1}
                 title={album.name}

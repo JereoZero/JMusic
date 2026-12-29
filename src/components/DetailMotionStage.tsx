@@ -1,0 +1,318 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type AnimationEvent as ReactAnimationEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { cn } from '../utils/cn'
+import {
+  canUseCoverMorph,
+  captureCoverSnapshot,
+  compensateScaledRadius,
+  computeCoverMorph,
+  shouldAnimateDetailMotion,
+  type CoverSnapshot,
+  type RectLike,
+} from '../utils/coverMorph'
+
+interface DetailMotionStageProps {
+  /** 当前详情 key（如 `album:xxx` / `artist:xxx` / `playlist:xxx`）；null 表示显示列表网格 */
+  detailKey: string | null
+  grid: ReactNode
+  detail: ReactNode
+  className?: string
+}
+
+interface MorphState {
+  direction: 'enter' | 'leave'
+  source: CoverSnapshot
+  targetRect: RectLike
+  targetBorderRadius: string
+  key: string
+}
+
+const DETAIL_ENTER_MS = 300
+const MORPH_ENTER_MS = 380
+const MORPH_LEAVE_MS = 320
+const MORPH_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
+
+/**
+ * 专辑 / 歌手 / 歌单：列表 ↔ 二级详情过渡容器。
+ *
+ * - 网格常驻 DOM，进入详情时通过 aria-hidden + inert + 淡出隐藏，返回时保留原来的滚动位置与虚拟列表；
+ * - 点击卡片时在 capture 阶段抓取封面快照，详情挂载后把同一张封面用 FLIP overlay 从卡片位置
+ *   平滑飞到详情封面位置；返回时反向飞回卡片；
+ * - 面板内容做轻量方向性淡入/位移；减少动态效果、低性能模式或不支持 WAAPI 时自动跳过共享封面与动画。
+ */
+export default function DetailMotionStage({
+  detailKey,
+  grid,
+  detail,
+  className,
+}: DetailMotionStageProps) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const gridStageRef = useRef<HTMLDivElement>(null)
+  const detailRef = useRef<HTMLDivElement>(null)
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const pendingSourceRef = useRef<CoverSnapshot | null>(null)
+  const lastDetailSnapshotRef = useRef<CoverSnapshot | null>(null)
+  const hiddenCoverRef = useRef<Element | null>(null)
+  const animRef = useRef<Animation | null>(null)
+  const prevKeyRef = useRef<string | null>(detailKey)
+  const [morph, setMorph] = useState<MorphState | null>(null)
+  const [entering, setEntering] = useState(false)
+  const [returning, setReturning] = useState(false)
+
+  const releaseHiddenCover = useCallback(() => {
+    hiddenCoverRef.current?.classList.remove('motion-cover-hidden')
+    hiddenCoverRef.current = null
+  }, [])
+
+  const cancelMorphAnimation = useCallback(() => {
+    if (animRef.current) {
+      animRef.current.onfinish = null
+      animRef.current.cancel()
+      animRef.current = null
+    }
+    releaseHiddenCover()
+  }, [releaseHiddenCover])
+
+  // 卸载时清理正在进行的覆盖层与隐藏类，避免快速切页留下永久隐藏的封面
+  useEffect(
+    () => () => {
+      cancelMorphAnimation()
+    },
+    [cancelMorphAnimation]
+  )
+
+  // 点击网格卡片时，在详情状态更新前抓取封面快照
+  const handleClickCapture = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (detailKey || !gridStageRef.current) return
+      const target = event.target as Element | null
+      const card = target?.closest?.('[data-motion-card]')
+      if (!card || !gridStageRef.current.contains(card)) return
+      const visual = card.querySelector('[data-cover-visual]')
+      if (!visual) return
+      const snapshot = captureCoverSnapshot(visual)
+      if (snapshot) pendingSourceRef.current = snapshot
+    },
+    [detailKey]
+  )
+
+  // 列表 ↔ 详情边界切换：抓目标封面、启动共享封面 FLIP 与面板入场
+  useLayoutEffect(() => {
+    const prevKey = prevKeyRef.current
+    if (prevKey === detailKey) {
+      // 初始即带详情（或 Activity 恢复）时补抓一次反向快照
+      if (detailKey && !lastDetailSnapshotRef.current) {
+        const cover =
+          detailRef.current?.querySelector<HTMLElement>(
+            '[data-detail-cover] [data-cover-visual]'
+          ) ?? null
+        lastDetailSnapshotRef.current = cover ? captureCoverSnapshot(cover) : null
+      }
+      return
+    }
+    prevKeyRef.current = detailKey
+
+    cancelMorphAnimation()
+    setMorph(null)
+
+    if (detailKey && !prevKey) {
+      setReturning(false)
+      const detailCover =
+        detailRef.current?.querySelector<HTMLElement>('[data-detail-cover] [data-cover-visual]') ??
+        null
+      const target = detailCover ? captureCoverSnapshot(detailCover) : null
+      // 此刻 detail 容器尚未加上入场 transform，抓到的就是最终落位矩形，供返回时反向飞回
+      lastDetailSnapshotRef.current = target
+
+      const source = pendingSourceRef.current
+      pendingSourceRef.current = null
+      if (!shouldAnimateDetailMotion()) return
+      setEntering(true)
+      if (canUseCoverMorph() && source && target && detailCover) {
+        detailCover.classList.add('motion-cover-hidden')
+        hiddenCoverRef.current = detailCover
+        setMorph({
+          direction: 'enter',
+          source,
+          targetRect: target.rect,
+          targetBorderRadius: target.borderRadius,
+          key: detailKey,
+        })
+      }
+      return
+    }
+
+    if (!detailKey && prevKey) {
+      pendingSourceRef.current = null
+      setEntering(false)
+      if (shouldAnimateDetailMotion()) setReturning(true)
+      const source = lastDetailSnapshotRef.current
+      lastDetailSnapshotRef.current = null
+      const gridRoot = gridStageRef.current
+      if (!canUseCoverMorph() || !source || !gridRoot) return
+
+      const cards = Array.from(gridRoot.querySelectorAll<HTMLElement>('[data-motion-card]'))
+      const card = cards.find((el) => el.getAttribute('data-motion-key') === prevKey)
+      const targetCover = card?.querySelector<HTMLElement>('[data-cover-visual]') ?? null
+      const target = targetCover ? captureCoverSnapshot(targetCover) : null
+      if (!targetCover || !target) return
+
+      targetCover.classList.add('motion-cover-hidden')
+      hiddenCoverRef.current = targetCover
+      setMorph({
+        direction: 'leave',
+        source,
+        targetRect: target.rect,
+        targetBorderRadius: target.borderRadius,
+        key: prevKey,
+      })
+      return
+    }
+
+    // 详情内切换（二级菜单条目 / 专辑详情点歌手名）：不触发网格过渡，只刷新反向快照
+    if (detailKey && prevKey) {
+      const detailCover =
+        detailRef.current?.querySelector<HTMLElement>('[data-detail-cover] [data-cover-visual]') ??
+        null
+      lastDetailSnapshotRef.current = detailCover ? captureCoverSnapshot(detailCover) : null
+    }
+  }, [detailKey, cancelMorphAnimation])
+
+  // 面板入场动画结束（或测试环境没有 animationend 时的兜底）
+  useLayoutEffect(() => {
+    if (!entering) return
+    const timer = window.setTimeout(() => setEntering(false), DETAIL_ENTER_MS + 80)
+    return () => window.clearTimeout(timer)
+  }, [entering])
+
+  // 返回列表的淡入动画结束后移除标记，避免长期保留 transform animation 状态
+  useLayoutEffect(() => {
+    if (!returning) return
+    const timer = window.setTimeout(() => setReturning(false), 280)
+    return () => window.clearTimeout(timer)
+  }, [returning])
+
+  const handleDetailAnimationEnd = useCallback((event: ReactAnimationEvent<HTMLDivElement>) => {
+    if (event.target === event.currentTarget && event.animationName === 'detail-pane-in') {
+      setEntering(false)
+    }
+  }, [])
+
+  // 覆盖层渲染后执行 WAAPI FLIP 动画
+  useLayoutEffect(() => {
+    if (!morph) return
+    const overlay = overlayRef.current
+    if (!overlay || !canUseCoverMorph()) {
+      releaseHiddenCover()
+      setMorph(null)
+      return
+    }
+
+    overlay.replaceChildren(morph.source.content.cloneNode(true))
+    const metrics = computeCoverMorph(morph.source.rect, morph.targetRect)
+    const duration = morph.direction === 'enter' ? MORPH_ENTER_MS : MORPH_LEAVE_MS
+    let finished = false
+    let fallbackTimer = 0
+    let anim: Animation | null = null
+
+    const finish = () => {
+      if (finished) return
+      finished = true
+      window.clearTimeout(fallbackTimer)
+      if (animRef.current === anim) animRef.current = null
+      overlay.replaceChildren()
+      releaseHiddenCover()
+      setMorph((current) => (current === morph ? null : current))
+    }
+
+    anim = overlay.animate(
+      [
+        {
+          transform: 'translate3d(0px, 0px, 0) scale(1, 1)',
+          borderRadius: morph.source.borderRadius,
+        },
+        {
+          transform: `translate3d(${metrics.dx}px, ${metrics.dy}px, 0) scale(${metrics.scaleX}, ${metrics.scaleY})`,
+          borderRadius: compensateScaledRadius(morph.targetBorderRadius, metrics.scaleX),
+        },
+      ],
+      { duration, easing: MORPH_EASE, fill: 'both' }
+    )
+    animRef.current = anim
+    anim.onfinish = finish
+    fallbackTimer = window.setTimeout(finish, duration + 140)
+
+    return () => {
+      window.clearTimeout(fallbackTimer)
+      if (animRef.current === anim) {
+        anim.onfinish = null
+        anim.cancel()
+        animRef.current = null
+      }
+    }
+  }, [morph, releaseHiddenCover])
+
+  const gridHidden = detailKey !== null
+
+  return (
+    <div
+      ref={rootRef}
+      className={cn('detail-motion-stage', className)}
+      onClickCapture={handleClickCapture}
+    >
+      <div
+        ref={gridStageRef}
+        className={cn(
+          'detail-grid-stage',
+          gridHidden && 'detail-grid-covered',
+          !gridHidden && returning && 'detail-grid-returning'
+        )}
+        aria-hidden={gridHidden || undefined}
+        inert={gridHidden || undefined}
+      >
+        {grid}
+      </div>
+
+      {detailKey !== null && detail && (
+        <div
+          ref={detailRef}
+          className={cn('detail-pane-stage', entering && 'detail-pane-enter')}
+          data-detail-motion-stage
+          onAnimationEnd={handleDetailAnimationEnd}
+        >
+          {detail}
+        </div>
+      )}
+
+      {morph &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={overlayRef}
+            aria-hidden="true"
+            data-cover-morph={morph.direction}
+            className="detail-cover-morph"
+            style={{
+              left: morph.source.rect.left,
+              top: morph.source.rect.top,
+              width: morph.source.rect.width,
+              height: morph.source.rect.height,
+              backgroundColor: morph.source.backgroundColor,
+              backgroundImage: morph.source.backgroundImage || undefined,
+              borderRadius: morph.source.borderRadius,
+            }}
+          />,
+          document.body
+        )}
+    </div>
+  )
+}
