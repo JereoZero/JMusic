@@ -28,21 +28,21 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   '3-3 轻量长扫': '3-3 Light long sweep',
   '4-1 直切': '4-1 Beat cut',
   '4-2 短扫切': '4-2 Short sweep cut',
-  '约 8 秒等功率长交叉：当前歌曲逐渐淡出，下一首从可听起点缓缓叠入，不改变速度与音高。':
-    'An 8-second equal-power blend: the current song fades out while the next fades in from its first audible point, without changing tempo or pitch.',
+  '约 2.4 秒平滑收束：当前歌曲先在全频下自然淡出到静音，下一首再从可听起点干声进入；两轨不重叠，保留原曲尾音与结束感。':
+    'A 2.4-second smooth wind-down: the current song fades out at full spectrum to silence first, then the next starts dry from its first audible point; no overlap, preserving the outgoing track’s tail and sense of ending.',
   '更适合：抒情慢歌、流行人声、通用兜底': 'Best for: ballads, pop vocals, universal fallback',
-  '约 8 秒重叠': '~8s overlap',
-  等功率曲线: 'Equal-power curve',
-  保持原速: 'Original tempo',
-  '约 4 秒等功率短叠：更快完成交接，减少两首歌人声互叠的时间，适合常见流行结构。':
-    'A 4-second equal-power blend: a quicker handoff that reduces the time both vocals overlap, suited to common pop structures.',
+  '约 2.4 秒收束': '~2.4s wind-down',
+  先收束后进入: 'Wind down, then enter',
+  不重叠: 'No overlap',
+  '约 1.4 秒快速收束：当前歌曲更快淡出到静音后，下一首从可听起点干声进入；不重叠，适合常见流行结构与短前奏。':
+    'A 1.4-second quick wind-down: the current song fades out faster to silence, then the next starts dry from its first audible point; no overlap, suited to common pop structures and short intros.',
   '更适合：流行热歌、说唱、摇滚、短前奏': 'Best for: pop hits, hip-hop, rock, short intros',
-  '约 4 秒重叠': '~4s overlap',
-  减少人声互叠: 'Less vocal overlap',
-  '约 1.5 秒自然收尾：让当前歌曲的尾音与混响自然收束，下一首从可听起点轻淡进入。':
-    'A 1.5-second natural finish: lets the outgoing track’s tail and reverb resolve, while the next fades in gently from its first audible point.',
+  '约 1.4 秒收束': '~1.4s wind-down',
+  快速交接: 'Quick handoff',
+  '约 0.7 秒轻微收束：尽量保留当前歌曲尾音、混响与终止式，下一首从可听起点干声进入；两轨不重叠。':
+    'A 0.7-second light wind-down: keeps as much of the outgoing track’s tail, reverb and cadence as possible, then starts the next dry from its first audible point; no overlap.',
   '更适合：古典、钢琴/吉他、现场、慢歌': 'Best for: classical, piano/guitar, live tracks, ballads',
-  '约 1.5 秒微叠': '~1.5s micro-blend',
+  '约 0.7 秒收束': '~0.7s wind-down',
   保留尾音: 'Tail preserved',
   '约 12 秒等功率长交叉：更早开始淡出当前歌曲，让两首歌在更长的区间内平缓叠合，不改变速度与音高。':
     'A 12-second equal-power long blend: the outgoing track starts fading earlier and both songs overlap gently across a longer span, without changing tempo or pitch.',

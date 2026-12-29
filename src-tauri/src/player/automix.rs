@@ -182,6 +182,17 @@ impl AutoMixMode {
         )
     }
 
+    /// 1-1/1-2/1-3 采用顺序交接：旧曲先淡出到静音，下一首再干声进入；
+    /// 1-4 长融保留等功率长交叉，归入连续混音方向。
+    fn smooth_handoff_fade_secs(self) -> Option<f64> {
+        match self {
+            Self::Smooth => Some(SMOOTH_STANDARD_HANDOFF_SECS),
+            Self::SmoothShort => Some(SMOOTH_SHORT_HANDOFF_SECS),
+            Self::SmoothNatural => Some(SMOOTH_NATURAL_HANDOFF_SECS),
+            _ => None,
+        }
+    }
+
     /// 是否必须对下一首做节拍/强起音分析。
     fn needs_next_beat_analysis(self) -> bool {
         self.is_beat() || self.is_filter() || matches!(self, Self::CutBeat | Self::CutSweep)
@@ -217,6 +228,13 @@ pub const SMOOTH_SHORT_OVERLAP_SECS: f64 = 4.0;
 pub const SMOOTH_NATURAL_OVERLAP_SECS: f64 = 1.5;
 /// 1-4 长融的目标重叠时长（秒）。
 pub const SMOOTH_LONG_OVERLAP_SECS: f64 = 12.0;
+/// 1-1/1-2/1-3 采用“先收束、后进入”的顺序交接：旧曲先平滑淡出到静音，下一首再从曲首进入，
+/// 不再做长时间全频等功率重叠，避免两首歌人声与前奏互叠并保留原曲结束感。
+const SMOOTH_STANDARD_HANDOFF_SECS: f64 = 2.4;
+const SMOOTH_SHORT_HANDOFF_SECS: f64 = 1.4;
+const SMOOTH_NATURAL_HANDOFF_SECS: f64 = 0.7;
+/// 顺序交接极晚启动时的最小淡出时长（秒）。
+const MIN_SMOOTH_HANDOFF_SECS: f64 = 0.2;
 /// 2-2 强拍快接的目标重叠时长（秒）。
 pub const BEAT_QUICK_OVERLAP_SECS: f64 = 3.0;
 /// 2-3 乐句长混的目标重叠时长（秒）。
@@ -2045,7 +2063,10 @@ async fn finish_controller_wait(
                 }
             }
             None => {
-                if audible_remaining <= plan.overlap_target {
+                let wait_target = mode
+                    .smooth_handoff_fade_secs()
+                    .unwrap_or(plan.overlap_target);
+                if audible_remaining <= wait_target {
                     break;
                 }
             }
@@ -2078,7 +2099,16 @@ async fn finish_controller_wait(
         return;
     }
 
-    if let Err(err) = start_transition(&ctx, generation, &source_path, plan).await {
+    if mode.smooth_handoff_fade_secs().is_some() {
+        if let Err(err) = run_smooth_handoff_transition(&ctx, generation, &source_path, plan).await
+        {
+            warn!("AutoMix 顺序交接启动失败（{err}）；交回普通播放兜底");
+            ctx.automix.mark_failed(generation, Some(source_path)).await;
+        }
+        return;
+    }
+
+    if let Err(err) = start_transition(&ctx, generation, &source_path, plan, false).await {
         warn!("AutoMix 启动失败（{err}）；交回普通播放兜底");
         if ctx.automix.generation() == generation {
             ctx.automix.reset_filter();
@@ -2252,7 +2282,114 @@ async fn run_filter_transition(
         mode.as_str(),
         entry_offset
     );
-    start_transition(ctx, generation, source_path, plan).await
+    start_transition(ctx, generation, source_path, plan, true).await
+}
+
+/// 1-1/1-2/1-3 平滑顺序交接：先让当前曲在全频下平滑收束到静音，再让下一首
+/// 从首个可听点以约 20ms 微淡入干声起播；两轨不重叠，保留原曲尾音与结束感，
+/// 也避免两首歌的人声/前奏长时间互叠。
+async fn run_smooth_handoff_transition(
+    ctx: &AutoMixControllerContext,
+    generation: u64,
+    source_path: &str,
+    plan: TransitionPlan,
+) -> Result<(), String> {
+    let mode = plan.mode;
+    let target_fade = mode
+        .smooth_handoff_fade_secs()
+        .ok_or_else(|| "not a sequential smooth mode".to_string())?;
+    if ctx.automix.generation() != generation {
+        return Err("transition superseded".to_string());
+    }
+    let (app_state, position, duration) = {
+        let st = ctx.state.read().await;
+        (st.state, st.position, st.duration)
+    };
+    if app_state != PlaybackState::Playing {
+        return Err("player not playing".to_string());
+    }
+    let actual_position = {
+        let handle = ctx.handle.lock().await;
+        handle.as_ref().map(|h| h.position()).unwrap_or(position)
+    };
+    let remaining = duration.map(|d| d - actual_position).unwrap_or(target_fade);
+    let audible_remaining = audible_remaining_secs(remaining, plan.trailing_silence);
+    let fade_secs =
+        effective_overlap_secs_min(audible_remaining, target_fade, MIN_SMOOTH_HANDOFF_SECS);
+    let gain_a = ctx.gapless.lock().await.current_gain_db;
+    info!(
+        "AutoMix {} smooth handoff started (old track fade-out {:.2}s, no overlap, B entry {:.2}s)",
+        mode.as_str(),
+        fade_secs,
+        plan.start_offset_b
+    );
+
+    let mut elapsed = 0.0f64;
+    let mut last = Instant::now();
+    loop {
+        if ctx.automix.generation() != generation {
+            return Err("transition superseded".to_string());
+        }
+        if ctx.automix.mode() != mode {
+            return Err("mode changed".to_string());
+        }
+        let state = ctx.state.read().await.state;
+        if state == PlaybackState::Stopped {
+            return Err("player stopped".to_string());
+        }
+        if state == PlaybackState::Paused {
+            last = Instant::now();
+            tokio::time::sleep(TICK).await;
+            continue;
+        }
+        let now = Instant::now();
+        elapsed += now.duration_since(last).as_secs_f64();
+        last = now;
+        let progress = (elapsed / fade_secs.max(0.001)).clamp(0.0, 1.0);
+        let gain = filter_handoff_gain(progress);
+        let volume = ctx.state.read().await.volume;
+        ctx.automix.set_current_fade(gain as f32);
+        let fade_tween = Tween {
+            duration: TICK,
+            ..Default::default()
+        };
+        {
+            let mut handle = ctx.handle.lock().await;
+            if let Some(h) = handle.as_mut() {
+                h.set_volume(effective_decibels(volume * gain as f32, gain_a), fade_tween);
+            }
+        }
+        if progress >= 1.0 {
+            break;
+        }
+        tokio::time::sleep(TICK).await;
+    }
+
+    if ctx.automix.generation() != generation {
+        return Err("transition superseded".to_string());
+    }
+    if ctx.automix.mode() != mode {
+        return Err("mode changed".to_string());
+    }
+    if ctx.state.read().await.state != PlaybackState::Playing {
+        return Err("player not playing".to_string());
+    }
+
+    let entry_plan = TransitionPlan {
+        mode,
+        overlap_target: MIN_SMOOTH_HANDOFF_SECS,
+        min_overlap: MIN_SMOOTH_HANDOFF_SECS,
+        rate_b: 1.0,
+        start_offset_b: plan.start_offset_b,
+        loudness: None,
+        trailing_silence: plan.trailing_silence,
+    };
+    info!(
+        "AutoMix {} smooth entry: next track starts dry after old track faded (offset {:.2}s)",
+        mode.as_str(),
+        plan.start_offset_b
+    );
+    start_transition(ctx, generation, source_path, entry_plan, true).await
 }
 
 /// 下一首预解码已被 AutoMix 消费但无法起播时，通知前端重置 gapless 准备 key，
@@ -2270,6 +2407,7 @@ async fn start_transition(
     generation: u64,
     source_path: &str,
     plan: TransitionPlan,
+    old_already_silent: bool,
 ) -> Result<(), String> {
     let _play_guard = ctx.play_lock.lock().await;
     if ctx.automix.generation() != generation {
@@ -2321,6 +2459,11 @@ async fn start_transition(
     let mix = plan
         .loudness
         .map(|loudness| TransitionMix::from_profiles(loudness, gain_a, gain_b));
+    let dry_entry_volume = if old_already_silent {
+        Some(ctx.state.read().await.volume)
+    } else {
+        None
+    };
 
     let mut manager_guard = ctx.manager.lock().await;
     let Some(manager) = manager_guard.as_mut() else {
@@ -2349,8 +2492,17 @@ async fn start_transition(
         }
     };
     drop(manager_guard);
+    if let Some(volume) = dry_entry_volume {
+        next_handle.set_volume(
+            effective_decibels(volume, gain_b),
+            Tween {
+                duration: Duration::from_millis(20),
+                ..Default::default()
+            },
+        );
+    }
 
-    let Some(outgoing_handle) = handle_guard.take() else {
+    let Some(mut outgoing_handle) = handle_guard.take() else {
         next_handle.stop(Tween::default());
         notify_prepare_failed(ctx, &next_source_path);
         return Err("no current sound handle".to_string());
@@ -2391,17 +2543,34 @@ async fn start_transition(
 
     {
         let mut rt = ctx.automix.runtime.lock().await;
-        rt.outgoing = Some(OutgoingTrack {
-            handle: outgoing_handle,
-            gain_db: gain_a,
-            fade: 1.0,
-            extra_db: 0.0,
-            generation,
-        });
+        if old_already_silent {
+            outgoing_handle.stop(Tween::default());
+        } else {
+            rt.outgoing = Some(OutgoingTrack {
+                handle: outgoing_handle,
+                gain_db: gain_a,
+                fade: 1.0,
+                extra_db: 0.0,
+                generation,
+            });
+        }
     }
     ctx.automix.set_current_fade(0.0);
     ctx.automix.set_current_extra_db(0.0);
     ctx.automix.status.store(1, Ordering::Release);
+    if old_already_silent {
+        // 旧曲已完全淡出：下一首干声微淡入后即完成交接，不进入双轨等功率/限幅阶段。
+        ctx.automix.set_current_fade(1.0);
+        ctx.automix.status.store(0, Ordering::Release);
+        ctx.automix.set_limiter_enabled(false);
+        info!(
+            "AutoMix {} transition started (dry entry after silent outgoing, offset {:.2}s, src {})",
+            plan.mode.as_str(),
+            start_offset,
+            source_path
+        );
+        return Ok(());
+    }
     info!(
         "AutoMix {} transition started (overlap {:.2}s, rate {:.3}, offset {:.2}s, src {})",
         plan.mode.as_str(),
@@ -2686,6 +2855,30 @@ mod tests {
             assert!(gain <= prev + 1e-12, "gain must be monotonic decreasing");
             prev = gain;
         }
+    }
+
+    #[test]
+    fn smooth_sequential_handoff_fades_are_bounded_and_distinct() {
+        let standard = AutoMixMode::Smooth
+            .smooth_handoff_fade_secs()
+            .expect("standard smooth handoff");
+        let short = AutoMixMode::SmoothShort
+            .smooth_handoff_fade_secs()
+            .expect("short smooth handoff");
+        let natural = AutoMixMode::SmoothNatural
+            .smooth_handoff_fade_secs()
+            .expect("natural smooth handoff");
+        assert_close(standard, SMOOTH_STANDARD_HANDOFF_SECS, 1e-9, "standard");
+        assert_close(short, SMOOTH_SHORT_HANDOFF_SECS, 1e-9, "short");
+        assert_close(natural, SMOOTH_NATURAL_HANDOFF_SECS, 1e-9, "natural");
+        assert!(standard > short && short > natural && natural >= MIN_SMOOTH_HANDOFF_SECS);
+        // 顺序交接不再做 8/4/1.5 秒等功率重叠，标准档淡出需明显短于旧 8 秒长交叉。
+        assert!(standard < SMOOTH_OVERLAP_SECS * 0.5);
+        // 1-4 长融保留等功率长交叉；节拍/滤波/切点不进入顺序交接分支。
+        assert!(AutoMixMode::SmoothLong.smooth_handoff_fade_secs().is_none());
+        assert!(AutoMixMode::Beat.smooth_handoff_fade_secs().is_none());
+        assert!(AutoMixMode::Filter.smooth_handoff_fade_secs().is_none());
+        assert!(AutoMixMode::CutBeat.smooth_handoff_fade_secs().is_none());
     }
 
     fn profile(rms: f32, peak: f32) -> LoudnessProfile {

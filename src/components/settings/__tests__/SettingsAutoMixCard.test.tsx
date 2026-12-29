@@ -56,7 +56,7 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     expect(screen.getByRole('button', { name: '1-3 自然' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '1-4 长融' })).toBeInTheDocument()
     expect(screen.getByText('柔滑 · 1-1 标准')).toBeInTheDocument()
-    expect(screen.getByText(/约 8 秒等功率长交叉/)).toBeInTheDocument()
+    expect(screen.getByText(/约 2\.4 秒平滑收束/)).toBeInTheDocument()
     expect(screen.getByText('更适合：抒情慢歌、流行人声、通用兜底')).toBeInTheDocument()
   })
 
@@ -74,14 +74,14 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
       )
     )
     expect(screen.getByText('柔滑 · 1-2 短叠')).toBeInTheDocument()
-    expect(screen.getByText(/约 4 秒等功率短叠/)).toBeInTheDocument()
+    expect(screen.getByText(/约 1\.4 秒快速收束/)).toBeInTheDocument()
     expect(mockToast.success).toHaveBeenCalledWith('AutoMix 设置已保存')
 
     fireEvent.click(screen.getByRole('button', { name: '1-3 自然' }))
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('smooth_natural'))
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_natural'))
     expect(screen.getByText('柔滑 · 1-3 自然')).toBeInTheDocument()
-    expect(screen.getByText(/约 1.5 秒自然收尾/)).toBeInTheDocument()
+    expect(screen.getByText(/约 0\.7 秒轻微收束/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '1-4 长融' }))
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('smooth_long'))
