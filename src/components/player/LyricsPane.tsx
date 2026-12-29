@@ -112,7 +112,7 @@ function LyricsPane({
               ? 'lyrics-flat-lyrics lyrics-liquid-lyrics lg-glass rounded-[32px] overflow-hidden lyrics-liquid-fx'
               : 'lyrics-flat-lyrics lyrics-style2-pane'
           : immersive
-            ? 'lyrics-immersive-panel lg-glass rounded-[38px] overflow-hidden'
+            ? 'lyrics-immersive-panel lg-glass rounded-[36px] overflow-hidden'
             : 'py-8 z-10'
       )}
       style={

@@ -18,7 +18,7 @@ import { getMainBackgroundKind } from '../utils/mainBackground'
 import { albumKeyOfSong } from '../utils/albums'
 import { resolveAlbumCoverPath } from '../utils/albumCoverCache'
 import { artistKeyOfName } from '../utils/artists'
-import { PRIMARY_COLOR_CSS_VAR, ensureReadableAccent } from '../config/themes'
+import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
 import { cn } from '../utils/cn'
 import Tooltip from '../components/Tooltip'
 import { colord } from 'colord'
@@ -259,10 +259,6 @@ export default function LyricsView({
   const immersiveAccentText = calmLyricsAccent(
     colord(immersiveAccent).lighten(0.34).saturate(0.06).toHex(),
     0.5
-  )
-  // 播放主按钮在专辑色基础上再提亮一档，避免深色专辑下按钮发暗
-  const immersivePlayBg = ensureReadableAccent(
-    calmLyricsAccent(colord(immersiveAccent).lighten(0.08).saturate(0.24).toHex(), 0.74)
   )
   const immersiveVars = {
     '--lyrics-accent': immersiveAccent,
@@ -1025,7 +1021,6 @@ export default function LyricsView({
         accent={immersiveAccent}
         accentGlow={immersiveAccentGlow}
         accentSoft={immersiveAccentSoft}
-        playBg={immersivePlayBg}
         styleVars={immersiveVars}
         bgColor={bgColor}
         coverSrc={coverSrc}
@@ -1040,9 +1035,6 @@ export default function LyricsView({
         leaving={immersiveLeaving}
         suppressEnter={suppressImmersiveEnter}
         closing={closing}
-        onExit={directExitToClose ? handleClose : handleExitImmersive}
-        dockExitLabel={directExitToClose ? immersiveExitLabel : undefined}
-        dockExitAriaLabel={directExitToClose ? immersiveExitAriaLabel : undefined}
         onContextMenu={handleLyricsContextMenu}
         onCoverClick={() => {
           void handleCoverClick()
@@ -1057,8 +1049,6 @@ export default function LyricsView({
         }}
         onSeek={seek}
         lyricsPane={renderLyricsPane('classic')}
-        controls={renderFontSizeControls('classic')}
-        actions={renderImmersiveActions(true)}
         topControls={renderImmersiveTopControls('glass')}
         fontMenuPortal={fontMenuPortal}
       />,

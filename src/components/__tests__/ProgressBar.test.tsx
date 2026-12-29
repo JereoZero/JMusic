@@ -438,4 +438,29 @@ describe('ProgressBar', () => {
     const hexGlowThumb = container.querySelector('[data-progress-thumb="glow"]') as HTMLElement
     expect(hexGlowThumb.style.boxShadow).toContain('rgba(249, 115, 22')
   })
+
+  it('歌词一 P4 的 classic-console 变体：3px 细轨、常显滑块、时间置于轨道下方两端', () => {
+    playerState.currentTime = 31
+    const { container } = render(
+      <ProgressBar duration={125} onSeek={vi.fn()} tone="light" variant="classic-console" />
+    )
+    const stacked = container.querySelector('.lyrics-progress-stacked')
+    expect(stacked).toBeInTheDocument()
+    const times = Array.from(container.querySelectorAll('[data-progress-time]')) as HTMLElement[]
+    expect(times.map((el) => el.getAttribute('data-progress-time'))).toEqual([
+      'elapsed',
+      'duration',
+    ])
+    expect(times[0]).toHaveTextContent('0:31')
+    expect(times[1]).toHaveTextContent('2:05')
+
+    const track = container.querySelector('.lyrics-progress-track') as HTMLElement
+    expect(track.className).toContain('h-[3px]')
+    expect(track.className).toContain('group-hover:h-[5px]')
+    const thumb = container.querySelector('[data-progress-thumb="solid"]') as HTMLElement
+    expect(thumb.className).toContain('w-[10px]')
+    expect(thumb.className).toContain('opacity-100')
+    expect(thumb.className).not.toContain('opacity-0')
+    expect(container.querySelector('[role="slider"][aria-label="播放进度"]')).toBeInTheDocument()
+  })
 })

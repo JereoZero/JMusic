@@ -5,7 +5,6 @@ import { CLOSE_LYRICS_EVENT } from '../../hooks'
 import { useEntityNavStore } from '../../stores/entityNavStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
-import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
 import { useBackgroundStore } from '../../stores/backgroundStore'
@@ -503,19 +502,36 @@ describe('LyricsView', () => {
     expect(exitButton.querySelector('[data-lyrics-fullscreen-icon="exit"]')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '关闭歌词' })).not.toBeInTheDocument()
     expect(screen.getByText('这是第一句歌词')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
-    const classicFontControls = document.querySelector(
-      '.lyrics-classic-font-controls'
-    ) as HTMLElement
-    expect(classicFontControls).toBeInTheDocument()
-    expect(classicFontControls.className).not.toContain('border')
-    const classicFontButtons = classicFontControls.querySelectorAll('.lyrics-classic-font-btn')
-    expect(classicFontButtons).toHaveLength(2)
-    expect(classicFontButtons[0].className).toContain('rounded-full')
-    expect(classicFontButtons[0].className).toContain('lg-glass')
-    expect(
-      screen.getByRole('button', { name: '放大歌词' }).closest('.lyrics-classic-controls')
-    ).toBeInTheDocument()
+    // 歌词一（P4）：无底栏、无字号加减、无喜欢/随机等快捷按钮，左侧是无框主控台
+    const consoleEl = document.querySelector('.lyrics-classic-console') as HTMLElement
+    expect(consoleEl).toBeInTheDocument()
+    expect(consoleEl.querySelector('.lyrics-classic-title')).toHaveTextContent(mockSong.title)
+    expect(consoleEl.querySelector('.lyrics-classic-meta')).toHaveTextContent('Test Artist')
+    expect(consoleEl.querySelector('.lyrics-classic-meta')).toHaveTextContent('专辑 Test Album')
+    expect(consoleEl.querySelector('.lyrics-classic-play')).toBeInTheDocument()
+    // P4 上一首 / 下一首沿用双三角图标，但只渲染单个图标，不再叠两层滚动副本
+    const skips = Array.from(consoleEl.querySelectorAll('.lyrics-classic-skip-btn'))
+    expect(skips).toHaveLength(2)
+    expect(skips[0].querySelector('[data-apple-skip-icon]')).toHaveAttribute(
+      'data-apple-skip-icon',
+      'prev'
+    )
+    expect(skips[1].querySelector('[data-apple-skip-icon]')).toHaveAttribute(
+      'data-apple-skip-icon',
+      'next'
+    )
+    for (const skip of skips) {
+      const icons = Array.from(skip.querySelectorAll('[data-apple-skip-icon]'))
+      expect(icons).toHaveLength(1)
+      expect(icons[0].querySelectorAll('path')).toHaveLength(2)
+    }
+    expect(consoleEl.querySelector('[role="slider"][aria-label="播放进度"]')).toBeInTheDocument()
+    expect(consoleEl.querySelectorAll('[data-progress-time]')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: '放大歌词' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '缩小歌词' })).not.toBeInTheDocument()
+    expect(document.querySelector('.lyrics-classic-font-controls')).not.toBeInTheDocument()
+    expect(document.querySelector('.lyrics-classic-controls')).not.toBeInTheDocument()
+    expect(document.querySelector('.lyrics-immersive-dock')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '退出全屏歌词' }))
     await waitFor(
@@ -553,7 +569,7 @@ describe('LyricsView', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('Aura 模式复用标准版沉浸歌词，右上角与底栏退出按钮都直接返回小窗', async () => {
+  it('Aura 模式复用标准版 P4 沉浸歌词，右上角退出按钮直接返回小窗', async () => {
     localStorage.removeItem('jlocal:lyrics-immersive-style')
     const onClose = vi.fn()
     render(
@@ -569,8 +585,8 @@ describe('LyricsView', () => {
     expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '退出全屏歌词' })).not.toBeInTheDocument()
     const exits = screen.getAllByRole('button', { name: '返回小窗' })
-    expect(exits).toHaveLength(2)
-    fireEvent.click(exits[exits.length - 1])
+    expect(exits).toHaveLength(1)
+    fireEvent.click(exits[0])
     await waitFor(
       () => {
         expect(onClose).toHaveBeenCalledTimes(1)
@@ -736,7 +752,7 @@ describe('LyricsView', () => {
           expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
         })
 
-        // 默认（jsdom 非 Windows 平台）为原版，切换组与加减按钮相邻
+        // 默认（jsdom 非 Windows 平台）为原版 P4：无字号加减与快捷按钮，主控在左侧无框展开
         const classicRoot = document.querySelector('[data-lyrics-style="classic"]')
         expect(classicRoot).toBeInTheDocument()
         expect(classicRoot).toHaveAttribute('data-lyrics-playing', 'true')
@@ -747,8 +763,9 @@ describe('LyricsView', () => {
         expect(sharedTopControls?.className).toContain('right-6')
         expect(sharedTopControls?.className).toContain('top-5')
         expect(screen.queryByRole('group', { name: '放大歌词界面风格' })).not.toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '放大歌词' })).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '缩小歌词' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '暂停播放' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: '放大歌词' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: '缩小歌词' })).not.toBeInTheDocument()
 
         // 切到 Windows 适配版：布局替换，歌词 / 播放 / 退出仍然可用
         switchStyleViaContextMenu('3')
@@ -1186,52 +1203,42 @@ describe('LyricsView', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 2200 })
   })
 
-  it('沉浸歌词快捷操作：喜欢 / 隐藏 / 加入歌单（不再提供下一首播放）', async () => {
-    const toggleLike = vi.fn()
-    const toggleHidden = vi.fn()
-    const openAdd = vi.fn()
-    const prevLike = useLibraryStore.getState().toggleLike
-    const prevHidden = useLibraryStore.getState().toggleHidden
-    const prevOpenAdd = usePlaylistDialogStore.getState().openAdd
-    useLibraryStore.setState({
-      toggleLike,
-      toggleHidden,
-      likedPaths: new Set(),
-      hiddenPaths: new Set(),
+  it('歌词一（P4）不再渲染快捷操作，整窗任意位置右键都能调出完整歌词菜单', async () => {
+    render(<LyricsView onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+    await waitFor(() => {
+      expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
     })
-    usePlaylistDialogStore.setState({ openAdd })
 
-    try {
-      render(<LyricsView onClose={() => {}} />)
-      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
-      })
+    // 喜欢 / 隐藏 / 加入歌单 / 下一首播放全部收进右键菜单，不在主控台常驻
+    expect(screen.queryByRole('button', { name: '添加到喜欢' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '隐藏歌曲' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '把当前歌曲加入歌单' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '把当前歌曲设为下一首播放' })).toBeNull()
+    expect(screen.queryByText('下一首播放')).toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: '添加到喜欢' }))
-      expect(toggleLike).toHaveBeenCalledWith(mockSong.path, true)
-
-      fireEvent.click(screen.getByRole('button', { name: '隐藏歌曲' }))
-      expect(toggleHidden).toHaveBeenCalledWith(mockSong.path)
-
-      fireEvent.click(screen.getByRole('button', { name: '把当前歌曲加入歌单' }))
-      expect(openAdd).toHaveBeenCalledWith([mockSong.path], expect.any(Object))
-
-      // 放大歌词里歌曲已在播放，不再显示「下一首播放」快捷按钮
-      expect(screen.queryByRole('button', { name: '把当前歌曲设为下一首播放' })).toBeNull()
-      expect(screen.queryByText('下一首播放')).toBeNull()
-    } finally {
-      useLibraryStore.setState({
-        toggleLike: prevLike,
-        toggleHidden: prevHidden,
-        likedPaths: new Set(),
-        hiddenPaths: new Set(),
-      })
-      usePlaylistDialogStore.setState({ openAdd: prevOpenAdd })
+    // 不止右侧歌词框：封面 / 主控台 / 整窗空白处右键都弹出同一套正常歌词菜单
+    const classicRoot = document.querySelector('[data-lyrics-style="classic"]') as HTMLElement
+    const contextTargets = [
+      classicRoot,
+      classicRoot.querySelector('.lg-cover-glass') as HTMLElement,
+      classicRoot.querySelector('.lyrics-classic-title') as HTMLElement,
+      classicRoot.querySelector('[role="slider"][aria-label="播放进度"]') as HTMLElement,
+    ]
+    for (const target of contextTargets) {
+      fireEvent.contextMenu(target)
+      const menu = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+      expect(menu).toBeInTheDocument()
+      const items = Array.from(menu.querySelectorAll('[role="menuitem"]')).map(
+        (item) => item.textContent
+      )
+      expect(items).toEqual(expect.arrayContaining(['返回主界面']))
+      // 关闭菜单，避免影响下一次断言
+      fireEvent.keyDown(window, { key: 'Escape' })
     }
   })
 
-  it('放大歌词点击底部小封面按钮切回普通歌词页', async () => {
+  it('歌词一（P4）不再渲染底部播放条与底栏退出，右上角退出仍切回普通歌词页', async () => {
     const onClose = vi.fn()
     render(<LyricsView onClose={onClose} />)
     await screen.findByText('这是第一句歌词')
@@ -1240,9 +1247,9 @@ describe('LyricsView', () => {
       expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
     })
 
-    const coverExit = screen.getByRole('button', { name: '退出全屏歌词，返回普通歌词页' })
-    expect(coverExit).toHaveAttribute('data-no-drag')
-    fireEvent.click(coverExit)
+    expect(document.querySelector('.lyrics-immersive-dock')).toBeNull()
+    expect(screen.queryByRole('button', { name: '退出全屏歌词，返回普通歌词页' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '退出全屏歌词' }))
     await waitFor(
       () => {
         expect(document.querySelector('[data-lyrics-mode="normal"]')).toBeInTheDocument()
@@ -1342,7 +1349,9 @@ describe('LyricsView', () => {
           expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
         })
         bindGeometry('.lg-lyric-capsule')
-        fireEvent.click(screen.getByRole('button', { name: '放大歌词' }))
+        // P4 的歌词一不再常驻字号加减键：经整窗右键菜单改字号，同样触发当前行重新居中
+        fireEvent.contextMenu(document.querySelector('.lg-lyric-capsule') as HTMLElement)
+        fireEvent.click(screen.getByRole('button', { name: '增大歌词字号' }))
         await waitFor(() => {
           expect(
             (document.querySelector('[data-lyrics-content]') as HTMLElement | null)?.style.transform

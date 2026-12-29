@@ -21,8 +21,9 @@ interface ProgressBarProps {
   onSeek: (time: number) => void | Promise<void>
   /** 可选进度条强调色；不传时沿用主题色（沉浸歌词播放条传专辑强调色以保持配色统一） */
   accentColor?: string
-  /** minimal：只显示一条细线（样式2 平面歌词用），隐藏时间文字与滑块 */
-  variant?: 'default' | 'minimal'
+  /** minimal：只显示一条细线（样式2 平面歌词用），隐藏时间文字与滑块；
+   *  classic-console：样式1 P4 主控前置 —— 3px 细轨 + 常显滑块，时间置于轨道下方两端 */
+  variant?: 'default' | 'minimal' | 'classic-console'
   /** light：歌词 / 玻璃底栏使用，提亮时间文字，避免深灰看不清 */
   tone?: 'default' | 'light'
   /** 悬停滑块附加玻璃高光与主题色光晕（样式 2 液态玻璃特效） */
@@ -38,6 +39,7 @@ function ProgressBar({
   thumbGlow = false,
 }: ProgressBarProps) {
   const isMinimal = variant === 'minimal'
+  const isClassicConsole = variant === 'classic-console'
   const isLightTone = tone === 'light'
   const progressRef = useRef<HTMLDivElement>(null)
   const fillRef = useRef<HTMLDivElement>(null)
@@ -74,7 +76,7 @@ function ProgressBar({
   const primaryColor = accentColor ?? PRIMARY_COLOR_CSS_VAR
   // 极低进度时宽度会小于条高，rounded-full 的水平半径被压到不足 1px 而显得像方形；
   // 非零进度至少保留与最高条高（6px / minimal 2px）相当的最小宽度，左端始终保持圆头。
-  const fillMinWidthPx = isMinimal ? 2 : 6
+  const fillMinWidthPx = isMinimal ? 2 : isClassicConsole ? 3 : 6
 
   const initialRatio =
     duration > 0 ? Math.max(0, Math.min(1, displayTimeRef.current / duration)) : 0
@@ -519,79 +521,112 @@ function ProgressBar({
     }
   }, [isDragging, duration, handleSeek, updateDisplayTime])
 
-  return (
-    <div className={cn('w-full flex items-center', isMinimal ? 'gap-0' : 'gap-2')}>
-      {!isMinimal && (
-        <span
-          ref={timeTextRef}
-          className={cn(
-            'text-[11px] w-10 text-right select-none tabular-nums',
-            isLightTone ? 'text-white/78 font-medium' : 'text-zinc-500'
-          )}
-        >
-          {formatDuration(displayTimeRef.current)}
-        </span>
+  const timeTextClass = cn(
+    'text-[11px] w-10 select-none tabular-nums',
+    isLightTone ? 'text-white/78 font-medium' : 'text-zinc-500'
+  )
+  const consoleTimeClass =
+    'text-[11.5px] leading-none font-medium tracking-[0.01em] text-white/56 select-none tabular-nums'
+
+  const progressSlider = (
+    <div
+      ref={progressRef}
+      className={cn(
+        'flex items-center cursor-pointer group py-2 -my-2 rounded',
+        isClassicConsole ? 'w-full h-6' : 'flex-1 h-6'
       )}
+      onClick={handleClick}
+      onMouseDown={handleMouseDown}
+      onKeyDown={handleKeyDown}
+      role="slider"
+      aria-label="播放进度"
+      aria-valuemin={0}
+      aria-valuemax={duration}
+      aria-valuenow={Math.floor(displayTimeRef.current)}
+      aria-valuetext={`${formatDuration(displayTimeRef.current)} / ${formatDuration(duration)}`}
+      aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+      tabIndex={0}
+    >
       <div
-        ref={progressRef}
-        className="flex-1 h-6 flex items-center cursor-pointer group py-2 -my-2 rounded"
-        onClick={handleClick}
-        onMouseDown={handleMouseDown}
-        onKeyDown={handleKeyDown}
-        role="slider"
-        aria-label="播放进度"
-        aria-valuemin={0}
-        aria-valuemax={duration}
-        aria-valuenow={Math.floor(displayTimeRef.current)}
-        aria-valuetext={`${formatDuration(displayTimeRef.current)} / ${formatDuration(duration)}`}
-        aria-keyshortcuts="ArrowLeft ArrowRight Home End"
-        tabIndex={0}
+        className={cn(
+          'lyrics-progress-track w-full rounded-full relative transition-[height] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+          isMinimal
+            ? 'h-[2px]'
+            : isClassicConsole
+              ? isDragging || isWheelPending
+                ? 'h-[5px]'
+                : 'h-[3px] group-hover:h-[5px]'
+              : isDragging || isWheelPending
+                ? 'h-1.5'
+                : 'h-1 group-hover:h-1.5'
+        )}
+        style={{
+          backgroundColor: 'var(--track-bg)',
+          transitionTimingFunction: 'var(--md-ease-emphasized)',
+        }}
       >
         <div
-          className={cn(
-            'lyrics-progress-track w-full rounded-full relative transition-[height] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-            isMinimal ? 'h-[2px]' : isDragging || isWheelPending ? 'h-1.5' : 'h-1 group-hover:h-1.5'
-          )}
+          ref={fillRef}
+          className="lyrics-progress-fill h-full rounded-full"
           style={{
-            backgroundColor: 'var(--track-bg)',
-            transitionTimingFunction: 'var(--md-ease-emphasized)',
+            backgroundColor: primaryColor,
+            width: `${initialRatio * 100}%`,
+            minWidth: initialRatio > 0 ? fillMinWidthPx : 0,
           }}
-        >
+        />
+        {!isMinimal && (
           <div
-            ref={fillRef}
-            className="lyrics-progress-fill h-full rounded-full"
-            style={{
-              backgroundColor: primaryColor,
-              width: `${initialRatio * 100}%`,
-              minWidth: initialRatio > 0 ? fillMinWidthPx : 0,
-            }}
-          />
-          {!isMinimal && (
-            <div
-              ref={thumbRef}
-              data-progress-thumb={thumbGlow ? 'glow' : 'solid'}
-              className={cn(
-                'absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full',
-                thumbGlow ? 'w-3.5 h-3.5' : 'w-3 h-3 shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
-                'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                isDragging || isWheelPending
-                  ? 'opacity-100 scale-110'
+            ref={thumbRef}
+            data-progress-thumb={thumbGlow ? 'glow' : 'solid'}
+            className={cn(
+              'absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full',
+              isClassicConsole
+                ? 'w-[10px] h-[10px]'
+                : thumbGlow
+                  ? 'w-3.5 h-3.5'
+                  : 'w-3 h-3 shadow-[0_2px_6px_rgba(0,0,0,0.4)]',
+              'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+              isDragging || isWheelPending
+                ? 'opacity-100 scale-110'
+                : isClassicConsole
+                  ? 'opacity-100 scale-100 group-hover:scale-110'
                   : thumbGlow
                     ? 'opacity-0 group-hover:opacity-100 group-hover:scale-110'
                     : 'opacity-0 group-hover:opacity-100 group-hover:scale-100'
-              )}
-              style={{ ...thumbStyle, left: `${initialRatio * 100}%` }}
-            />
-          )}
+            )}
+            style={{ ...thumbStyle, left: `${initialRatio * 100}%` }}
+          />
+        )}
+      </div>
+    </div>
+  )
+
+  if (isClassicConsole) {
+    return (
+      <div className="lyrics-progress-stacked w-full flex flex-col">
+        {progressSlider}
+        <div className="mt-2.5 flex items-center justify-between">
+          <span ref={timeTextRef} data-progress-time="elapsed" className={consoleTimeClass}>
+            {formatDuration(displayTimeRef.current)}
+          </span>
+          <span data-progress-time="duration" className={consoleTimeClass}>
+            {formatDuration(duration)}
+          </span>
         </div>
       </div>
+    )
+  }
+
+  return (
+    <div className={cn('w-full flex items-center', isMinimal ? 'gap-0' : 'gap-2')}>
       {!isMinimal && (
-        <span
-          className={cn(
-            'text-[11px] w-10 select-none tabular-nums',
-            isLightTone ? 'text-white/78 font-medium' : 'text-zinc-500'
-          )}
-        >
+        <span ref={timeTextRef} data-progress-time="elapsed" className={timeTextClass}>
+          {formatDuration(displayTimeRef.current)}
+        </span>
+      )}
+      {progressSlider}
+      {!isMinimal && (
+        <span data-progress-time="duration" className={timeTextClass}>
           {formatDuration(duration)}
         </span>
       )}
