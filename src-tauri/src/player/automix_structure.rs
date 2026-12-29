@@ -376,7 +376,7 @@ fn is_phrase_aligned(grid: &BeatGrid, secs: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::automix_analysis::{BeatGrid, TrackAnalysis};
+    use crate::player::automix_analysis::TrackAnalysis;
 
     fn grid_analysis() -> TrackAnalysis {
         TrackAnalysis {
