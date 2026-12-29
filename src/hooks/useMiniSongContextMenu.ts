@@ -10,7 +10,7 @@ import type { Song } from '../types'
  * mini 视图的右键菜单与 Windows 弹窗生命周期。
  * Windows：进入 mini 时后台预创建独立菜单弹窗（可超出 mini 窗口并保存半透视觉）；
  * macOS / Linux：直接走原生菜单，不预创建弹窗；
- * 标准 / Pro 各平台提供「最小化」；Aura 在 macOS 由红黄绿交通灯负责最小化，右键不再提供。
+ * 标准 / Pro 各平台提供「最小化」；Aura 精简菜单不再提供最小化与返回主界面。
  */
 export function useMiniSongContextMenu(
   song: Song | null,
@@ -32,7 +32,7 @@ export function useMiniSongContextMenu(
       event.preventDefault()
       if (openingRef.current) return
       openingRef.current = true
-      const canMinimize = variant !== 'compact' || isWindows
+      const canMinimize = variant !== 'compact'
       void showMiniSongMenu(song, {
         x: event.clientX,
         y: event.clientY,

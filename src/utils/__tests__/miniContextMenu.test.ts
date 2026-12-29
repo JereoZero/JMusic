@@ -37,6 +37,11 @@ const platformMock = vi.hoisted(() => {
 vi.mock('../platform', () => platformMock)
 const miniPopupMock = vi.hoisted(() => ({ showMiniPopupSongMenu: vi.fn() }))
 vi.mock('../miniPopup', () => miniPopupMock)
+const miniMenuActionsMock = vi.hoisted(() => ({
+  switchMiniPlaylist: vi.fn(async () => true),
+  selectMiniMusicFolder: vi.fn(async () => true),
+}))
+vi.mock('../miniMenuActions', () => miniMenuActionsMock)
 
 const SONG: Song = {
   id: '1',
@@ -302,7 +307,7 @@ describe('showMiniSongMenu', () => {
     errorSpy.mockRestore()
   })
 
-  it('Aura macOS 原生菜单精简为小窗歌词 / 播放列表 / 加入歌单，不出现最小化与返回主界面', async () => {
+  it('Aura macOS 原生菜单为两级结构：小窗歌词 / 播放列表 / 切换歌单 / 加入歌单 / 设置，无最小化、返回主界面与版本信息', async () => {
     platformMock.isMacOS = true
     platformMock.isWindows = false
     await showMiniSongMenu(SONG, {
@@ -321,15 +326,19 @@ describe('showMiniSongMenu', () => {
     expect(visibleTexts(items)).toEqual([
       '显示小窗歌词',
       '显示播放列表',
+      '切换歌单',
       '加入歌单',
-      AURA_VERSION_LABEL,
+      '设置',
     ])
-    const versionItem = items[items.length - 1]
-    expect(versionItem.id).toBe('mini-version-info')
-    expect(versionItem.enabled).toBe(false)
-    expect(items[items.length - 2]?.item).toBe('Separator')
+    expect(items.some((item) => item.id === 'mini-version-info')).toBe(false)
     expect(items.some((item) => item.id === 'minimize-window')).toBe(false)
     expect(items.some((item) => item.id === 'back-to-main')).toBe(false)
+
+    const switchMenu = items.find((item) => item.id === 'switch-playlist')!
+    expect(visibleTexts(switchMenu.items ?? [])).toEqual(['我喜欢', '本地', '还没有歌单'])
+
+    const settingsMenu = items.find((item) => item.id === 'mini-settings')!
+    expect(visibleTexts(settingsMenu.items ?? [])).toEqual(['选择文件夹'])
 
     useMiniLyricsStore.setState({ open: true })
     await showMiniSongMenu(SONG, {
@@ -339,6 +348,34 @@ describe('showMiniSongMenu', () => {
       versionLabel: AURA_VERSION_LABEL,
     })
     expect(lastMenuItems()[0]?.text).toBe('隐藏小窗歌词')
+  })
+
+  it('Aura 切换歌单二级：我喜欢 / 本地 / 自建歌单，设置二级选择文件夹均调用菜单动作', async () => {
+    platformMock.isMacOS = true
+    platformMock.isWindows = false
+    usePlaylistStore.setState({
+      playlists: [{ id: 'p1', name: '通勤', song_count: 3, cover_path: null }],
+      fetchPlaylists: vi.fn(async () => {}),
+    })
+    await showMiniSongMenu(SONG, { x: 0, y: 0, variant: 'compact' })
+    const items = lastMenuItems()
+    const switchMenu = items.find((item) => item.id === 'switch-playlist')!
+    expect(visibleTexts(switchMenu.items ?? [])).toEqual(['我喜欢', '本地', '通勤'])
+
+    ;(switchMenu.items ?? []).find((item) => item.id === 'mini-switch-liked')!.action!()
+    expect(miniMenuActionsMock.switchMiniPlaylist).toHaveBeenLastCalledWith({ kind: 'liked' })
+    ;(switchMenu.items ?? []).find((item) => item.id === 'mini-switch-local')!.action!()
+    expect(miniMenuActionsMock.switchMiniPlaylist).toHaveBeenLastCalledWith({ kind: 'local' })
+    ;(switchMenu.items ?? []).find((item) => item.id === 'mini-switch-playlist-p1')!.action!()
+    expect(miniMenuActionsMock.switchMiniPlaylist).toHaveBeenLastCalledWith({
+      kind: 'playlist',
+      playlistId: 'p1',
+      playlistName: '通勤',
+    })
+
+    const settingsMenu = items.find((item) => item.id === 'mini-settings')!
+    ;(settingsMenu.items ?? []).find((item) => item.id === 'mini-select-folder')!.action!()
+    expect(miniMenuActionsMock.selectMiniMusicFolder).toHaveBeenCalledTimes(1)
   })
 
   it('Aura 的「加入歌单」第一项「我喜欢」用勾选态反映收藏，已收藏时禁用防重复添加', async () => {
@@ -361,17 +398,15 @@ describe('showMiniSongMenu', () => {
     expect(likedItem.enabled).toBe(false)
   })
 
-  it('Aura Windows 菜单仍保留最小化，并把 variant / 收藏状态传给弹窗', async () => {
+  it('Aura Windows 菜单把 variant / 收藏状态传给弹窗，不再由调用层追加最小化', async () => {
     platformMock.isMacOS = false
     platformMock.isWindows = true
     useLibraryStore.setState({ likedPaths: new Set([SONG.path]), hiddenPaths: new Set() })
-    const onMinimize = vi.fn()
     await showMiniSongMenu(SONG, {
       x: 18,
       y: 28,
       variant: 'compact',
       versionLabel: AURA_VERSION_LABEL,
-      onMinimize,
     })
 
     expect(miniPopupMock.showMiniPopupSongMenu).toHaveBeenCalledWith(SONG, {
@@ -379,7 +414,6 @@ describe('showMiniSongMenu', () => {
       y: 28,
       variant: 'compact',
       versionLabel: AURA_VERSION_LABEL,
-      onMinimize,
     })
   })
 
@@ -394,7 +428,8 @@ describe('showMiniSongMenu', () => {
     expect(visibleTexts(lastMenuItems())).toEqual([
       'Show mini lyrics',
       'Show playlist',
-      AURA_VERSION_LABEL,
+      'Switch playlist',
+      'Settings',
     ])
   })
 })

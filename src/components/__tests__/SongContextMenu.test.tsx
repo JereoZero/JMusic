@@ -3,6 +3,7 @@ import { render, screen, fireEvent, act } from '../../test/utils'
 import SongList from '../SongList'
 import SongContextMenu from '../SongContextMenu'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
+import { usePlaylistStore } from '../../stores/playlistStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
@@ -22,6 +23,11 @@ const { toastMock } = vi.hoisted(() => ({
   }),
 }))
 vi.mock('sonner', () => ({ toast: toastMock }))
+const miniMenuActionsMock = vi.hoisted(() => ({
+  switchMiniPlaylist: vi.fn(async () => true),
+  selectMiniMusicFolder: vi.fn(async () => true),
+}))
+vi.mock('../../utils/miniMenuActions', () => miniMenuActionsMock)
 
 // 封面请求走 Tauri IPC，与菜单逻辑无关：桩掉以隔离异步噪音
 vi.mock('../../hooks/useSongCover', () => ({
@@ -334,8 +340,13 @@ describe('歌曲加入歌单入口', () => {
     expect(onToggleMiniLyrics).toHaveBeenCalledTimes(1)
   })
 
-  it('Aura mini 兜底菜单：使用小窗歌词文案，不显示返回主界面', () => {
+  it('Aura mini 兜底菜单：两级结构，无最小化 / 返回主界面 / 版本信息，已收藏时勾选禁用', async () => {
     usePlaylistDialogStore.setState({ dialog: null })
+    usePlaylistStore.setState({
+      playlists: [{ id: 'pl-1', name: '通勤', song_count: 2, cover_path: null }],
+      fetchPlaylists: vi.fn(async () => {}),
+    })
+    useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     useSongMenuStore.setState({
       menu: {
         songs: [SONGS[0]],
@@ -353,10 +364,34 @@ describe('歌曲加入歌单入口', () => {
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
       '显示小窗歌词',
       '显示播放列表',
+      '切换歌单',
       '加入歌单',
+      '设置',
     ])
     expect(screen.queryByRole('menuitem', { name: '最小化' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '返回主界面' })).toBeNull()
-    expect(screen.getByText(AURA_VERSION_LABEL)).toBeInTheDocument()
+    expect(screen.queryByText(AURA_VERSION_LABEL)).toBeNull()
+
+    const switchRow = screen.getByRole('menuitem', { name: '切换歌单' })
+    fireEvent.click(switchRow)
+    expect(screen.getByRole('menu', { name: '切换歌单' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
+    expect(miniMenuActionsMock.switchMiniPlaylist).toHaveBeenCalledWith({ kind: 'liked' })
+
+    await act(async () => {
+      useSongMenuStore.setState({
+        menu: {
+          songs: [SONGS[0]],
+          x: 10,
+          y: 10,
+          onShowMiniQueue: vi.fn(),
+          onToggleMiniLyrics: vi.fn(),
+          miniVariant: 'compact',
+        },
+      })
+    })
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
+    expect(miniMenuActionsMock.selectMiniMusicFolder).toHaveBeenCalledTimes(1)
   })
 })

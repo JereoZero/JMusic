@@ -2029,16 +2029,19 @@ private struct MiniLyricsOverlay: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Color.white.opacity(0.92))
                     .lineLimit(1)
+                    .shadow(color: Color.black.opacity(0.44), radius: 9, x: 0, y: 0)
+                    .shadow(color: Color.black.opacity(0.72), radius: 3, x: 0, y: 1)
             } else {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     let active = index == activeIndex
                     Text(line)
                         .font(.system(size: active ? 12.5 : 11.5, weight: active ? .semibold : .regular))
-                        .foregroundColor(active ? .white : Color.white.opacity(0.58))
+                        .foregroundColor(active ? .white : Color.white.opacity(0.42))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .shadow(color: Color.black.opacity(0.70), radius: 5, x: 0, y: 1)
+                        .shadow(color: Color.black.opacity(0.44), radius: 9, x: 0, y: 0)
+                        .shadow(color: Color.black.opacity(0.72), radius: 3, x: 0, y: 1)
                 }
             }
         }
@@ -2047,12 +2050,16 @@ private struct MiniLyricsOverlay: View {
         .padding(.top, 56)
         .padding(.bottom, 14)
         .background(
-            // 亮底最坏情况：底部 0.80 黑 + 非当前行 0.58 白仍可读；不再用接近纯黑的双层重阴影压底。
+            // 与 Windows B 稳边方案一致：贴边柔和渐变，底部峰值 0.44 向上渐淡
             LinearGradient(
                 stops: [
                     .init(color: Color.clear, location: 0),
-                    .init(color: Color.black.opacity(0.50), location: 0.38),
-                    .init(color: Color.black.opacity(0.80), location: 1)
+                    .init(color: Color.black.opacity(0.015), location: 0.10),
+                    .init(color: Color.black.opacity(0.055), location: 0.26),
+                    .init(color: Color.black.opacity(0.15), location: 0.48),
+                    .init(color: Color.black.opacity(0.27), location: 0.68),
+                    .init(color: Color.black.opacity(0.38), location: 0.86),
+                    .init(color: Color.black.opacity(0.44), location: 1)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -2763,21 +2770,25 @@ private struct NativeMiniRootView: View {
         }
     }
 
-    /// 悬停遮罩按内容区局部铺设：顶部只托住歌名/歌手/操作提示，底部只托住控制键，
-    /// 不再用覆盖整张封面的上下重暗带；封面中部保持原样，符合 Mac 内容优先的轻量边缘遮罩。
+    /// 与 Windows B 稳边方案一致：顶部仅托住歌名/歌手/操作提示，底部仅托住控制键；
+    /// 中段完全不铺遮罩，歌词打开时隐藏底带，避免和歌词托底叠加压黑。
     private var hoverScrim: some View {
-        ZStack {
+        let topBand = min(max(model.side * 0.20, 46), 60)
+        let bottomBand = min(max(model.side * 0.19, 36), 56)
+        return ZStack {
             VStack(spacing: 0) {
                 LinearGradient(
                     stops: [
-                        .init(color: Color.black.opacity(0.65), location: 0),
-                        .init(color: Color.black.opacity(0.62), location: 0.64),
+                        .init(color: Color.black.opacity(0.35), location: 0),
+                        .init(color: Color.black.opacity(0.26), location: 0.30),
+                        .init(color: Color.black.opacity(0.11), location: 0.62),
+                        .init(color: Color.black.opacity(0.02), location: 0.86),
                         .init(color: Color.clear, location: 1)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 86)
+                .frame(height: topBand)
                 Spacer(minLength: 0)
             }
             if !model.showLyrics {
@@ -2786,13 +2797,15 @@ private struct NativeMiniRootView: View {
                     LinearGradient(
                         stops: [
                             .init(color: Color.clear, location: 0),
-                            .init(color: Color.black.opacity(0.50), location: 0.42),
-                            .init(color: Color.black.opacity(0.58), location: 1)
+                            .init(color: Color.black.opacity(0.03), location: 0.14),
+                            .init(color: Color.black.opacity(0.14), location: 0.38),
+                            .init(color: Color.black.opacity(0.32), location: 0.72),
+                            .init(color: Color.black.opacity(0.42), location: 1)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: 120)
+                    .frame(height: bottomBand)
                 }
             }
         }
