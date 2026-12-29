@@ -22,9 +22,23 @@ pub const CANONICAL_MAX_BPM: f64 = 160.0;
 pub const MIN_BEAT_CONFIDENCE: f32 = 0.12;
 /// 强拍位置的最低置信度；低于此值时不进行小节/乐句边界对齐。
 pub const MIN_DOWNBEAT_CONFIDENCE: f32 = 0.08;
-/// 4/4 拍一小节的拍数；四小节短语共 16 拍。
+/// 非默认 4/4 拍号的最低强拍置信度；更严格以防 4/4 曲目被 2/3/6 拍模板偶然拟合。
+const NON_DEFAULT_METER_MIN_DOWNBEAT_CONFIDENCE: f32 = 0.15;
+/// 默认 4/4 拍一小节 4 拍；实际拍号与乐句长度由分析结果给出。
 pub const BEATS_PER_BAR: usize = 4;
-pub const BEATS_PER_PHRASE: usize = 16;
+/// 支持的拍号（每小节拍数：4/4、3/4、6/8 复拍子按 2 或 6 个脉冲表示）与乐句小节数。
+pub const SUPPORTED_BEATS_PER_BAR: [u8; 4] = [2, 3, 4, 6];
+pub const SUPPORTED_PHRASE_BARS: [u8; 3] = [2, 4, 8];
+pub const DEFAULT_BEATS_PER_BAR: u8 = 4;
+pub const DEFAULT_PHRASE_BARS: u8 = 4;
+
+fn default_beats_per_bar() -> u8 {
+    DEFAULT_BEATS_PER_BAR
+}
+
+fn default_phrase_bars() -> u8 {
+    DEFAULT_PHRASE_BARS
+}
 /// 分析时长上限与最短可靠时长（秒）。
 const ANALYSIS_MAX_SECS: f64 = 45.0;
 const MIN_ANALYSIS_SECS: f64 = 6.0;
@@ -48,15 +62,42 @@ pub struct BeatGrid {
     /// 从曲目起点算起的第一个拍点相位，范围 `[0, beat_period)`。
     pub beat_phase: f64,
     pub confidence: f32,
-    /// 4/4 拍中强拍相对于网格拍序号的相位（0..3）：拍序号满足 `k % 4 == downbeat_index` 的拍为强拍。
+    /// 每小节拍数（2/3/4/6；6/8 复拍子可按 2 个附点四分拍或 6 个八分脉冲表示）。
+    pub beats_per_bar: u8,
+    /// 强拍相对于网格拍序号的相位：拍序号满足 `k % beats_per_bar == downbeat_index` 的拍为强拍。
     pub downbeat_index: u8,
-    /// 强拍位置置信度（0..1，基于 4 个拍位低频/全频重音均值差距）；低置信度不做小节对齐。
+    /// 强拍位置置信度（0..1，基于各拍位低频/全频重音均值差距）；低置信度不做小节对齐。
     pub downbeat_confidence: f32,
+    /// 乐句包含的小节数（2/4/8；由多频带节拍特征自相似自适应估计，默认 4）。
+    pub phrase_bars: u8,
 }
 
 impl BeatGrid {
     pub fn beat_period(&self) -> f64 {
         60.0 / self.bpm
+    }
+
+    /// 每小节拍数；数据非法时退回默认 4/4。
+    pub fn bar_beats(&self) -> usize {
+        if SUPPORTED_BEATS_PER_BAR.contains(&self.beats_per_bar) {
+            self.beats_per_bar as usize
+        } else {
+            BEATS_PER_BAR
+        }
+    }
+
+    /// 乐句小节数；数据非法时退回默认 4 小节。
+    pub fn phrase_bars(&self) -> usize {
+        if SUPPORTED_PHRASE_BARS.contains(&self.phrase_bars) {
+            self.phrase_bars as usize
+        } else {
+            DEFAULT_PHRASE_BARS as usize
+        }
+    }
+
+    /// 一个乐句包含的拍数（每小节拍数 × 乐句小节数）。
+    pub fn phrase_beats(&self) -> usize {
+        self.bar_beats() * self.phrase_bars()
     }
 
     pub fn phase_at(&self, position_secs: f64) -> f64 {
@@ -72,7 +113,8 @@ impl BeatGrid {
 
     pub fn has_reliable_downbeat(&self) -> bool {
         self.is_reliable()
-            && (self.downbeat_index as usize) < BEATS_PER_BAR
+            && SUPPORTED_BEATS_PER_BAR.contains(&self.beats_per_bar)
+            && (self.downbeat_index as usize) < self.beats_per_bar as usize
             && self.downbeat_confidence.is_finite()
             && self.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE
     }
@@ -149,22 +191,22 @@ impl BeatGrid {
 
     /// 大于等于给定时间的最早强拍（小节起点）。
     pub fn downbeat_at_or_after(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_after(secs, BEATS_PER_BAR)
+        self.boundary_at_or_after(secs, self.bar_beats())
     }
 
-    /// 大于等于给定时间的最早四小节乐句起点（4/4 拍下 16 拍）。
+    /// 大于等于给定时间的最早乐句起点（默认 4/4 为 16 拍；其他拍号按实际小节拍数 × 乐句小节数）。
     pub fn phrase_start_at_or_after(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_after(secs, BEATS_PER_PHRASE)
+        self.boundary_at_or_after(secs, self.phrase_beats())
     }
 
     /// 不晚于给定时间的最晚强拍。
     pub fn downbeat_at_or_before(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_before(secs, BEATS_PER_BAR)
+        self.boundary_at_or_before(secs, self.bar_beats())
     }
 
-    /// 不晚于给定时间的最晚四小节乐句起点。
+    /// 不晚于给定时间的最晚乐句起点。
     pub fn phrase_start_at_or_before(&self, secs: f64) -> Option<f64> {
-        self.boundary_at_or_before(secs, BEATS_PER_PHRASE)
+        self.boundary_at_or_before(secs, self.phrase_beats())
     }
 }
 
@@ -190,15 +232,37 @@ pub struct TrackAnalysis {
     pub first_audible: f64,
     /// 第一个强起音点（秒），用于滤波冲切档位定位下一首切入点。
     pub strong_entry: f64,
-    /// 4/4 拍强拍相位（0..3），与 `beat_phase` 对应拍序号取模。
+    /// 每小节拍数（2/3/4/6），与 `beat_phase`/`downbeat_index` 对应；旧缓存缺失时默认 4。
+    #[serde(default = "default_beats_per_bar")]
+    pub beats_per_bar: u8,
+    /// 强拍相位（0..beats_per_bar-1），与 `beat_phase` 对应拍序号取模。
     pub downbeat_index: u8,
     /// 强拍位置置信度（0..1）；不足时乐句/小节档位退回普通拍点或柔滑路径。
     pub downbeat_confidence: f32,
+    /// 乐句小节数（2/4/8），由分析阶段按拍点特征自相似估计；旧缓存缺失时默认 4。
+    #[serde(default = "default_phrase_bars")]
+    pub phrase_bars: u8,
 }
 
 impl TrackAnalysis {
     pub fn beat_period(&self) -> f64 {
         60.0 / self.bpm
+    }
+
+    pub fn bar_beats(&self) -> usize {
+        if SUPPORTED_BEATS_PER_BAR.contains(&self.beats_per_bar) {
+            self.beats_per_bar as usize
+        } else {
+            BEATS_PER_BAR
+        }
+    }
+
+    pub fn phrase_bars(&self) -> usize {
+        if SUPPORTED_PHRASE_BARS.contains(&self.phrase_bars) {
+            self.phrase_bars as usize
+        } else {
+            DEFAULT_PHRASE_BARS as usize
+        }
     }
 
     pub fn is_reliable(&self) -> bool {
@@ -213,8 +277,10 @@ impl TrackAnalysis {
             bpm: self.bpm,
             beat_phase: self.beat_phase,
             confidence: self.confidence,
+            beats_per_bar: self.beats_per_bar,
             downbeat_index: self.downbeat_index,
             downbeat_confidence: self.downbeat_confidence,
+            phrase_bars: self.phrase_bars,
         }
     }
 
@@ -1011,16 +1077,19 @@ fn shift_track_analysis(local: TrackAnalysis, segment_start_secs: f64) -> TrackA
     let absolute_first = segment_start_secs + local.beat_phase;
     let beat_phase = absolute_first.rem_euclid(period);
     let q = (absolute_first / period).floor() as i64;
-    let q_mod = q.rem_euclid(BEATS_PER_BAR as i64) as usize;
-    let downbeat_index = ((local.downbeat_index as usize + q_mod) % BEATS_PER_BAR) as u8;
+    let bar_beats = local.bar_beats();
+    let q_mod = q.rem_euclid(bar_beats as i64) as usize;
+    let downbeat_index = ((local.downbeat_index as usize + q_mod) % bar_beats) as u8;
     TrackAnalysis {
         bpm: local.bpm,
         beat_phase,
         confidence: local.confidence,
         first_audible: segment_start_secs + local.first_audible,
         strong_entry: segment_start_secs + local.strong_entry,
+        beats_per_bar: bar_beats as u8,
         downbeat_index,
         downbeat_confidence: local.downbeat_confidence,
+        phrase_bars: local.phrase_bars() as u8,
     }
 }
 
@@ -1031,17 +1100,20 @@ fn tail_grid_from_local(local: &TrackAnalysis, segment_start_secs: f64) -> Optio
     let period = 60.0 / local.bpm;
     let absolute_first = segment_start_secs + local.beat_phase;
     let beat_phase = absolute_first.rem_euclid(period);
-    // local 的第 k 拍对应全局拍序号 q + k；local 强拍在 k % 4 == local.downbeat_index，
-    // 换算到以绝对相位 beat_phase 为第 0 拍的网格上，强拍序号为 (q + downbeat_index) mod 4。
+    // local 的第 k 拍对应全局拍序号 q + k；local 强拍在 k % bar_beats == local.downbeat_index，
+    // 换算到以绝对相位 beat_phase 为第 0 拍的网格上，强拍序号为 (q + downbeat_index) mod bar_beats。
     let q = (absolute_first / period).floor() as i64;
-    let q_mod = q.rem_euclid(BEATS_PER_BAR as i64) as usize;
-    let downbeat_index = ((local.downbeat_index as usize + q_mod) % BEATS_PER_BAR) as u8;
+    let bar_beats = local.bar_beats();
+    let q_mod = q.rem_euclid(bar_beats as i64) as usize;
+    let downbeat_index = ((local.downbeat_index as usize + q_mod) % bar_beats) as u8;
     Some(BeatGrid {
         bpm: local.bpm,
         beat_phase,
         confidence: local.confidence,
+        beats_per_bar: bar_beats as u8,
         downbeat_index,
         downbeat_confidence: local.downbeat_confidence,
+        phrase_bars: local.phrase_bars() as u8,
     })
 }
 
@@ -1210,7 +1282,7 @@ fn decode_envelope_bands(
 /// 对单频段 RMS 包络做 BPM / 拍点相位分析（仅测试与单频段回归使用）。
 #[cfg(test)]
 pub fn analyze_envelope(envelope: &[f32], rate: f64) -> Option<TrackAnalysis> {
-    analyze_bands(envelope, None, &[], rate)
+    analyze_bands(envelope, None, None, rate)
 }
 
 /// 合并全频、低频与中高频起音强度后分析 BPM / 拍点；各频段分别做对数起音与
@@ -1221,12 +1293,7 @@ pub fn analyze_multiband_envelope(
     high: &[f32],
     rate: f64,
 ) -> Option<TrackAnalysis> {
-    analyze_bands(
-        full,
-        Some(low),
-        &[(low, LOW_BAND_WEIGHT), (high, HIGH_BAND_WEIGHT)],
-        rate,
-    )
+    analyze_bands(full, Some(low), Some(high), rate)
 }
 
 fn smooth_envelope(envelope: &[f32]) -> Vec<f64> {
@@ -1276,80 +1343,313 @@ fn normalized_onset_flux(envelope: &[f32]) -> Option<Vec<f64>> {
     Some(centered.into_iter().map(|v| v / std).collect())
 }
 
-/// 估算 4/4 拍强拍相位：优先使用低频包络（底鼓/贝斯重音）在拍点处的能量，
-/// 对 4 个拍位求平均重音，取最高者；置信度取第一名相对第二名的相对优势。
-/// 样本不足（少于 12 拍）或频段静音时返回 `(0, 0.0)`，调用方不做小节/乐句对齐。
-fn estimate_downbeat(
+/// 拍点同步特征：低频重音、全频能量、高频能量与起音强度，用于拍号/乐句自相似估计。
+#[derive(Debug, Clone, Copy, Default)]
+struct BeatFeatures {
+    low: f64,
+    full: f64,
+    high: f64,
+    onset: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct MeterEstimate {
+    beats_per_bar: u8,
+    downbeat_index: u8,
+    downbeat_confidence: f32,
+}
+
+impl Default for MeterEstimate {
+    fn default() -> Self {
+        Self {
+            beats_per_bar: DEFAULT_BEATS_PER_BAR,
+            downbeat_index: 0,
+            downbeat_confidence: 0.0,
+        }
+    }
+}
+
+/// 按拍点相位对齐采样各频带在拍点附近 ±1 帧的峰值与起音强度。
+fn collect_beat_features(
     full: &[f32],
     low_band: Option<&[f32]>,
-    rate: f64,
+    high_band: Option<&[f32]>,
+    flux: &[f64],
     period_frames: f64,
     beat_phase_frames: f64,
     first_idx: usize,
-) -> (u8, f32) {
+) -> (usize, Vec<BeatFeatures>) {
     let n = full.len();
-    if n < 4 || rate <= 0.0 || period_frames <= 1.0 {
-        return (0, 0.0);
+    if n < 4 || period_frames <= 1.0 || flux.len() != n {
+        return (0, Vec::new());
     }
-    let has_low = low_band.filter(|band| band.len() == n).and_then(|band| {
+    let smoothed_full = smooth_envelope(full);
+    let smoothed_low = low_band.filter(|band| band.len() == n).and_then(|band| {
         let peak = band.iter().cloned().fold(0.0f32, f32::max);
-        (peak.is_finite() && peak >= 1e-4).then_some(band)
+        (peak.is_finite() && peak >= 1e-4).then(|| smooth_envelope(band))
     });
-    let band = has_low.unwrap_or(full);
-    let smoothed = smooth_envelope(band);
+    let smoothed_high = high_band.filter(|band| band.len() == n).and_then(|band| {
+        let peak = band.iter().cloned().fold(0.0f32, f32::max);
+        (peak.is_finite() && peak >= 1e-4).then(|| smooth_envelope(band))
+    });
     let first_beat_steps = ((first_idx as f64 - beat_phase_frames) / period_frames - 1e-9).ceil();
     if !first_beat_steps.is_finite() {
-        return (0, 0.0);
+        return (0, Vec::new());
     }
-    let mut k = first_beat_steps.max(0.0) as usize;
-    let mut sums = [0.0f64; BEATS_PER_BAR];
-    let mut counts = [0usize; BEATS_PER_BAR];
+    let k_start = first_beat_steps.max(0.0) as usize;
+    let mut features = Vec::new();
+    let mut k = k_start;
     loop {
         let idx_f = beat_phase_frames + k as f64 * period_frames;
         if idx_f >= n as f64 - 1.0 {
             break;
         }
         let center = idx_f.round() as isize;
-        let mut accent = 0.0f64;
+        let peak = |series: &[f64]| -> f64 {
+            let mut value = 0.0f64;
+            for offset in -1isize..=1 {
+                let idx = (center + offset).clamp(0, n as isize - 1) as usize;
+                value = value.max(series[idx]);
+            }
+            value
+        };
+        let low = smoothed_low
+            .as_deref()
+            .map(&peak)
+            .unwrap_or_else(|| peak(&smoothed_full));
+        let high = smoothed_high
+            .as_deref()
+            .map(&peak)
+            .unwrap_or_else(|| peak(&smoothed_full));
+        let mut onset = f64::MIN;
         for offset in -1isize..=1 {
             let idx = (center + offset).clamp(0, n as isize - 1) as usize;
-            accent = accent.max(smoothed[idx]);
+            onset = onset.max(flux[idx]);
         }
-        let slot = k % BEATS_PER_BAR;
-        sums[slot] += accent;
-        counts[slot] += 1;
+        features.push(BeatFeatures {
+            low,
+            full: peak(&smoothed_full),
+            high,
+            onset,
+        });
         k += 1;
     }
-    if counts.iter().sum::<usize>() < 12 || counts.contains(&0) {
-        return (0, 0.0);
+    (k_start, features)
+}
+
+/// 轻量拍号/强拍估计：对 4/4、3/4、6/8（2 个附点四分拍或 6 个八分脉冲）候选拍位
+/// 计算低频重音模板得分，保留可靠性门限；样本不足或重音不清晰时回退默认 4/4 且强拍不可靠。
+fn estimate_meter_and_downbeat(features: &[BeatFeatures], k_start: usize) -> MeterEstimate {
+    if features.len() < 12 {
+        return MeterEstimate::default();
     }
-    let means: [f64; BEATS_PER_BAR] = std::array::from_fn(|i| sums[i] / counts[i] as f64);
-    let mut best_slot = 0usize;
-    let mut best_mean = f64::MIN;
-    for (slot, &mean) in means.iter().enumerate() {
-        if mean > best_mean {
-            best_mean = mean;
-            best_slot = slot;
+    let mut best: Option<(f64, MeterEstimate)> = None;
+    let mut four_four: Option<MeterEstimate> = None;
+    let mut candidates: Vec<(u8, f64, f32)> = Vec::new();
+    // 先评估默认 4/4，得分接近时保持一致行为；6/8 额外要求中拍（第 4 拍）有次级重音证据。
+    for (meter, prior) in [(4u8, 1.0f64), (3, 0.96), (2, 0.75), (6, 0.95)] {
+        let m = meter as usize;
+        let mut sums = vec![0.0f64; m];
+        let mut counts = vec![0usize; m];
+        for (i, feature) in features.iter().enumerate() {
+            let slot = (k_start + i) % m;
+            sums[slot] += feature.low;
+            counts[slot] += 1;
+        }
+        if counts.contains(&0) {
+            continue;
+        }
+        let means: Vec<f64> = sums
+            .iter()
+            .zip(counts.iter())
+            .map(|(&sum, &count)| sum / count as f64)
+            .collect();
+        let mut best_slot = 0usize;
+        let mut best_mean = f64::MIN;
+        for (slot, &mean) in means.iter().enumerate() {
+            if mean > best_mean {
+                best_mean = mean;
+                best_slot = slot;
+            }
+        }
+        let second_mean = means
+            .iter()
+            .enumerate()
+            .filter(|&(slot, _)| slot != best_slot)
+            .map(|(_, &mean)| mean)
+            .fold(f64::MIN, f64::max);
+        if !best_mean.is_finite()
+            || best_mean <= 1e-9
+            || !second_mean.is_finite()
+            || second_mean < 0.0
+        {
+            continue;
+        }
+        let other_mean = (means.iter().sum::<f64>() - best_mean) / (m.saturating_sub(1)) as f64;
+        let contrast = ((best_mean - other_mean) / best_mean).clamp(0.0, 1.0);
+        let mut score = contrast * prior;
+        if meter == 6 {
+            let secondary_slot = (best_slot + 3) % 6;
+            let weak_mean = means
+                .iter()
+                .enumerate()
+                .filter(|&(slot, _)| slot != best_slot && slot != secondary_slot)
+                .map(|(_, &mean)| mean)
+                .sum::<f64>()
+                / 4.0;
+            let secondary_ratio = means[secondary_slot] / best_mean;
+            // 6/8 的中拍（第 4 拍）应明显弱于第一强拍但强于弱拍；若两个拍位一样强，
+            // 更可能是 3/4 拍跨两小节对齐，不给予 6 拍复拍子加分。
+            if secondary_ratio <= 0.75 && means[secondary_slot] > weak_mean * 1.1 {
+                let secondary = ((means[secondary_slot] - weak_mean) / best_mean).clamp(0.0, 1.0);
+                score += 0.25 * secondary;
+            }
+        }
+        let confidence = ((best_mean - second_mean) / best_mean).clamp(0.0, 1.0) as f32;
+        let estimate = MeterEstimate {
+            beats_per_bar: meter,
+            downbeat_index: best_slot as u8,
+            downbeat_confidence: confidence,
+        };
+        candidates.push((meter, contrast, confidence));
+        if meter == DEFAULT_BEATS_PER_BAR {
+            four_four = Some(estimate);
+        }
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score + 1e-9)
+        {
+            best = Some((score, estimate));
         }
     }
-    let second_mean = means
-        .iter()
-        .enumerate()
-        .filter(|&(slot, _)| slot != best_slot)
-        .map(|(_, &mean)| mean)
-        .fold(f64::MIN, f64::max);
-    if !best_mean.is_finite() || best_mean <= 1e-9 || !second_mean.is_finite() || second_mean < 0.0
-    {
-        return (0, 0.0);
+    let mut chosen = best.map(|(_, estimate)| estimate).unwrap_or_default();
+    if chosen.beats_per_bar != DEFAULT_BEATS_PER_BAR {
+        let contrast_of = |meter: u8| {
+            candidates
+                .iter()
+                .find(|(candidate, _, _)| *candidate == meter)
+                .map(|(_, contrast, _)| *contrast)
+                .unwrap_or(0.0)
+        };
+        let non_default_margin = if matches!(chosen.beats_per_bar, 3 | 6) {
+            0.10
+        } else {
+            0.08
+        };
+        // 4/4 流行/电子曲目容易因低频重音或相位抖动被 6 拍模板偶然拟合得略好；
+        // 非 4/4 拍号必须有足够强的单拍对比、可靠强拍差和相对 4/4 的明显优势才采用，
+        // 否则回退到 4/4 候选本身（保留其强拍相位，弱则交给 has_reliable_downbeat 拒绝）。
+        let non_default_contrast = contrast_of(chosen.beats_per_bar);
+        let default_contrast = contrast_of(DEFAULT_BEATS_PER_BAR);
+        if chosen.downbeat_confidence < NON_DEFAULT_METER_MIN_DOWNBEAT_CONFIDENCE
+            || non_default_contrast < default_contrast + non_default_margin
+        {
+            chosen = four_four.unwrap_or_default();
+        }
     }
-    let confidence = ((best_mean - second_mean) / best_mean).clamp(0.0, 1.0) as f32;
-    (best_slot as u8, confidence)
+    chosen
+}
+
+fn normalized_feature_series(values: &[f64]) -> Vec<f64> {
+    let n = values.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mean = values.iter().sum::<f64>() / n as f64;
+    let variance = values
+        .iter()
+        .map(|v| {
+            let d = v - mean;
+            d * d
+        })
+        .sum::<f64>()
+        / n as f64;
+    let std = variance.sqrt();
+    // 小节特征几乎不变时不要用微小数值漂移放大成伪新颖度（否则会把稳定循环误判成 8 小节）。
+    let floor = mean.abs() * 0.05 + 1e-9;
+    if !std.is_finite() || std <= floor {
+        return vec![0.0; n];
+    }
+    values.iter().map(|v| (v - mean) / std).collect()
+}
+
+/// 估计 2/4/8 小节乐句：按强拍对齐聚合每小节的多频带拍点特征，计算相邻小节的新颖度，
+/// 从 8 小节向下逐级检查二分周期是否显著（8→4、4→2、2→1 小节），避免短周期重复被误判成
+/// 更长乐句；证据不足时回退默认 4 小节。
+fn estimate_phrase_bars(
+    features: &[BeatFeatures],
+    k_start: usize,
+    beats_per_bar: u8,
+    downbeat_index: u8,
+) -> u8 {
+    if features.len() < 12 || !SUPPORTED_BEATS_PER_BAR.contains(&beats_per_bar) {
+        return DEFAULT_PHRASE_BARS;
+    }
+    let bar_len = beats_per_bar as usize;
+    let Some(start) =
+        (0..features.len()).find(|&i| (k_start + i) % bar_len == downbeat_index as usize)
+    else {
+        return DEFAULT_PHRASE_BARS;
+    };
+    let bar_count = (features.len() - start) / bar_len;
+    if bar_count < 5 {
+        return DEFAULT_PHRASE_BARS;
+    }
+    let mut dims = vec![vec![0.0f64; bar_count]; 4];
+    for (bar_idx, bar_start) in (start..features.len()).step_by(bar_len).enumerate() {
+        if bar_idx >= bar_count {
+            break;
+        }
+        let mut sums = [0.0f64; 4];
+        for feature in &features[bar_start..bar_start + bar_len] {
+            sums[0] += feature.low;
+            sums[1] += feature.full;
+            sums[2] += feature.high;
+            sums[3] += feature.onset;
+        }
+        for (dim, sum) in sums.iter().enumerate() {
+            dims[dim][bar_idx] = *sum / bar_len as f64;
+        }
+    }
+    for series in &mut dims {
+        *series = normalized_feature_series(series);
+    }
+    let mut novelty = vec![0.0f64; bar_count];
+    for bar_idx in 1..bar_count {
+        let mut sum_sq = 0.0f64;
+        for series in &dims {
+            let diff = series[bar_idx] - series[bar_idx - 1];
+            sum_sq += diff * diff;
+        }
+        novelty[bar_idx] = (sum_sq / dims.len() as f64).sqrt();
+    }
+    let mean = |values: &[f64]| -> f64 { values.iter().sum::<f64>() / values.len() as f64 };
+    for period in [8usize, 4, 2] {
+        let half = period / 2;
+        let high: Vec<f64> = (period..bar_count)
+            .step_by(period)
+            .map(|idx| novelty[idx])
+            .collect();
+        let low: Vec<f64> = (half..bar_count)
+            .step_by(period)
+            .map(|idx| novelty[idx])
+            .collect();
+        if high.len() < 2 || low.len() < 2 {
+            continue;
+        }
+        let high_mean = mean(&high);
+        let low_mean = mean(&low);
+        if high_mean >= 0.12 && high_mean >= low_mean * 1.35 + 0.04 {
+            return period as u8;
+        }
+    }
+    DEFAULT_PHRASE_BARS
 }
 
 fn analyze_bands(
     full: &[f32],
     low_band: Option<&[f32]>,
-    aux: &[(&[f32], f64)],
+    high_band: Option<&[f32]>,
     rate: f64,
 ) -> Option<TrackAnalysis> {
     if !rate.is_finite() || rate <= 0.0 {
@@ -1378,30 +1678,26 @@ fn analyze_bands(
     // 各频段独立做对数起音与标准化后加权融合；辅助频段静音或不足时自动跳过。
     let full_flux = normalized_onset_flux(full)?;
     let mut flux = vec![0.0f64; n];
-    if aux.is_empty() {
-        flux.copy_from_slice(&full_flux);
-    } else {
-        let mut total_weight = FULL_BAND_WEIGHT;
-        for (i, v) in full_flux.iter().enumerate() {
-            flux[i] += FULL_BAND_WEIGHT * v;
-        }
-        for (band, weight) in aux {
-            if band.len() != n || !weight.is_finite() || *weight <= 0.0 {
-                continue;
-            }
-            if let Some(band_flux) = normalized_onset_flux(band) {
-                total_weight += *weight;
-                for (i, v) in band_flux.iter().enumerate() {
-                    flux[i] += *weight * v;
-                }
+    let mut total_weight = FULL_BAND_WEIGHT;
+    for (i, v) in full_flux.iter().enumerate() {
+        flux[i] += FULL_BAND_WEIGHT * v;
+    }
+    for (band, weight) in [(low_band, LOW_BAND_WEIGHT), (high_band, HIGH_BAND_WEIGHT)] {
+        let Some(band) = band.filter(|band| band.len() == n) else {
+            continue;
+        };
+        if let Some(band_flux) = normalized_onset_flux(band) {
+            total_weight += weight;
+            for (i, v) in band_flux.iter().enumerate() {
+                flux[i] += weight * v;
             }
         }
-        if total_weight <= 0.0 {
-            return None;
-        }
-        for value in &mut flux {
-            *value /= total_weight;
-        }
+    }
+    if total_weight <= 0.0 {
+        return None;
+    }
+    for value in &mut flux {
+        *value /= total_weight;
     }
 
     let flux_mean = flux.iter().sum::<f64>() / n as f64;
@@ -1572,13 +1868,21 @@ fn analyze_bands(
         .unwrap_or(first_idx);
     let strong_entry = (strong_idx as f64 / rate).max(first_audible);
 
-    let (downbeat_index, downbeat_confidence) = estimate_downbeat(
+    let (k_start, beat_features) = collect_beat_features(
         full,
         low_band,
-        rate,
+        high_band,
+        &flux,
         period_frames,
         beat_phase * rate,
         first_idx,
+    );
+    let meter = estimate_meter_and_downbeat(&beat_features, k_start);
+    let phrase_bars = estimate_phrase_bars(
+        &beat_features,
+        k_start,
+        meter.beats_per_bar,
+        meter.downbeat_index,
     );
     Some(TrackAnalysis {
         bpm,
@@ -1586,8 +1890,10 @@ fn analyze_bands(
         beat_phase,
         first_audible,
         strong_entry,
-        downbeat_index,
-        downbeat_confidence,
+        beats_per_bar: meter.beats_per_bar,
+        downbeat_index: meter.downbeat_index,
+        downbeat_confidence: meter.downbeat_confidence,
+        phrase_bars,
     })
 }
 
@@ -1641,6 +1947,61 @@ pub fn tempo_compatible_overlap_secs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 构造三频带合成律动：每拍在 low/high 上放脉冲（下一帧 0.35 衰减），
+    /// `bar_levels` 按小节循环缩放整拍振幅，用于制造 2/4/8 小节的新颖度边界。
+    fn synthetic_groove(
+        bpm: f64,
+        phase: f64,
+        secs: f64,
+        low_slots: &[f64],
+        high_slots: &[f64],
+        bar_levels: &[f64],
+    ) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+        assert_eq!(low_slots.len(), high_slots.len());
+        let rate = ENVELOPE_HZ;
+        let n = (secs * rate) as usize;
+        let mut low = vec![0.02f32; n];
+        let mut high = vec![0.02f32; n];
+        let period = 60.0 / bpm;
+        let mut t = phase;
+        let mut beat = 0usize;
+        while t < secs {
+            let idx = (t * rate).round() as usize;
+            if idx < n {
+                let slot = beat % low_slots.len();
+                let bar = beat / low_slots.len();
+                let level = bar_levels[bar % bar_levels.len()];
+                let low_impulse = (low_slots[slot] * level).max(0.02);
+                let high_impulse = (high_slots[slot] * level).max(0.02);
+                low[idx] = low_impulse as f32;
+                high[idx] = high_impulse as f32;
+                if idx + 1 < n {
+                    low[idx + 1] = (low_impulse * 0.35).max(0.02) as f32;
+                    high[idx + 1] = (high_impulse * 0.35).max(0.02) as f32;
+                }
+            }
+            beat += 1;
+            t += period;
+        }
+        let full: Vec<f32> = low
+            .iter()
+            .zip(high.iter())
+            .map(|(l, h)| ((l * l + h * h) as f64).sqrt() as f32)
+            .collect();
+        (full, low, high)
+    }
+
+    fn analyze_groove(
+        bpm: f64,
+        low_slots: &[f64],
+        high_slots: &[f64],
+        bar_levels: &[f64],
+    ) -> TrackAnalysis {
+        let (full, low, high) =
+            synthetic_groove(bpm, 0.25, 30.0, low_slots, high_slots, bar_levels);
+        analyze_multiband_envelope(&full, &low, &high, ENVELOPE_HZ).expect("groove analyzable")
+    }
 
     fn biquad_magnitude_at(filter: &Biquad, sample_rate: f64, freq: f64) -> f64 {
         let w = 2.0 * std::f64::consts::PI * freq / sample_rate;
@@ -2189,8 +2550,358 @@ mod tests {
     }
 
     #[test]
+    fn detects_three_four_waltz_meter_and_bar_alignment() {
+        let result = analyze_groove(120.0, &[1.0, 0.15, 0.15], &[0.35, 0.35, 0.35], &[1.0]);
+        println!(
+            "WALTZ bpm={:.2} meter={} downbeat={} conf={:.3} phrase_bars={}",
+            result.bpm,
+            result.beats_per_bar,
+            result.downbeat_index,
+            result.downbeat_confidence,
+            result.phrase_bars
+        );
+        assert!((result.bpm - 120.0).abs() < 0.5, "bpm {}", result.bpm);
+        assert_eq!(result.beats_per_bar, 3);
+        assert_eq!(result.downbeat_index, 0);
+        assert!(result.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE);
+        assert_eq!(result.phrase_bars, 4);
+        let grid = result.beat_grid();
+        assert!(grid.has_reliable_downbeat());
+        let downbeat = grid.downbeat_at_or_after(0.0).expect("downbeat");
+        let bar_period = grid.beat_period() * 3.0;
+        let delta = (downbeat - 0.25).rem_euclid(bar_period);
+        assert!(
+            delta < 0.08 || delta > bar_period - 0.08,
+            "downbeat {downbeat} not on waltz bar grid"
+        );
+        let phrase = grid.phrase_start_at_or_after(0.0).expect("phrase");
+        let next = grid
+            .phrase_start_at_or_after(phrase + 0.01)
+            .expect("next phrase");
+        assert!((next - phrase - bar_period * 4.0).abs() < 0.08);
+    }
+
+    #[test]
+    fn detects_six_eight_in_two_and_six_pulse_forms() {
+        let six_pulse = analyze_groove(
+            120.0,
+            &[1.0, 0.12, 0.12, 0.45, 0.12, 0.12],
+            &[0.35; 6],
+            &[1.0],
+        );
+        println!(
+            "SIX_EIGHT_PULSE bpm={:.2} meter={} downbeat={} conf={:.3} phrase_bars={}",
+            six_pulse.bpm,
+            six_pulse.beats_per_bar,
+            six_pulse.downbeat_index,
+            six_pulse.downbeat_confidence,
+            six_pulse.phrase_bars
+        );
+        assert!((six_pulse.bpm - 120.0).abs() < 0.5, "bpm {}", six_pulse.bpm);
+        assert_eq!(six_pulse.beats_per_bar, 6);
+        assert_eq!(six_pulse.downbeat_index, 0);
+        assert!(six_pulse.downbeat_confidence >= MIN_DOWNBEAT_CONFIDENCE);
+        let grid = six_pulse.beat_grid();
+        let bar_period = grid.beat_period() * 6.0;
+        let downbeat = grid.downbeat_at_or_after(0.0).expect("downbeat");
+        let delta = (downbeat - 0.25).rem_euclid(bar_period);
+        assert!(
+            delta < 0.08 || delta > bar_period - 0.08,
+            "6-pulse downbeat {downbeat} off bar grid"
+        );
+
+        let compound = analyze_groove(90.0, &[1.0, 0.15], &[0.35, 0.35], &[1.0]);
+        println!(
+            "SIX_EIGHT_COMPOUND bpm={:.2} meter={} downbeat={} conf={:.3} phrase_bars={}",
+            compound.bpm,
+            compound.beats_per_bar,
+            compound.downbeat_index,
+            compound.downbeat_confidence,
+            compound.phrase_bars
+        );
+        assert!((compound.bpm - 90.0).abs() < 0.5, "bpm {}", compound.bpm);
+        assert_eq!(compound.beats_per_bar, 2);
+        assert_eq!(compound.downbeat_index, 0);
+        let grid = compound.beat_grid();
+        assert!(grid.has_reliable_downbeat());
+        let bar_period = grid.beat_period() * 2.0;
+        let downbeat = grid.downbeat_at_or_after(0.0).expect("downbeat");
+        let delta = (downbeat - 0.25).rem_euclid(bar_period);
+        assert!(
+            delta < 0.08 || delta > bar_period - 0.08,
+            "compound downbeat {downbeat} off bar grid"
+        );
+        assert_eq!(grid.phrase_beats(), 2 * grid.phrase_bars());
+    }
+
+    #[test]
+    fn adaptive_phrase_length_detects_two_four_and_eight_bars() {
+        let make = |bar_levels: &[f64]| {
+            let (full, low, high) = synthetic_groove(
+                120.0,
+                0.25,
+                46.0,
+                &[1.0, 0.15, 0.15, 0.15],
+                &[0.35, 0.35, 0.35, 0.35],
+                bar_levels,
+            );
+            analyze_multiband_envelope(&full, &low, &high, ENVELOPE_HZ).expect("analyzable")
+        };
+        let two = make(&[0.2, 0.2, 0.9, 0.9, 0.2, 0.2, 0.9, 0.9]);
+        assert_eq!(two.beats_per_bar, 4);
+        assert_eq!(two.phrase_bars, 2, "2-bar pattern got {}", two.phrase_bars);
+        let four = make(&[0.2, 0.2, 0.2, 0.2, 0.9, 0.9, 0.9, 0.9]);
+        assert_eq!(
+            four.phrase_bars, 4,
+            "4-bar pattern got {}",
+            four.phrase_bars
+        );
+        let eight = make(&[
+            0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9,
+        ]);
+        assert_eq!(
+            eight.phrase_bars, 8,
+            "8-bar pattern got {}",
+            eight.phrase_bars
+        );
+        let grid = eight.beat_grid();
+        let phrase = grid.phrase_start_at_or_after(0.0).expect("phrase");
+        let next = grid.phrase_start_at_or_after(phrase + 0.01).expect("next");
+        assert!((next - phrase - grid.beat_period() * 4.0 * 8.0).abs() < 0.08);
+    }
+
+    #[test]
+    fn labeled_meter_phrase_suite_quantifies_hit_wrong_and_fallback_rates() {
+        struct Case {
+            name: &'static str,
+            bpm: f64,
+            low: &'static [f64],
+            high: &'static [f64],
+            bar_levels: &'static [f64],
+            expected_meter: Option<u8>,
+            expected_phrase: Option<u8>,
+        }
+        let cases = [
+            Case {
+                name: "pop_100_4_4_4bar",
+                bpm: 100.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "pop_120_4_4_4bar",
+                bpm: 120.0,
+                low: &[1.0, 0.2, 0.2, 0.2],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "dance_132_4_4_kick13_4bar",
+                bpm: 132.0,
+                low: &[1.0, 0.18, 0.65, 0.18],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "rock_112_4_4_kick13_4bar",
+                bpm: 112.0,
+                low: &[1.0, 0.18, 0.55, 0.18],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "fast_150_4_4_4bar",
+                bpm: 150.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: Some(4),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "waltz_90_3_4_4bar",
+                bpm: 90.0,
+                low: &[1.0, 0.15, 0.15],
+                high: &[0.35; 3],
+                bar_levels: &[1.0],
+                expected_meter: Some(3),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "waltz_108_3_4_4bar",
+                bpm: 108.0,
+                low: &[1.0, 0.12, 0.12],
+                high: &[0.35; 3],
+                bar_levels: &[1.0],
+                expected_meter: Some(3),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "waltz_124_3_4_4bar",
+                bpm: 124.0,
+                low: &[1.0, 0.15, 0.15],
+                high: &[0.35; 3],
+                bar_levels: &[1.0],
+                expected_meter: Some(3),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_compound_84_2beat_4bar",
+                bpm: 84.0,
+                low: &[1.0, 0.15],
+                high: &[0.35; 2],
+                bar_levels: &[1.0],
+                expected_meter: Some(2),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_compound_92_2beat_4bar",
+                bpm: 92.0,
+                low: &[1.0, 0.15],
+                high: &[0.35; 2],
+                bar_levels: &[1.0],
+                expected_meter: Some(2),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_pulse_116_6beat_4bar",
+                bpm: 116.0,
+                low: &[1.0, 0.12, 0.12, 0.45, 0.12, 0.12],
+                high: &[0.35; 6],
+                bar_levels: &[1.0],
+                expected_meter: Some(6),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "six8_pulse_132_6beat_4bar",
+                bpm: 132.0,
+                low: &[1.0, 0.12, 0.12, 0.45, 0.12, 0.12],
+                high: &[0.35; 6],
+                bar_levels: &[1.0],
+                expected_meter: Some(6),
+                expected_phrase: Some(4),
+            },
+            Case {
+                name: "pop_118_4_4_2bar",
+                bpm: 118.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[0.2, 0.2, 0.9, 0.9, 0.2, 0.2, 0.9, 0.9],
+                expected_meter: Some(4),
+                expected_phrase: Some(2),
+            },
+            Case {
+                name: "pop_120_4_4_8bar",
+                bpm: 120.0,
+                low: &[1.0, 0.15, 0.15, 0.15],
+                high: &[0.35; 4],
+                bar_levels: &[
+                    0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9,
+                ],
+                expected_meter: Some(4),
+                expected_phrase: Some(8),
+            },
+            Case {
+                name: "flat_4_4_ambiguous_fallback",
+                bpm: 120.0,
+                low: &[0.5, 0.5, 0.5, 0.5],
+                high: &[0.35; 4],
+                bar_levels: &[1.0],
+                expected_meter: None,
+                expected_phrase: None,
+            },
+        ];
+        let mut hits = 0usize;
+        let mut wrong = 0usize;
+        let mut fallback = 0usize;
+        let mut expected_fallback_fallback = 0usize;
+        for case in &cases {
+            let (full, low, high) =
+                synthetic_groove(case.bpm, 0.25, 46.0, case.low, case.high, case.bar_levels);
+            let result = analyze_multiband_envelope(&full, &low, &high, ENVELOPE_HZ)
+                .unwrap_or_else(|| panic!("{} not analyzable", case.name));
+            let grid = result.beat_grid();
+            let reliable = grid.has_reliable_downbeat();
+            let aligned_downbeat = grid
+                .downbeat_at_or_after(0.0)
+                .map(|t| {
+                    let bar_period = grid.beat_period() * case.expected_meter.unwrap_or(4) as f64;
+                    let delta = (t - 0.25).rem_euclid(bar_period);
+                    delta < 0.08 || delta > bar_period - 0.08
+                })
+                .unwrap_or(false);
+            let is_hit = reliable
+                && case.expected_meter == Some(result.beats_per_bar)
+                && case.expected_phrase == Some(result.phrase_bars)
+                && aligned_downbeat;
+            if case.expected_meter.is_none() {
+                if !reliable {
+                    fallback += 1;
+                    expected_fallback_fallback += 1;
+                } else {
+                    wrong += 1;
+                }
+                println!(
+                    "LABELED meter_phrase {} bpm={:.1} meter={} phrase={} reliable_downbeat={} expected=fallback",
+                    case.name, result.bpm, result.beats_per_bar, result.phrase_bars, reliable
+                );
+                continue;
+            }
+            if !reliable {
+                fallback += 1;
+            } else if is_hit {
+                hits += 1;
+            } else {
+                wrong += 1;
+            }
+            println!(
+                "LABELED meter_phrase {} bpm={:.1} meter={} downbeat={} conf={:.2} phrase={} reliable_downbeat={} hit={}",
+                case.name,
+                result.bpm,
+                result.beats_per_bar,
+                result.downbeat_index,
+                result.downbeat_confidence,
+                result.phrase_bars,
+                reliable,
+                is_hit
+            );
+        }
+        let total = cases.len() as f64;
+        let hit_rate = hits as f64 / total;
+        let wrong_rate = wrong as f64 / total;
+        let fallback_rate = fallback as f64 / total;
+        println!(
+            "LABELED_SUMMARY total={} hits={} wrong={} fallback={} hit_rate={:.3} wrong_rate={:.3} fallback_rate={:.3}",
+            cases.len(),
+            hits,
+            wrong,
+            fallback,
+            hit_rate,
+            wrong_rate,
+            fallback_rate
+        );
+        assert!(hit_rate >= 0.85, "hit_rate {hit_rate}");
+        assert!(wrong_rate <= 0.15, "wrong_rate {wrong_rate}");
+        assert!(
+            fallback_rate <= 0.15,
+            "fallback_rate {fallback_rate} expected_fallback_fallback={expected_fallback_fallback}"
+        );
+    }
+
+    #[test]
     fn tail_grid_records_downbeat_slot_in_absolute_grid() {
         let local = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm: 120.0,
             confidence: 0.5,
             beat_phase: 0.25,
@@ -2219,6 +2930,8 @@ mod tests {
     #[test]
     fn tail_grid_converts_local_phase_to_absolute_time() {
         let local = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm: 120.0,
             confidence: 0.5,
             beat_phase: 0.25,
@@ -2234,6 +2947,8 @@ mod tests {
         assert!((grid.time_to_next_beat(10.0) - 0.25).abs() < 1e-9);
         assert!(tail_grid_from_local(&local, -1.0).is_none());
         let unreliable = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             confidence: 0.0,
             ..local
         };
@@ -2243,6 +2958,8 @@ mod tests {
     #[test]
     fn beat_grid_helpers_work() {
         let analysis = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm: 120.0,
             confidence: 0.5,
             beat_phase: 0.25,

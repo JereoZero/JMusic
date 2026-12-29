@@ -37,8 +37,7 @@ use crate::database::Database;
 
 use super::automix_analysis::{
     analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness,
-    tempo_compatible_overlap_secs, BeatGrid, LoudnessProfile, TrackAnalysis, BEATS_PER_BAR,
-    BEATS_PER_PHRASE,
+    tempo_compatible_overlap_secs, BeatGrid, LoudnessProfile, TrackAnalysis,
 };
 use super::automix_limiter::AutoMixLimiterHandle;
 use super::automix_producer::{
@@ -51,7 +50,7 @@ use super::settlement::PlaySettlement;
 use super::state::{effective_decibels, PlaybackState, PlayerState};
 
 /// 持久化分析结果的结构版本；TrackAnalysis 语义/字段变化时递增使旧行自然失效。
-const AUTOMIX_ANALYSIS_VERSION: i64 = 1;
+const AUTOMIX_ANALYSIS_VERSION: i64 = 2;
 
 /// 制作人模式索引里按文件指纹校验过的一首曲目分析。
 #[derive(Debug, Clone)]
@@ -2450,7 +2449,7 @@ pub(crate) fn phrase_boundary_target(
         return None;
     }
     let deadline = position + audible_remaining - min_overlap.max(0.02);
-    let boundary = if stride <= BEATS_PER_BAR {
+    let boundary = if stride <= grid.bar_beats() {
         grid.downbeat_at_or_before(deadline)?
     } else {
         grid.phrase_start_at_or_before(deadline)?
@@ -2758,14 +2757,18 @@ fn plan_mode_transition(
             }
             AutoMixMode::BeatPhrase | AutoMixMode::BeatPhraseQuick => {
                 let phrase_long = mode == AutoMixMode::BeatPhrase;
-                let stride = if phrase_long {
-                    BEATS_PER_PHRASE
-                } else {
-                    BEATS_PER_BAR
-                };
                 let downbeat_wait = current_analysis
                     .and_then(|a| select_wait_grid(a, tail_grid))
                     .filter(|(grid, _)| grid.has_reliable_downbeat());
+                let stride = downbeat_wait
+                    .map(|(grid, _)| {
+                        if phrase_long {
+                            grid.phrase_beats()
+                        } else {
+                            grid.bar_beats()
+                        }
+                    })
+                    .unwrap_or(0);
                 let mut aligned = false;
                 if let Some((wait_grid, _)) = downbeat_wait {
                     if let (Some(b), Some(b_bpm)) =
@@ -3174,8 +3177,17 @@ fn log_transition_plan(
             format!("beat grid {:.1}BPM conf {:.2}", grid.bpm, grid.confidence)
         }
         Some(BeatWait::Phrase { grid, stride }) => format!(
-            "phrase stride={stride} grid {:.1}BPM downbeat {} conf {:.2}",
-            grid.bpm, grid.downbeat_index, grid.downbeat_confidence
+            "phrase meter {}/{} downbeat {} conf {:.2} phrase {}bars stride={stride} grid {:.1}BPM",
+            grid.beats_per_bar,
+            if grid.beats_per_bar == 6 || grid.beats_per_bar == 2 {
+                8
+            } else {
+                4
+            },
+            grid.downbeat_index,
+            grid.downbeat_confidence,
+            grid.phrase_bars,
+            grid.bpm
         ),
         Some(BeatWait::LongBlend { grid }) => {
             let boundary = if grid.has_reliable_downbeat() {
@@ -5130,6 +5142,8 @@ mod tests {
     #[test]
     fn select_wait_grid_prefers_reliable_tail() {
         let head = TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 84.0,
             confidence: 0.123,
             beat_phase: 0.2,
@@ -5140,6 +5154,8 @@ mod tests {
         };
         // 曲首低置信、曲尾置信明显更高：即使 BPM 偏差超过 3% 也采用曲尾局部网格。
         let tail = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 87.5,
             beat_phase: 0.4,
             confidence: 0.38,
@@ -5152,6 +5168,8 @@ mod tests {
 
         // 曲尾置信不足且 BPM 偏差超限：回退曲首网格。
         let weak_tail = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 80.0,
             beat_phase: 0.1,
             confidence: 0.13,
@@ -5166,6 +5184,8 @@ mod tests {
     #[test]
     fn select_wait_grid_uses_reliable_tail_when_head_is_weak() {
         let weak_head = TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 126.0,
             confidence: 0.11,
             beat_phase: 0.2,
@@ -5175,6 +5195,8 @@ mod tests {
             downbeat_confidence: 0.0,
         };
         let tail = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 95.95,
             beat_phase: 0.3,
             confidence: 0.46,
@@ -5189,6 +5211,8 @@ mod tests {
     #[test]
     fn select_wait_grid_rejects_octave_split_when_head_is_weak() {
         let weak_head = TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 80.0,
             confidence: 0.06,
             beat_phase: 0.2,
@@ -5198,6 +5222,8 @@ mod tests {
             downbeat_confidence: 0.0,
         };
         let double_tail = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 158.7,
             beat_phase: 0.3,
             confidence: 0.25,
@@ -5211,6 +5237,8 @@ mod tests {
     fn select_wait_grid_keeps_reliable_head_on_metrical_alias() {
         // 真实样本映射：烟花易冷 实际约 77 BPM，曲首 152.95≈2×77、曲尾 117.95≈3/2×77。
         let head = TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 152.95,
             confidence: 0.18,
             beat_phase: 0.2,
@@ -5220,6 +5248,8 @@ mod tests {
             downbeat_confidence: 0.0,
         };
         let tail = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 117.95,
             beat_phase: 0.4,
             confidence: 0.24,
@@ -5232,6 +5262,8 @@ mod tests {
 
         // 3:2 伪峰（伊斯坦堡：曲首 105.95、曲尾 158.75、曲尾置信略高）同样保留曲首。
         let head_3_2 = TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 105.95,
             confidence: 0.24,
             beat_phase: 0.1,
@@ -5241,6 +5273,8 @@ mod tests {
             downbeat_confidence: 0.0,
         };
         let tail_3_2 = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 158.75,
             beat_phase: 0.2,
             confidence: 0.30,
@@ -5636,6 +5670,8 @@ mod tests {
     #[test]
     fn cut_beat_target_waits_for_tail_window_and_picks_last_beat() {
         let grid = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 120.0,
             beat_phase: 0.0,
             confidence: 0.5,
@@ -5656,6 +5692,8 @@ mod tests {
         assert_close(target, 100.05, 1e-9, "late immediate");
         // 网格不可靠时安全退回当前位置。
         let weak = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 120.0,
             beat_phase: 0.0,
             confidence: 0.0,
@@ -5666,6 +5704,8 @@ mod tests {
         assert_close(target, 99.3, 1e-9, "weak immediate");
         // 可听曲尾早于首拍时同样退回当前位置。
         let delayed = BeatGrid {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm: 120.0,
             beat_phase: 0.25,
             confidence: 0.5,
@@ -5695,6 +5735,8 @@ mod tests {
     #[test]
     fn phrase_boundary_target_picks_last_phrase_or_downbeat_near_tail() {
         let grid = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 120.0,
             beat_phase: 0.0,
             confidence: 0.6,
@@ -5711,6 +5753,8 @@ mod tests {
         assert_close(target, 112.0, 1e-9, "last downbeat before deadline");
 
         let weak = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             downbeat_confidence: 0.0,
             ..grid
         };
@@ -5718,8 +5762,145 @@ mod tests {
     }
 
     #[test]
+    fn phrase_boundary_target_adapts_to_waltz_and_six_eight_meters() {
+        let waltz = BeatGrid {
+            beats_per_bar: 3,
+            phrase_bars: 4,
+            bpm: 120.0,
+            beat_phase: 0.0,
+            confidence: 0.6,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        // 3/4：小节 1.5s，四小节乐句 6s；deadline 113s → 最后乐句 108s、最后强拍 112.5s。
+        let phrase = phrase_boundary_target(&waltz, 90.0, 24.0, waltz.phrase_beats(), 1.0)
+            .expect("waltz phrase");
+        assert_close(phrase, 108.0, 1e-9, "waltz phrase before deadline");
+        let downbeat =
+            phrase_boundary_target(&waltz, 90.0, 24.0, waltz.bar_beats(), 1.0).expect("waltz bar");
+        assert_close(downbeat, 112.5, 1e-9, "waltz downbeat before deadline");
+
+        let six_eight = BeatGrid {
+            beats_per_bar: 6,
+            phrase_bars: 4,
+            bpm: 120.0,
+            beat_phase: 0.25,
+            confidence: 0.6,
+            downbeat_index: 1,
+            downbeat_confidence: 0.5,
+        };
+        // 6/8 六个脉冲一拍 0.5s：小节 3s、四小节 12s；强拍基准 0.25 + 0.5 = 0.75s。
+        assert_eq!(six_eight.phrase_beats(), 24);
+        let phrase = phrase_boundary_target(&six_eight, 90.0, 24.0, six_eight.phrase_beats(), 1.0)
+            .expect("6/8 phrase");
+        assert_close(phrase, 108.75, 1e-9, "6/8 phrase before deadline");
+        let downbeat = phrase_boundary_target(&six_eight, 90.0, 24.0, six_eight.bar_beats(), 1.0)
+            .expect("6/8 bar");
+        assert_close(downbeat, 111.75, 1e-9, "6/8 downbeat before deadline");
+
+        // 自适应 2 小节乐句在 4/4 下按 8 拍而不是固定 16 拍。
+        let two_bar = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 2,
+            bpm: 120.0,
+            beat_phase: 0.0,
+            confidence: 0.6,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        let phrase = phrase_boundary_target(&two_bar, 90.0, 24.0, two_bar.phrase_beats(), 1.0)
+            .expect("two-bar phrase");
+        assert_close(phrase, 112.0, 1e-9, "two-bar phrase before deadline");
+    }
+
+    #[test]
+    fn beat_phrase_plan_uses_detected_meter_and_phrase_stride() {
+        let current = TrackAnalysis {
+            beats_per_bar: 3,
+            phrase_bars: 4,
+            bpm: 120.0,
+            confidence: 0.6,
+            beat_phase: 0.0,
+            first_audible: 0.0,
+            strong_entry: 0.0,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        let next = TrackAnalysis {
+            beats_per_bar: 3,
+            phrase_bars: 4,
+            bpm: 120.0,
+            confidence: 0.6,
+            beat_phase: 0.25,
+            first_audible: 0.25,
+            strong_entry: 0.25,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        let planned = plan_mode_transition(
+            AutoMixMode::BeatPhrase,
+            Some(&current),
+            None,
+            Some(&next),
+            None,
+            0.0,
+            0.0,
+        );
+        assert_eq!(planned.plan.mode, AutoMixMode::BeatPhrase);
+        assert_eq!(planned.plan.fallback_reason, None);
+        assert_close(
+            planned.plan.start_offset_b,
+            next.phrase_entry_offset().0,
+            1e-9,
+            "next phrase entry",
+        );
+        match planned.wait_beat {
+            Some(BeatWait::Phrase { grid, stride }) => {
+                assert_eq!(grid.beats_per_bar, 3);
+                assert_eq!(grid.phrase_bars, 4);
+                assert_eq!(stride, 12);
+            }
+            other => panic!("expected waltz phrase wait, got {other:?}"),
+        }
+
+        let six_eight_current = TrackAnalysis {
+            beats_per_bar: 6,
+            phrase_bars: 4,
+            bpm: 120.0,
+            confidence: 0.6,
+            beat_phase: 0.25,
+            first_audible: 0.25,
+            strong_entry: 0.25,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        let six_eight_next = TrackAnalysis {
+            beat_phase: 0.25,
+            ..six_eight_current.clone()
+        };
+        let planned = plan_mode_transition(
+            AutoMixMode::BeatPhrase,
+            Some(&six_eight_current),
+            None,
+            Some(&six_eight_next),
+            None,
+            0.0,
+            0.0,
+        );
+        match planned.wait_beat {
+            Some(BeatWait::Phrase { grid, stride }) => {
+                assert_eq!(grid.beats_per_bar, 6);
+                assert_eq!(stride, 24);
+            }
+            other => panic!("expected 6/8 phrase wait, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn cut_sweep_start_target_aligns_cut_on_beat_near_audible_end() {
         let grid = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 120.0,
             beat_phase: 0.25,
             confidence: 0.6,
@@ -5736,6 +5917,8 @@ mod tests {
         let late = cut_sweep_start_target(&grid, 99.7, 0.3, 1.5).expect("late start");
         assert_close(late, 99.7, 1e-9, "late immediate");
         let weak = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             confidence: 0.0,
             ..grid
         };
@@ -5769,6 +5952,8 @@ mod tests {
     #[test]
     fn beat_aligned_entry_aligns_reliable_next_or_uses_first_audible() {
         let current = TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 120.0,
             confidence: 0.4,
             beat_phase: 0.1,
@@ -5778,6 +5963,8 @@ mod tests {
             downbeat_confidence: 0.0,
         };
         let next = TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 100.0,
             confidence: 0.5,
             beat_phase: 0.25,
@@ -5797,6 +5984,8 @@ mod tests {
         );
         // 下一首低置信度：仍直切当前曲拍点，但下一首从首个可听点进入。
         let weak_next = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             confidence: 0.05,
             ..next.clone()
         };
@@ -5810,6 +5999,8 @@ mod tests {
         assert_close(none_next.start_offset, 0.9, 1e-9, "fallback offset");
         // 当前曲曲首不可靠且无可靠曲尾网格：整体回退短叠。
         let weak_current = TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             confidence: 0.05,
             ..current.clone()
         };
@@ -5819,6 +6010,8 @@ mod tests {
     #[test]
     fn long_blend_start_target_prefers_musical_boundary_near_target() {
         let grid = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 120.0,
             beat_phase: 0.0,
             confidence: 0.5,
@@ -5840,6 +6033,8 @@ mod tests {
         assert!(long_blend_start_target(&grid, 0.0, 0.5, 12.0, 1.0).is_none());
         // 无可靠强拍时退到普通拍点边界（每 0.5s 一拍）。
         let beat_only = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             downbeat_confidence: 0.0,
             ..grid
         };
@@ -5848,6 +6043,8 @@ mod tests {
         assert_close(target, 8.0, 1e-9, "beat boundary");
         // 网格不可靠则不等待。
         let weak = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             confidence: 0.0,
             ..grid
         };
@@ -5858,6 +6055,8 @@ mod tests {
     fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         let spec = AutoMixMode::SmoothLong.spec();
         let grid = BeatGrid {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm: 120.0,
             beat_phase: 0.0,
             confidence: 0.5,
@@ -5865,6 +6064,8 @@ mod tests {
             downbeat_confidence: 0.5,
         };
         let make_next = |bpm: f64| TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm,
             confidence: 0.5,
             beat_phase: 0.25,
@@ -6202,6 +6403,8 @@ mod tests {
 
     fn test_analysis(bpm: f64) -> TrackAnalysis {
         TrackAnalysis {
+            beats_per_bar: 4,
+            phrase_bars: 4,
             bpm,
             confidence: 0.9,
             beat_phase: 0.1,

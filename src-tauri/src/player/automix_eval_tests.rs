@@ -76,8 +76,9 @@ fn evaluate_one(path: &str) -> String {
                         "err".into(),
                     ),
                 };
+            let head_downbeat_conf = format!("{:.3}", head.downbeat_confidence);
             format!(
-                "EVAL\t{}\t{:.2}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "EVAL\t{}\t{:.2}\t{:.3}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 name,
                 head.bpm,
                 head.confidence,
@@ -88,11 +89,13 @@ fn evaluate_one(path: &str) -> String {
                 tail_confidence,
                 tail_phase,
                 head.downbeat_index,
-                format!("{:.3}", head.downbeat_confidence),
+                head_downbeat_conf,
                 tail_downbeat,
                 tail_downbeat_conf,
                 head_ms,
-                tail_ms
+                tail_ms,
+                head.beats_per_bar,
+                head.phrase_bars
             )
         }
         Err(error) => format!("EVAL\t{name}\tERROR\t{error}\t\t\t\t\t\t{head_ms}\t{tail_ms}"),
@@ -1372,6 +1375,8 @@ fn eval_model_plan_summary_contracts() {
 
     fn analysis(bpm: f64) -> TrackAnalysis {
         TrackAnalysis {
+            phrase_bars: 4,
+            beats_per_bar: 4,
             bpm,
             confidence: 0.95,
             beat_phase: 0.1,
@@ -1383,6 +1388,8 @@ fn eval_model_plan_summary_contracts() {
     }
 
     let grid = BeatGrid {
+        phrase_bars: 4,
+        beats_per_bar: 4,
         bpm: 128.0,
         beat_phase: 0.12,
         confidence: 0.95,
