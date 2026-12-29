@@ -693,3 +693,46 @@ describe('SongList 常驻隐藏态', () => {
     })
   })
 })
+
+describe('SongList 冷启动骨架屏交叉淡入', () => {
+  it('加载中显示骨架，数据就绪后真实列表立即挂载并保留短暂骨架浮层淡出', async () => {
+    const { container, rerender } = render(
+      <SongList
+        songs={[]}
+        isLoading
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+      />
+    )
+    expect(container.querySelector('.skeleton')).not.toBeNull()
+    expect(container.querySelector('.skeleton-crossfade-overlay')).toBeNull()
+
+    rerender(
+      <SongList
+        songs={makeSongs(2)}
+        isLoading={false}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={vi.fn()}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+      />
+    )
+    expect(container.querySelector('.skeleton-crossfade-in')).not.toBeNull()
+    expect(container.querySelector('.skeleton-crossfade-overlay')).not.toBeNull()
+    expect(container.querySelector('[data-song-list]')).not.toBeNull()
+
+    await waitFor(
+      () => {
+        expect(container.querySelector('.skeleton-crossfade-overlay')).toBeNull()
+      },
+      { timeout: 1200 }
+    )
+    expect(container.querySelector('.skeleton-crossfade-in')).toBeNull()
+  })
+})

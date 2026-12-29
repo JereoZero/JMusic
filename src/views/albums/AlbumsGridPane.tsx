@@ -15,6 +15,8 @@ import { prefetchArtistAvatars } from '../../hooks/useArtistAvatar'
 import { artistCoverPrefetchTargets, prefetchAlbumCovers } from '../../utils/albumCoverPrefetch'
 import { ALBUM_SORT_OPTIONS, type Album, type AlbumSortKey } from '../../utils/albums'
 import { ARTIST_SORT_OPTIONS, type Artist, type ArtistSortKey } from '../../utils/artists'
+import { useSkeletonCrossfade } from '../../hooks/useSkeletonCrossfade'
+import { cn } from '../../utils/cn'
 
 interface AlbumsGridPaneProps {
   mode: BrowseMode
@@ -91,6 +93,10 @@ export function AlbumsGridPane({
   albumContextMenuNode,
 }: AlbumsGridPaneProps) {
   const isArtists = mode === 'artists'
+  const currentGridItems = isArtists ? artists : albums
+  const showGridSkeleton = Boolean(isLoading) && currentGridItems.length === 0
+  const { leaving: gridSkeletonLeaving, finish: finishGridSkeletonCrossfade } =
+    useSkeletonCrossfade(showGridSkeleton, currentGridItems.length > 0)
 
   // 歌手页打开后后台低并发预热缺失头像（磁盘已有缓存的仅走一次快速 IPC）
   useEffect(() => {
@@ -197,101 +203,121 @@ export function AlbumsGridPane({
           </div>
         )}
 
-        {isArtists ? (
-          artists.length === 0 ? (
-            isLoading ? (
-              <GridSkeleton />
-            ) : (
-              <GridEmptyState
-                title="暂无歌手"
-                description="请添加音乐文件夹并扫描"
-                icon={<Users size={24} />}
-              />
-            )
-          ) : sortedArtists.length === 0 ? (
-            <GridEmptyState
-              title="没有找到匹配的歌手"
-              description="换个歌手名试试"
-              icon={<Users size={24} />}
-            />
-          ) : (
-            <VirtualCoverGrid
-              key="artists"
-              ref={gridRef}
-              items={sortedArtists}
-              itemKey={(artist) => artist.key}
-              ariaLabel="歌手列表"
-              onPrefetchWindowChange={handlePrefetchWindow}
-              renderItem={(artist, _index, preload) => (
-                <CoverCard
-                  locateKey={artist.key}
-                  motionKey={`artist:${artist.key}`}
-                  isLocateTarget={locatedKey === artist.key}
-                  locatePulseAlt={locatePulseSeq % 2 === 1}
-                  title={artist.name}
-                  subtitle={`${artist.songs.length} 首 · ${artist.albumCount} 张专辑`}
-                  ariaLabel={`查看歌手 ${artist.name} 的全部歌曲`}
-                  coverSong={artist.coverSong}
-                  fallbackIcon={ARTIST_FALLBACK_ICON}
-                  artistName={artist.name}
-                  customCoverSongPath={customCoverSongOf(artist)}
-                  preload={preload}
-                  onContextMenu={(e) => openArtistMenu(artist, e)}
-                  round
-                  isCurrent={currentArtistKeys.includes(artist.key)}
-                  isPlaying={isPlaying}
-                  primaryColor={primaryColor}
-                  onOpen={() => onOpenArtist(artist)}
+        <div className="relative flex-1 min-h-0 flex flex-col">
+          <div
+            className={cn(
+              'flex-1 min-h-0 flex flex-col',
+              gridSkeletonLeaving && 'skeleton-crossfade-in'
+            )}
+          >
+            {isArtists ? (
+              artists.length === 0 ? (
+                isLoading ? (
+                  <GridSkeleton />
+                ) : (
+                  <GridEmptyState
+                    title="暂无歌手"
+                    description="请添加音乐文件夹并扫描"
+                    icon={<Users size={24} />}
+                  />
+                )
+              ) : sortedArtists.length === 0 ? (
+                <GridEmptyState
+                  title="没有找到匹配的歌手"
+                  description="换个歌手名试试"
+                  icon={<Users size={24} />}
                 />
-              )}
-            />
-          )
-        ) : albums.length === 0 ? (
-          isLoading ? (
-            <GridSkeleton />
-          ) : (
-            <GridEmptyState
-              title="暂无专辑"
-              description="请添加音乐文件夹并扫描"
-              icon={<Disc3 size={24} />}
-            />
-          )
-        ) : sortedAlbums.length === 0 ? (
-          <GridEmptyState
-            title="没有找到匹配的专辑"
-            description="换个专辑名或歌手名试试"
-            icon={<Disc3 size={24} />}
-          />
-        ) : (
-          <VirtualCoverGrid
-            key="albums"
-            ref={gridRef}
-            items={sortedAlbums}
-            itemKey={(album) => album.key}
-            ariaLabel="专辑列表"
-            onPrefetchWindowChange={handlePrefetchWindow}
-            renderItem={(album, _index, preload) => (
-              <CoverCard
-                locateKey={album.key}
-                motionKey={`album:${album.key}`}
-                isLocateTarget={locatedKey === album.key}
-                locatePulseAlt={locatePulseSeq % 2 === 1}
-                title={album.name}
-                subtitle={`${album.artist} · ${album.songs.length} 首`}
-                ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}
-                coverSong={album.coverSong}
-                fallbackIcon={ALBUM_FALLBACK_ICON}
-                preload={preload}
-                onContextMenu={(e) => openAlbumMenu(album, e)}
-                round={false}
-                isCurrent={album.key === currentAlbumKey}
-                isPlaying={isPlaying}
-                primaryColor={primaryColor}
-                onOpen={() => onOpenAlbum(album)}
+              ) : (
+                <VirtualCoverGrid
+                  key="artists"
+                  ref={gridRef}
+                  items={sortedArtists}
+                  itemKey={(artist) => artist.key}
+                  ariaLabel="歌手列表"
+                  onPrefetchWindowChange={handlePrefetchWindow}
+                  renderItem={(artist, _index, preload) => (
+                    <CoverCard
+                      locateKey={artist.key}
+                      motionKey={`artist:${artist.key}`}
+                      isLocateTarget={locatedKey === artist.key}
+                      locatePulseAlt={locatePulseSeq % 2 === 1}
+                      title={artist.name}
+                      subtitle={`${artist.songs.length} 首 · ${artist.albumCount} 张专辑`}
+                      ariaLabel={`查看歌手 ${artist.name} 的全部歌曲`}
+                      coverSong={artist.coverSong}
+                      fallbackIcon={ARTIST_FALLBACK_ICON}
+                      artistName={artist.name}
+                      customCoverSongPath={customCoverSongOf(artist)}
+                      preload={preload}
+                      onContextMenu={(e) => openArtistMenu(artist, e)}
+                      round
+                      isCurrent={currentArtistKeys.includes(artist.key)}
+                      isPlaying={isPlaying}
+                      primaryColor={primaryColor}
+                      onOpen={() => onOpenArtist(artist)}
+                    />
+                  )}
+                />
+              )
+            ) : albums.length === 0 ? (
+              isLoading ? (
+                <GridSkeleton />
+              ) : (
+                <GridEmptyState
+                  title="暂无专辑"
+                  description="请添加音乐文件夹并扫描"
+                  icon={<Disc3 size={24} />}
+                />
+              )
+            ) : sortedAlbums.length === 0 ? (
+              <GridEmptyState
+                title="没有找到匹配的专辑"
+                description="换个专辑名或歌手名试试"
+                icon={<Disc3 size={24} />}
+              />
+            ) : (
+              <VirtualCoverGrid
+                key="albums"
+                ref={gridRef}
+                items={sortedAlbums}
+                itemKey={(album) => album.key}
+                ariaLabel="专辑列表"
+                onPrefetchWindowChange={handlePrefetchWindow}
+                renderItem={(album, _index, preload) => (
+                  <CoverCard
+                    locateKey={album.key}
+                    motionKey={`album:${album.key}`}
+                    isLocateTarget={locatedKey === album.key}
+                    locatePulseAlt={locatePulseSeq % 2 === 1}
+                    title={album.name}
+                    subtitle={`${album.artist} · ${album.songs.length} 首`}
+                    ariaLabel={`查看专辑 ${album.name}（${album.artist}）`}
+                    coverSong={album.coverSong}
+                    fallbackIcon={ALBUM_FALLBACK_ICON}
+                    preload={preload}
+                    onContextMenu={(e) => openAlbumMenu(album, e)}
+                    round={false}
+                    isCurrent={album.key === currentAlbumKey}
+                    isPlaying={isPlaying}
+                    primaryColor={primaryColor}
+                    onOpen={() => onOpenAlbum(album)}
+                  />
+                )}
               />
             )}
-          />
-        )}
+          </div>
+          {gridSkeletonLeaving && (
+            <div
+              className="skeleton-crossfade-overlay"
+              aria-hidden="true"
+              onAnimationEnd={(event) => {
+                if (event.animationName === 'skeleton-overlay-out') finishGridSkeletonCrossfade()
+              }}
+            >
+              <GridSkeleton />
+            </div>
+          )}
+        </div>
       </div>
       {artistContextMenuNode}
       {albumContextMenuNode}
