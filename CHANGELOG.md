@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.15.0 (2026-12-29)
+
+> 1.15.0 大版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-7 @ 648f77d2`（merge commit `142abf42`，基线 v1.14.8 `cf9defb`）。候选包含 3 号 `fa74085` 歌词 6 定稿 62B6、4 号 `3052f2d` Windows Mini 悬停交互层修复、5 号 `69bc2cd` / `8590978` / `4843c21` Aura 空曲库首启引导与右键菜单/弹窗基础边界拆分及入口/显示名收口。快照后提交（4 号 `8a8cbdb8`、5 号 `2e03ce7` 等）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 🎤 歌词
+
+- 歌词 6 定稿 62B6：60 系列收敛为唯一正式歌词 6（Pro / 标准版共用）。背景行 6.8° 轻 3D 后仰，当前行按 3 字小黏连续过渡带逐字扶正；扫光改为 114° 斜扫并随光边仅对字顶做 0.8% 纵向微涌，左右边界与基线稳定。
+- 取消样式 6 进度条下方的字号加减与快捷操作区；旧 6 子档偏好自动迁移为 `apple-css`（正式歌词 6）。
+
+### 🪟 Windows Mini
+
+- 将 Mini 悬停交互层与进度条从 `[data-mini-album-surface]` 迁出至缩放把手之上的独立交互浮层（`z-50`，`pointer-events-none` 穿透，仅按钮本身可命中）；缩放热区在按钮之外仍正常拖动缩放，返回键 / 喜欢键悬停与点击反馈恢复，不改变现有视觉。
+
+### ✨ Aura (Beta)
+
+- 空曲库首启：Mini 无当前歌曲且曲库为空时显示「选择音乐文件夹」，点击调用系统目录选择器选择主音乐文件夹并静默扫描；已有曲库但无当前歌曲时显示「播放本地音乐」，点击切到本地音乐歌单开始播放。
+- Aura Mini 右键菜单与弹窗从共享代码完全迁出到 `src/aura/mini/`：新增 Aura 专属原生两级菜单、Windows 弹窗面板、兜底菜单与 popup host；共享 `SongContextMenu` / `MiniPopupView` 等移除 Aura 分支，通过 `@edition-mini-menu` 版次别名在标准 / Pro / Aura 之间隔离。
+- Aura HTML 入口归位到 `src/aura/htmlEntry.ts`；应用显示名改为各版次 profile 独立提供（标准 `JlocalMusic`、Pro `JlocalMusic Pro (Beta)`、Aura `Aura (Beta)`），`SettingsAboutSection` 统一读取 `EDITION_PROFILE.displayName`。
+
+### ✅ 验证与版本
+
+- 9号大检查（候选树 `648f77d2`）：前端标准版 2130 passed / 16 skipped，Pro 2140 passed / 6 skipped，Aura 2131 passed / 15 skipped；三套 build 均通过；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 510 / Pro 655 / Aura 510 passed，0 failed）通过；标准 / Pro 隔离界面冒烟通过。Aura 独立实机与歌词 62B6 观感为剩余人工确认项。
+- 本地复验（版本与文档同步后）：`npm run check` 通过（254 通过 / 1 跳过文件，2130 passed / 16 skipped）；`npm run check:pro` 通过（255 文件，2140 passed / 6 skipped）；`npm run check:aura` 通过（254 通过 / 1 跳过文件，2131 passed / 15 skipped）；`git diff --check` 通过。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.0`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.14.8 (2026-12-29)
 
 > 1.14.8 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-6 @ 3715615`（merge commit `bcc01fd`，基线 v1.14.7 `e25c50a`）。候选包含 4 号 Mac 原生 Mini 悬停与歌词阴影 B 稳边同步、5 号 Aura Mini 两级右键菜单与歌单/设置动作，以及 Pro 构建跳过仅标准/Aura 适用的 6-1 歌词样式用例的测试口径修正。快照后提交（3 号 `fa74085`、5 号 `d2aab17`、6 号 `9cf2ee2`、7 号 `c57445e`、8 号 `06d1f27` 等）未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

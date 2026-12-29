@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.8** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.0** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,12 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.15.0 (2026-12-29)
+
+- Lyrics Style 6 finalized: Style 6 variants converge into the single official Style 6 (shared by Standard and Pro), with 6.8° light 3D recline on background lines, a 3-character continuous transition band that straightens the current line character by character, a 114° diagonal sweep and a subtle top-edge bloom; the font-size and shortcut controls below the progress bar are removed, and old Style 6 sub-variant preferences migrate automatically.
+- Windows Mini: fixed the Return and Like buttons being blocked by the resize hot zone, restoring hover and click feedback.
+- Aura (Beta): empty libraries show a Choose Music Folder action in Mini on first launch and start playing local music after selection; libraries with music get a direct Play Local Music action; the app display name is unified as Aura (Beta).
 
 ### v1.14.8 (2026-12-29)
 
