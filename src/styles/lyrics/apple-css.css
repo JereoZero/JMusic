@@ -111,9 +111,16 @@
 .lyrics-apple-backdrop-blob {
   position: absolute;
   border-radius: 999px;
-  filter: blur(96px);
   opacity: 0.68;
-  mix-blend-mode: screen;
+  /* 以径向透明遮罩模拟柔光扩散，不再对大面积元素使用 filter: blur + mix-blend-mode：
+     WebView2/Chromium 分块光栅化大面积 blur 时会在切换 / 快速连续切歌时露出横竖拼接缝。 */
+  -webkit-mask-image: radial-gradient(
+    circle at center,
+    #000 0%,
+    rgba(0, 0, 0, 0.78) 34%,
+    transparent 72%
+  );
+  mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, 0.78) 34%, transparent 72%);
 }
 
 .lyrics-apple-backdrop-blob-a {

@@ -50,7 +50,29 @@ describe('AppleBackdrop', () => {
     )
   })
 
-  it('封面与配色分两步到达时保留三层做嵌套淡入，不提前丢掉仍在显示的旧场景', async () => {
+  it('同一首歌的颜色平滑帧只原地更新当前场景，不逐帧叠加新层', () => {
+    const { rerender, container } = render(
+      <AppleBackdrop
+        coverSrc="OLD"
+        coverWash={wash('#ff0000', '#aa0000', '#220000')}
+        panelColor="#101010"
+      />
+    )
+    expect(container.querySelectorAll('.lyrics-apple-backdrop-scene')).toHaveLength(1)
+
+    for (const color of ['#cc2200', '#992200', '#552200', '#220000']) {
+      rerender(
+        <AppleBackdrop coverSrc="OLD" coverWash={wash(color, color, color)} panelColor="#101010" />
+      )
+    }
+    const scenes = Array.from(container.querySelectorAll('.lyrics-apple-backdrop-scene'))
+    expect(scenes).toHaveLength(1)
+    const blobA = scenes[0].querySelector('.lyrics-apple-backdrop-blob-a') as HTMLElement
+    expect(blobA.getAttribute('style')).toContain('rgb(34, 0, 0)')
+    expect(scenes[0].className).not.toContain('is-entering')
+  })
+
+  it('封面与配色分两步到达时，新场景原地吸收配色更新而不额外叠层', async () => {
     const { rerender, container } = render(
       <AppleBackdrop
         coverSrc="OLD"
@@ -60,8 +82,8 @@ describe('AppleBackdrop', () => {
     )
     rerender(
       <AppleBackdrop
-        coverSrc="OLD"
-        coverWash={wash('#00ff00', '#00aa00', '#002200')}
+        coverSrc="NEW"
+        coverWash={wash('#ff0000', '#aa0000', '#220000')}
         panelColor="#101010"
       />
     )
@@ -73,14 +95,12 @@ describe('AppleBackdrop', () => {
       />
     )
     const scenes = Array.from(container.querySelectorAll('.lyrics-apple-backdrop-scene'))
-    expect(scenes).toHaveLength(3)
+    expect(scenes).toHaveLength(2)
     expect(scenes[0].querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,OLD')
-    expect(scenes[1].querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,OLD')
-    expect(scenes[2].querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,NEW')
-    expect(scenes[2].className).toContain('is-entering')
-    // 中间片段的入场动画必须保留：后续场景入栈时若移除 is-entering，中间层会从半透明瞬间跳到 opacity:1，造成背景突跳
+    expect(scenes[1].querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,NEW')
     expect(scenes[1].className).toContain('is-entering')
-    expect(scenes[0].className).not.toContain('is-entering')
+    const blobA = scenes[1].querySelector('.lyrics-apple-backdrop-blob-a') as HTMLElement
+    expect(blobA.getAttribute('style')).toContain('rgb(0, 0, 255)')
 
     await waitFor(
       () => {
@@ -94,7 +114,7 @@ describe('AppleBackdrop', () => {
     )
   })
 
-  it('连续多步更新时保留最底层旧场景直到最后一次更新后清理，避免露出深色底', async () => {
+  it('快速连续切歌只保留初始底层与最新目标场景，中间歌曲不排队回放', async () => {
     const { rerender, container } = render(
       <AppleBackdrop
         coverSrc="OLD"
@@ -112,10 +132,13 @@ describe('AppleBackdrop', () => {
       )
     }
     const scenes = Array.from(container.querySelectorAll('.lyrics-apple-backdrop-scene'))
-    expect(scenes).toHaveLength(4)
+    expect(scenes).toHaveLength(2)
     expect(scenes[0].querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,OLD')
     expect(scenes[0].className).not.toContain('is-entering')
-    expect(scenes[3].className).toContain('is-entering')
+    expect(scenes[1].querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,NEW')
+    expect(scenes[1].className).toContain('is-entering')
+    expect(container.textContent).not.toContain('M1')
+    expect(container.textContent).not.toContain('M2')
 
     await waitFor(
       () => {
