@@ -11,8 +11,8 @@ use std::time::Instant;
 use rayon::prelude::*;
 
 use super::automix::{
-    effective_overlap_secs_min, filter_handoff_gain, filter_sweep_cutoff_to, plan_mode_summary,
-    AutoMixMode, TransitionLoudness,
+    effective_overlap_secs_min, filter_handoff_gain, filter_handoff_overlap_secs,
+    filter_sweep_cutoff_to, plan_mode_summary, AutoMixMode, TransitionLoudness,
 };
 use super::automix_analysis::{
     analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness,
@@ -460,10 +460,22 @@ fn eval_automix_render_filter_handoff() {
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(20)
         .max(1);
-    let overlap_secs = std::env::var("AUTOMIX_RENDER_OVERLAP_SECS")
+    let mode = std::env::var("AUTOMIX_RENDER_MODE")
         .ok()
-        .and_then(|value| value.parse::<f64>().ok())
-        .unwrap_or(0.25);
+        .map(|value| AutoMixMode::parse(&value))
+        .filter(|mode| {
+            matches!(
+                mode,
+                AutoMixMode::Filter
+                    | AutoMixMode::FilterFast
+                    | AutoMixMode::FilterLight
+                    | AutoMixMode::CutSweep
+            )
+        })
+        .unwrap_or(AutoMixMode::Filter);
+    let overlap_override = std::env::var("AUTOMIX_RENDER_OVERLAP_SECS")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok());
     let text = std::fs::read_to_string(&list_path).expect("read library list");
     let files: Vec<PathBuf> = text
         .lines()
@@ -511,7 +523,7 @@ fn eval_automix_render_filter_handoff() {
                 let tail_grid = analyze_tail_beat(&a_str).ok().flatten();
                 let loudness = TransitionLoudness::new(a_tail, b_head)?;
                 let summary = plan_mode_summary(
-                    AutoMixMode::Filter,
+                    mode,
                     Some(&a_analysis),
                     tail_grid,
                     Some(&b_analysis),
@@ -533,6 +545,8 @@ fn eval_automix_render_filter_handoff() {
                     tuning.min_overlap_secs,
                 );
                 let (sweep_secs, handoff_secs) = tuning.phases(total_overlap);
+                let overlap_secs = overlap_override
+                    .unwrap_or_else(|| filter_handoff_overlap_secs(mode, handoff_secs));
                 let sim_rate = a_info.sample_rate.max(b_info.sample_rate) as f64;
                 let tail_frames_native = ((sweep_secs + handoff_secs) * sr_a).ceil() as usize;
                 let audible_end_frame = ((audible_end_secs * sr_a).round() as usize)
@@ -587,7 +601,8 @@ fn eval_automix_render_filter_handoff() {
                     },
                 );
                 Some(format!(
-                    "RENDER_FILTER {} -> {} sweep={:.2} handoff={:.2} floor={:.0} overlap={:.2} seq_ref={:.1}dB seq_valley={:.2}dB seq_low={}ms ov_valley={:.2}dB ov_low={}ms delta_valley={:+.2}dB seq_peak={:.3} ov_peak={:.3} seq_clips={} ov_clips={} seq_step={:.4} ov_step={:.4} release={:?}",
+                    "RENDER_FILTER mode={} {} -> {} sweep={:.2} handoff={:.2} floor={:.0} overlap={:.2} seq_ref={:.1}dB seq_valley={:.2}dB seq_low={}ms ov_valley={:.2}dB ov_low={}ms delta_valley={:+.2}dB seq_peak={:.3} ov_peak={:.3} seq_clips={} ov_clips={} seq_step={:.4} ov_step={:.4} release={:?}",
+                    mode.as_str(),
                     a_path.file_name().and_then(|value| value.to_str()).unwrap_or("?"),
                     b_path.file_name().and_then(|value| value.to_str()).unwrap_or("?"),
                     sweep_secs,
@@ -658,9 +673,12 @@ fn eval_automix_render_filter_handoff() {
         values[values.len() / 2]
     };
     println!(
-        "RENDER_FILTER_SUMMARY pairs={} overlap={:.2}s seq_valley_median={:.2}dB ov_valley_median={:.2}dB seq_low_median={:.0}ms ov_low_median={:.0}ms elapsed={:.1}s",
+        "RENDER_FILTER_SUMMARY mode={} pairs={} overlap={} seq_valley_median={:.2}dB ov_valley_median={:.2}dB seq_low_median={:.0}ms ov_low_median={:.0}ms elapsed={:.1}s",
+        mode.as_str(),
         results.len(),
-        overlap_secs,
+        overlap_override
+            .map(|value| format!("{value:.2}s"))
+            .unwrap_or_else(|| "auto".to_string()),
         median(&mut seq_valleys),
         median(&mut ov_valleys),
         median(&mut seq_low),

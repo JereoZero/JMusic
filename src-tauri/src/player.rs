@@ -267,10 +267,10 @@ impl AudioPlayer {
         if let Some(built) = built {
             #[cfg(feature = "pro-formats")]
             {
-                let (manager, filter, limiter) = built.into_parts();
+                let (manager, filters, limiter) = built.into_parts();
                 let decks = manager.deck_vocal_handles();
                 initial_manager = Some(manager);
-                initial_handles = Some((filter, limiter, decks));
+                initial_handles = Some((filters, limiter, decks));
             }
             #[cfg(not(feature = "pro-formats"))]
             {
@@ -298,8 +298,8 @@ impl AudioPlayer {
         let automix = AutoMixShared::with_database(db.clone());
         let settlement = PlaySettlement::new(db, app_handle.clone());
         #[cfg(feature = "pro-formats")]
-        if let Some((filter, limiter, decks)) = initial_handles {
-            automix.replace_output_handles(filter, limiter, decks);
+        if let Some((filters, limiter, decks)) = initial_handles {
+            automix.replace_output_handles(filters, limiter, decks);
         }
 
         // 启动进度循环 task：事件驱动唤醒 + 检测播放完成 + 仅 Playing 定期 emit + gapless 调度/衔接
@@ -849,10 +849,10 @@ impl AudioPlayer {
                 Ok(built) => {
                     #[cfg(feature = "pro-formats")]
                     {
-                        let (manager, filter, limiter) = built.into_parts();
+                        let (manager, filters, limiter) = built.into_parts();
                         let decks = manager.deck_vocal_handles();
                         *manager_guard = Some(manager);
-                        self.automix.replace_output_handles(filter, limiter, decks);
+                        self.automix.replace_output_handles(filters, limiter, decks);
                     }
                     #[cfg(not(feature = "pro-formats"))]
                     {
@@ -1627,13 +1627,13 @@ impl AudioPlayer {
             }
             #[cfg(feature = "pro-formats")]
             if let Some(built) = new_manager.take() {
-                let (manager, filter, limiter) = built.into_parts();
+                let (manager, filters, limiter) = built.into_parts();
                 let decks = manager.deck_vocal_handles();
                 {
                     let mut manager_guard = self.manager.lock().await;
                     *manager_guard = Some(manager);
                 }
-                self.automix.replace_output_handles(filter, limiter, decks);
+                self.automix.replace_output_handles(filters, limiter, decks);
             }
             #[cfg(not(feature = "pro-formats"))]
             {

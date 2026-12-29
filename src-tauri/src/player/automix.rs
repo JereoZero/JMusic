@@ -46,7 +46,7 @@ use super::automix_producer::{
     PRODUCER_ANALYZE_BATCH,
 };
 use super::gapless::{GaplessState, PreparedNext};
-use super::output::{AudioEngine, DeckVocalHandle};
+use super::output::{AudioEngine, DeckFilterHandle, DeckVocalHandle};
 use super::settlement::PlaySettlement;
 use super::state::{effective_decibels, PlaybackState, PlayerState};
 
@@ -1085,6 +1085,29 @@ pub(crate) fn filter_handoff_gain(progress: f64) -> f64 {
     0.5 * (1.0 + (std::f64::consts::PI * p).cos())
 }
 
+/// 滤波交接短重叠上限（秒）：离线渲染 harness 实测 0.5s 可把 Filter 3-1 能量谷中位从
+/// -89.9dB 抬到 +0.9dB，16/19 对达到 ≥ -12dB。
+const FILTER_HANDOFF_OVERLAP_MAX_SECS: f64 = 0.5;
+/// 短重叠最多占交接淡出时长的比例，避免快速档 3-2 的 0.4–0.8s 交接被重叠占满。
+const FILTER_HANDOFF_OVERLAP_FRACTION: f64 = 0.5;
+/// 小于该值的重叠视为无意义，直接走原顺序交接。
+const FILTER_HANDOFF_OVERLAP_MIN_SECS: f64 = 0.05;
+
+/// 滤波交接的短重叠时长（秒）：新曲保持 `start_offset_b` 不变，在旧曲淡出结束前提前进入
+/// 并以同长 raised-cosine 淡入（强起音相应提前）。4-2 短扫切仍需严格对齐拍点，不参与短重叠。
+pub(crate) fn filter_handoff_overlap_secs(mode: AutoMixMode, handoff_secs: f64) -> f64 {
+    if mode == AutoMixMode::CutSweep || !handoff_secs.is_finite() || handoff_secs <= 0.0 {
+        return 0.0;
+    }
+    (handoff_secs * FILTER_HANDOFF_OVERLAP_FRACTION).clamp(0.0, FILTER_HANDOFF_OVERLAP_MAX_SECS)
+}
+
+/// 新曲在短重叠期内的入场增益：从静默按 raised-cosine 平滑升到目标音量。
+pub(crate) fn filter_overlap_entry_gain(progress: f64) -> f64 {
+    let p = progress.clamp(0.0, 1.0);
+    0.5 * (1.0 - (std::f64::consts::PI * p).cos())
+}
+
 /// 3-3 轻量长扫的两个阶段时长（秒）：长扫频占大部分窗口，保留 1.8–2.4 秒较长交接。
 pub(crate) fn filter_light_phases(total_overlap: f64) -> (f64, f64) {
     let total = total_overlap.max(0.4);
@@ -1359,8 +1382,9 @@ pub struct AutoMixShared {
     prewarm_progress: Mutex<AutoMixPrewarmProgress>,
     /// 预取批次代数：每次准备下一首或切换档位递增，使尚未开始的旧预取任务自动放弃。
     prefetch_epoch: AtomicU64,
-    /// Pro 版主轨低通滤波器句柄；正常播放时保持纯干声（Mix::DRY）。
-    filter: StdMutex<Option<FilterHandle>>,
+    /// Pro 版两条 Deck 的独立低通滤波句柄；常规播放时各自保持纯干声（Mix::DRY），
+    /// AutoMix 滤波交接只自动化旧曲所在 Deck。
+    deck_filters: StdMutex<Option<[DeckFilterHandle; 2]>>,
     /// Pro 版主轨过渡期峰值限幅器句柄；仅在 AutoMix 双轨等功率交叉期间启用。
     limiter: StdMutex<Option<AutoMixLimiterHandle>>,
     /// Pro 版两条 Deck 的旧曲人声频段均衡句柄；仅对旧曲所在 Deck 自动化。
@@ -1415,7 +1439,7 @@ impl AutoMixShared {
             prewarm_epoch: AtomicU64::new(0),
             prewarm_progress: Mutex::new(AutoMixPrewarmProgress::idle()),
             prefetch_epoch: AtomicU64::new(0),
-            filter: StdMutex::new(None),
+            deck_filters: StdMutex::new(None),
             limiter: StdMutex::new(None),
             deck_vocals: StdMutex::new(None),
             schedule_timing: StdMutex::new(ScheduleTimingStats::default()),
@@ -1444,17 +1468,17 @@ impl AutoMixShared {
         }
     }
 
-    /// 安装/替换主轨滤波、过渡期峰值限幅句柄与两条 Deck 的人声均衡句柄
+    /// 安装/替换两条 Deck 的独立低通、过渡期峰值限幅句柄与人声均衡句柄
     /// （音频管理器初始化或切换输出设备时调用）。
     pub(crate) fn replace_output_handles(
         &self,
-        filter: FilterHandle,
+        filters: [DeckFilterHandle; 2],
         limiter: AutoMixLimiterHandle,
         decks: [DeckVocalHandle; 2],
     ) {
         {
-            let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
-            *guard = Some(filter);
+            let mut guard = self.deck_filters.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = Some(filters);
         }
         {
             let mut guard = self.limiter.lock().unwrap_or_else(|e| e.into_inner());
@@ -1491,14 +1515,16 @@ impl AutoMixShared {
         }
     }
 
-    fn with_filter<R>(&self, f: impl FnOnce(&mut FilterHandle) -> R) -> Option<R> {
-        let mut guard = self.filter.lock().unwrap_or_else(|e| e.into_inner());
-        guard.as_mut().map(f)
+    fn with_filter<R>(&self, deck: u8, f: impl FnOnce(&mut FilterHandle) -> R) -> Option<R> {
+        let guard = self.deck_filters.lock().unwrap_or_else(|e| e.into_inner());
+        let handles = guard.as_ref()?;
+        let handle = handles.get(usize::from(deck))?;
+        handle.with(f)
     }
 
-    /// 恢复纯干声直通：取消扫频/切歌/seek 后不留下滤波残留。
-    pub(crate) fn reset_filter(&self) {
-        self.with_filter(|fh| {
+    /// 恢复单条 Deck 为纯干声直通：取消扫频/切歌/seek 后不留下滤波残留。
+    fn reset_deck_filter(&self, deck: u8) {
+        self.with_filter(deck, |fh| {
             fh.set_mode(FilterMode::LowPass);
             fh.set_cutoff(FILTER_OPEN_HZ, Tween::default());
             fh.set_resonance(0.0, Tween::default());
@@ -1506,8 +1532,14 @@ impl AutoMixShared {
         });
     }
 
-    fn begin_filter_sweep(&self, tuning: FilterTuning) {
-        self.with_filter(|fh| {
+    /// 恢复两条 Deck 为纯干声直通：取消过渡、切歌、seek、停止或滤波交接收尾时调用。
+    pub(crate) fn reset_filter(&self) {
+        self.reset_deck_filter(0);
+        self.reset_deck_filter(1);
+    }
+
+    fn begin_filter_sweep(&self, deck: u8, tuning: FilterTuning) {
+        self.with_filter(deck, |fh| {
             fh.set_mode(FilterMode::LowPass);
             fh.set_cutoff(FILTER_OPEN_HZ, Tween::default());
             fh.set_resonance(tuning.resonance_start, Tween::default());
@@ -1515,7 +1547,7 @@ impl AutoMixShared {
         });
     }
 
-    fn update_filter_sweep(&self, progress: f64, tuning: FilterTuning) {
+    fn update_filter_sweep(&self, deck: u8, progress: f64, tuning: FilterTuning) {
         let p = progress.clamp(0.0, 1.0);
         let cutoff = filter_sweep_cutoff_to(p, tuning.cutoff_floor_hz);
         let resonance =
@@ -1524,7 +1556,7 @@ impl AutoMixShared {
             duration: TICK,
             ..Default::default()
         };
-        self.with_filter(|fh| {
+        self.with_filter(deck, |fh| {
             fh.set_cutoff(cutoff, tween);
             fh.set_resonance(resonance, tween);
         });
@@ -3402,6 +3434,171 @@ async fn finish_controller_wait(
     }
 }
 
+/// 短重叠入场成功后返回给 `run_filter_transition` 的运行时信息。
+struct FilterOverlapEntry {
+    gain_b: f64,
+    trim_db: f64,
+    start_offset: f64,
+    old_deck: u8,
+}
+
+/// 在滤波交接尾段提前把下一首放到另一条 Deck 上静音起播并提升为当前句柄：
+/// 旧曲移入 `runtime.outgoing` 继续在旧 Deck 低通淡出，新曲在自身 Deck 保持干声并按
+/// 重叠期 raised-cosine 淡入。这里只负责起播与状态提升，逐帧音量由外层交接循环驱动。
+#[allow(clippy::too_many_arguments)]
+async fn start_filter_overlap_entry(
+    ctx: &AutoMixControllerContext,
+    generation: u64,
+    source_path: &str,
+    mode: AutoMixMode,
+    entry_offset: f64,
+    loudness: Option<TransitionLoudness>,
+    trailing_silence: f64,
+) -> Result<FilterOverlapEntry, String> {
+    let _play_guard = ctx.play_lock.lock().await;
+    if ctx.automix.generation() != generation {
+        return Err("transition superseded".to_string());
+    }
+    let plan =
+        TransitionPlan::from_spec(mode, mode.spec(), entry_offset, loudness, trailing_silence)
+            .with_overlap(
+                MIN_FILTER_HANDOFF_SECS,
+                MIN_FILTER_HANDOFF_SECS,
+                entry_offset,
+            );
+    let mut handle_guard = ctx.handle.lock().await;
+    let mut g = ctx.gapless.lock().await;
+    let Some(prepared) = g.prepared.take() else {
+        return Err("no prepared next track".to_string());
+    };
+    let (app_state, duration) = {
+        let st = ctx.state.read().await;
+        (st.state, st.duration)
+    };
+    if app_state != PlaybackState::Playing {
+        g.prepared = Some(prepared);
+        return Err("player not playing".to_string());
+    }
+    let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
+    let gain_a = g.current_gain_db;
+    let PreparedNext {
+        source_path: next_source_path,
+        playback_path: next_playback_path,
+        sound: next_sound,
+        duration: next_duration,
+        gain_db: gain_b,
+    } = prepared;
+    let start_offset = if plan.start_offset_b < 0.02
+        || next_duration
+            .map(|d| plan.start_offset_b >= (d - 2.0).max(0.0))
+            .unwrap_or(false)
+    {
+        0.0
+    } else {
+        plan.start_offset_b
+    };
+    let mix = plan
+        .loudness
+        .map(|loudness| TransitionMix::from_profiles(loudness, gain_a, gain_b));
+    let trim_db = mix
+        .map(|mix| dry_entry_match_db(mix.match_db))
+        .unwrap_or(0.0);
+    let mut manager_guard = ctx.manager.lock().await;
+    let Some(manager) = manager_guard.as_mut() else {
+        g.prepared = Some(PreparedNext {
+            source_path: next_source_path,
+            playback_path: next_playback_path,
+            sound: next_sound,
+            duration: next_duration,
+            gain_db: gain_b,
+        });
+        return Err("no audio output manager".to_string());
+    };
+    let play_result = manager.play_on_other_deck(
+        next_sound
+            .volume(Decibels::SILENCE)
+            .start_position(PlaybackPosition::Seconds(start_offset))
+            .playback_rate(PlaybackRate(plan.rate_b)),
+    );
+    let (mut next_handle, new_deck, old_deck) = match play_result {
+        Ok((handle, new_deck, old_deck)) => (handle, new_deck, old_deck),
+        Err(e) => {
+            drop(manager_guard);
+            notify_prepare_failed(ctx, &next_source_path);
+            return Err(format!("play next failed: {e}"));
+        }
+    };
+    drop(manager_guard);
+    let Some(outgoing_handle) = handle_guard.take() else {
+        next_handle.stop(Tween::default());
+        notify_prepare_failed(ctx, &next_source_path);
+        return Err("no current sound handle".to_string());
+    };
+    *handle_guard = Some(next_handle);
+    g.apply_promoted_track(next_playback_path, gain_b);
+    g.stop_scheduled();
+    ctx.settlement
+        .advance_session(duration.unwrap_or(position), &next_source_path);
+    ctx.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+    {
+        let mut st = ctx.state.write().await;
+        st.state = PlaybackState::Playing;
+        st.position = start_offset;
+        st.duration = next_duration;
+    }
+    drop(handle_guard);
+    drop(g);
+    let _ = ctx.app_handle.emit(
+        "automix_advanced",
+        serde_json::json!({
+            "path": next_source_path,
+            "duration": next_duration.unwrap_or(0.0),
+            "position": start_offset,
+            "mode": plan.mode.as_str(),
+            "direction": plan.direction.as_str(),
+            "shape": plan.shape.as_str(),
+            "fallback": plan.fallback_reason
+        }),
+    );
+    let _ = ctx.app_handle.emit(
+        "playback_progress",
+        serde_json::json!({
+            "position": start_offset,
+            "duration": next_duration.unwrap_or(0.0)
+        }),
+    );
+    {
+        let mut rt = ctx.automix.runtime.lock().await;
+        rt.outgoing = Some(OutgoingTrack {
+            handle: outgoing_handle,
+            gain_db: gain_a,
+            fade: 1.0,
+            extra_db: 0.0,
+            generation,
+        });
+        rt.outgoing_deck = Some(old_deck);
+    }
+    ctx.automix.reset_deck_vocals();
+    ctx.automix.set_current_fade(0.0);
+    ctx.automix.set_current_extra_db(trim_db);
+    ctx.automix.status.store(1, Ordering::Release);
+    info!(
+        "AutoMix {} filter overlap entry started (new deck {}, old deck {}, offset {:.2}s, loudness trim {:.2}dB, src {})",
+        mode.as_str(),
+        new_deck,
+        old_deck,
+        start_offset,
+        trim_db,
+        source_path
+    );
+    Ok(FilterOverlapEntry {
+        gain_b,
+        trim_db,
+        start_offset,
+        old_deck,
+    })
+}
+
 /// 3-1/3-2/3-3/4-2 滤波交接：先自动收紧当前曲的低通截止频率，在低通中把旧曲淡出到静音，
 /// 再恢复干声起播下一首（4-2 会在拍点前倒推短扫，并把下一首对齐到拍点）。
 async fn run_filter_transition(
@@ -3438,15 +3635,31 @@ async fn run_filter_transition(
         tuning.min_overlap_secs,
     );
     let (sweep_secs, handoff_secs) = tuning.phases(total_overlap);
+    let overlap_secs = filter_handoff_overlap_secs(mode, handoff_secs);
+    let overlap_start_progress =
+        if overlap_secs >= FILTER_HANDOFF_OVERLAP_MIN_SECS && handoff_secs > 0.001 {
+            (1.0 - overlap_secs / handoff_secs).clamp(0.0, 1.0)
+        } else {
+            2.0
+        };
+    let old_deck = {
+        let manager_guard = ctx.manager.lock().await;
+        manager_guard
+            .as_ref()
+            .map(|manager| manager.active_deck())
+            .unwrap_or(0)
+    };
 
-    ctx.automix.begin_filter_sweep(tuning);
+    ctx.automix.begin_filter_sweep(old_deck, tuning);
     let gain_a = ctx.gapless.lock().await.current_gain_db;
     info!(
-        "AutoMix {} filter sweep started (sweep {:.2}s, filtered fade-out {:.2}s, floor {:.0}Hz, B entry {:.2}s)",
+        "AutoMix {} filter sweep started (sweep {:.2}s, filtered fade-out {:.2}s, floor {:.0}Hz, short overlap {:.2}s, old deck {}, B entry {:.2}s)",
         mode.as_str(),
         sweep_secs,
         handoff_secs,
         tuning.cutoff_floor_hz,
+        overlap_secs,
+        old_deck,
         entry_offset
     );
 
@@ -3473,7 +3686,7 @@ async fn run_filter_transition(
         elapsed += now.duration_since(last).as_secs_f64();
         last = now;
         let progress = (elapsed / sweep_secs.max(0.001)).clamp(0.0, 1.0);
-        ctx.automix.update_filter_sweep(progress, tuning);
+        ctx.automix.update_filter_sweep(old_deck, progress, tuning);
         if progress >= 1.0 {
             break;
         }
@@ -3490,18 +3703,23 @@ async fn run_filter_transition(
         return Err("player not playing".to_string());
     }
 
-    // 滤波交接：保持低通湿声把旧曲淡出到静音，再恢复干声起播下一首。
-    // 旧实现扫频后立即 open_filter_now 并让旧曲继续播放，旧曲会在 0.4–2.4 秒交接期内
-    // 从闷声突然恢复全频再淡出，产生明显的音色跳变与高频刺出；改为先闷声收掉旧曲，
-    // 下一首从干声直接进入，避免任何全频回跳，同时仍然没有两轨重叠。
+    // 滤波交接：旧曲在低通湿声中淡出；短重叠可用时，新曲在淡出结束前 overlap 秒
+    // 保持原入场偏移不变提前进入，自身 Deck 干声 raised-cosine 淡入，旧曲 Deck 继续
+    // 低通淡出，从而填平“旧曲淡完 → 新曲起播”之间的能量谷。4-2 或极短交接无重叠时
+    //（或短重叠入场失败时）仍回退为旧曲完全淡出后新曲干声进入。
     info!(
-        "AutoMix {} filtered fade-out: closing old track in low-pass (handoff {:.2}s, offset {:.2}s)",
+        "AutoMix {} filtered fade-out: closing old deck in low-pass (handoff {:.2}s, overlap {:.2}s, offset {:.2}s, old deck {})",
         mode.as_str(),
         handoff_secs,
-        entry_offset
+        overlap_secs,
+        entry_offset,
+        old_deck
     );
     let mut elapsed = 0.0f64;
     let mut last = Instant::now();
+    let mut overlap_entry: Option<FilterOverlapEntry> = None;
+    let mut overlap_attempted = false;
+    let mut overlap_error: Option<String> = None;
     loop {
         if ctx.automix.generation() != generation {
             return Err("transition superseded".to_string());
@@ -3524,15 +3742,69 @@ async fn run_filter_transition(
         let progress = (elapsed / handoff_secs.max(0.001)).clamp(0.0, 1.0);
         let gain = filter_handoff_gain(progress);
         let volume = ctx.state.read().await.volume;
-        ctx.automix.set_current_fade(gain as f32);
+        if overlap_entry.is_none() && !overlap_attempted && progress >= overlap_start_progress {
+            overlap_attempted = true;
+            match start_filter_overlap_entry(
+                ctx,
+                generation,
+                source_path,
+                mode,
+                entry_offset,
+                loudness,
+                trailing_silence,
+            )
+            .await
+            {
+                Ok(entry) => overlap_entry = Some(entry),
+                Err(err) => {
+                    warn!(
+                        "AutoMix {} filter short overlap entry failed ({err}); keep filtered fade-out and fall back to dry entry",
+                        mode.as_str()
+                    );
+                    overlap_error = Some(err);
+                }
+            }
+            // 起播准备耗时不计入交接时间轴：旧曲在起播调用期间保持上一拍音量，新曲从 0 开始淡入。
+            last = Instant::now();
+        }
         let fade_tween = Tween {
             duration: TICK,
             ..Default::default()
         };
-        {
-            let mut handle = ctx.handle.lock().await;
-            if let Some(h) = handle.as_mut() {
-                h.set_volume(effective_decibels(volume * gain as f32, gain_a), fade_tween);
+        if let Some(entry) = overlap_entry.as_ref() {
+            let entry_elapsed = (elapsed - (handoff_secs - overlap_secs).max(0.0)).max(0.0);
+            let b_progress = (entry_elapsed / overlap_secs.max(0.001)).clamp(0.0, 1.0);
+            let b_gain = filter_overlap_entry_gain(b_progress);
+            ctx.automix.set_current_fade(b_gain as f32);
+            {
+                let mut handle = ctx.handle.lock().await;
+                if let Some(h) = handle.as_mut() {
+                    h.set_volume(
+                        effective_decibels(volume * b_gain as f32, entry.gain_b + entry.trim_db),
+                        fade_tween,
+                    );
+                }
+            }
+            {
+                let mut rt = ctx.automix.runtime.lock().await;
+                if let Some(outgoing) = rt.outgoing.as_mut() {
+                    if outgoing.generation == generation {
+                        outgoing.fade = gain as f32;
+                        outgoing.extra_db = 0.0;
+                        outgoing.handle.set_volume(
+                            effective_decibels(volume * gain as f32, outgoing.gain_db),
+                            fade_tween,
+                        );
+                    }
+                }
+            }
+        } else {
+            ctx.automix.set_current_fade(gain as f32);
+            {
+                let mut handle = ctx.handle.lock().await;
+                if let Some(h) = handle.as_mut() {
+                    h.set_volume(effective_decibels(volume * gain as f32, gain_a), fade_tween);
+                }
             }
         }
         if progress >= 1.0 {
@@ -3551,7 +3823,59 @@ async fn run_filter_transition(
         return Err("player not playing".to_string());
     }
 
-    // 旧曲已在低通中淡出到静音：恢复干声后再启动下一首（约 20ms 微淡入防止爆音）。
+    if let Some(entry) = overlap_entry {
+        let volume = ctx.state.read().await.volume;
+        {
+            let mut handle = ctx.handle.lock().await;
+            if let Some(h) = handle.as_mut() {
+                h.set_volume(
+                    effective_decibels(volume, entry.gain_b + entry.trim_db),
+                    Tween::default(),
+                );
+            }
+        }
+        {
+            let mut rt = ctx.automix.runtime.lock().await;
+            if let Some(mut outgoing) = rt.outgoing.take() {
+                if outgoing.generation == generation {
+                    outgoing.handle.stop(Tween::default());
+                } else {
+                    rt.outgoing = Some(outgoing);
+                }
+            }
+            rt.outgoing_deck = None;
+        }
+        // 旧曲 Deck 的低通复位为干声（新曲 Deck 自起播前已由 play_on_other_deck 复位）。
+        ctx.automix.reset_filter();
+        ctx.automix.reset_deck_vocals();
+        ctx.automix.set_current_fade(1.0);
+        ctx.automix.set_current_extra_db(0.0);
+        ctx.automix.status.store(0, Ordering::Release);
+        ctx.automix.set_limiter_enabled(false);
+        if entry.trim_db <= -0.05 {
+            spawn_dry_entry_match_release(ctx, generation, entry.gain_b, entry.trim_db);
+        }
+        info!(
+            "AutoMix {} filter short overlap finished (overlap {:.2}s, offset {:.2}s, old deck {}, loudness trim {:.2}dB, src {})",
+            mode.as_str(),
+            overlap_secs,
+            entry.start_offset,
+            entry.old_deck,
+            entry.trim_db,
+            source_path
+        );
+        return Ok(());
+    }
+
+    // 无短重叠（4-2 拍点对齐 / 交接过短 / 短重叠入场失败）：旧曲已在低通中淡出到静音，
+    // 恢复两条 Deck 干声后再启动下一首（约 20ms 微淡入防止爆音）。
+    info!(
+        "AutoMix {} filter dry entry fallback (overlap {:.2}s, reason {}, offset {:.2}s)",
+        mode.as_str(),
+        overlap_secs,
+        overlap_error.as_deref().unwrap_or("overlap_disabled"),
+        entry_offset
+    );
     ctx.automix.reset_filter();
     let plan =
         TransitionPlan::from_spec(mode, mode.spec(), entry_offset, loudness, trailing_silence)
@@ -3560,11 +3884,6 @@ async fn run_filter_transition(
                 MIN_FILTER_HANDOFF_SECS,
                 entry_offset,
             );
-    info!(
-        "AutoMix {} filter entry: next track starts dry after old track faded (offset {:.2}s)",
-        mode.as_str(),
-        entry_offset
-    );
     start_transition(ctx, generation, source_path, plan, true, None).await
 }
 
@@ -4357,6 +4676,64 @@ mod tests {
             let gain = filter_handoff_gain(step as f64 / 20.0);
             assert!(gain <= prev + 1e-12, "gain must be monotonic decreasing");
             prev = gain;
+        }
+    }
+
+    #[test]
+    fn filter_short_overlap_is_bounded_and_excludes_cut_sweep() {
+        let (_, standard_handoff) = FilterTuning::for_mode(AutoMixMode::Filter)
+            .expect("standard tuning")
+            .phases(SMOOTH_OVERLAP_SECS);
+        let standard_overlap = filter_handoff_overlap_secs(AutoMixMode::Filter, standard_handoff);
+        assert_close(standard_overlap, 0.5, 1e-9, "standard overlap cap");
+
+        let (_, light_handoff) = FilterTuning::for_mode(AutoMixMode::FilterLight)
+            .expect("light tuning")
+            .phases(FILTER_LIGHT_TOTAL_SECS);
+        let light_overlap = filter_handoff_overlap_secs(AutoMixMode::FilterLight, light_handoff);
+        assert_close(light_overlap, 0.5, 1e-9, "light overlap cap");
+
+        let (_, fast_handoff) = FilterTuning::for_mode(AutoMixMode::FilterFast)
+            .expect("fast tuning")
+            .phases(FILTER_FAST_TOTAL_SECS);
+        let fast_overlap = filter_handoff_overlap_secs(AutoMixMode::FilterFast, fast_handoff);
+        assert!(fast_overlap > 0.0);
+        assert!(fast_overlap <= fast_handoff * FILTER_HANDOFF_OVERLAP_FRACTION + 1e-12);
+        assert!(fast_overlap <= FILTER_HANDOFF_OVERLAP_MAX_SECS);
+
+        assert_close(
+            filter_handoff_overlap_secs(AutoMixMode::CutSweep, 0.4),
+            0.0,
+            1e-12,
+            "cut sweep stays beat aligned",
+        );
+        assert_close(
+            filter_handoff_overlap_secs(AutoMixMode::Filter, 0.0),
+            0.0,
+            1e-12,
+            "zero handoff",
+        );
+    }
+
+    #[test]
+    fn filter_overlap_entry_gain_rises_smoothly() {
+        assert_close(filter_overlap_entry_gain(0.0), 0.0, 1e-9, "start");
+        assert_close(filter_overlap_entry_gain(0.5), 0.5, 1e-9, "mid");
+        assert_close(filter_overlap_entry_gain(1.0), 1.0, 1e-9, "end");
+        let mut prev = -1.0;
+        for step in 0..=20 {
+            let gain = filter_overlap_entry_gain(step as f64 / 20.0);
+            assert!(gain >= prev - 1e-12, "gain must be monotonic increasing");
+            prev = gain;
+        }
+        for step in 0..=20 {
+            let p = step as f64 / 20.0;
+            assert_close(
+                filter_overlap_entry_gain(p),
+                1.0 - filter_handoff_gain(p),
+                1e-9,
+                "raised cosine pair",
+            );
         }
     }
 
