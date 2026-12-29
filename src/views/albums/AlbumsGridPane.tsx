@@ -100,16 +100,16 @@ export function AlbumsGridPane({
 
   // 当前可见窗口（含前后预取行）批量预取 512px 封面：后端 rayon 并行生成，
   // 快速滚到新位置时卡片挂载即可命中缓存；歌手页同时把窗口内头像提到队首。
-  // 首次挂载不启用文件夹 fallback（交给后台低优先级预热，避免冷切抢首帧 CPU）；
-  // 滚动后启用 fallback，拖拽滚动条/滚轮切到未预热区域时前台优先补齐。
+  // 首次挂载与滚动窗口统一启用文件夹 fallback：可见内容先显示清晰封面，
+  // 不再出现纯 cover.jpg 曲库首次进入/立即拖动时首轮预取返回空、要等滚动才补齐的问题。
   const handlePrefetchWindow = useCallback(
-    (startIndex: number, endIndex: number, hasScrolled: boolean) => {
+    (startIndex: number, endIndex: number) => {
       if (isArtists) {
         const windowArtists = sortedArtists.slice(startIndex, endIndex)
         prefetchAlbumCovers(artistCoverPrefetchTargets(windowArtists, customCoverSongOf), {
           replacePending: true,
           size: 'xlarge',
-          fallback: hasScrolled,
+          fallback: true,
         })
         prefetchArtistAvatars(
           windowArtists.map((artist) => artist.name),
@@ -122,7 +122,7 @@ export function AlbumsGridPane({
             albumKey: album.key,
             path: album.coverSong.path,
           })),
-          { replacePending: true, size: 'xlarge', fallback: hasScrolled }
+          { replacePending: true, size: 'xlarge', fallback: true }
         )
       }
     },

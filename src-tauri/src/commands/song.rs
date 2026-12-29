@@ -695,6 +695,7 @@ async fn fill_missing_covers_with_fallback(
     music_folder: String,
     secondary_targets: Vec<std::path::PathBuf>,
     size: u32,
+    background: bool,
 ) -> Result<HashMap<String, String>, String> {
     if missing.is_empty() {
         return Ok(HashMap::new());
@@ -762,17 +763,25 @@ async fn fill_missing_covers_with_fallback(
                 }
             }
             let groups: Vec<_> = grouped.into_iter().collect();
-            let results: Vec<_> = match fallback_pool {
-                Some(pool) => pool.install(|| {
-                    groups
-                        .into_par_iter()
+            let results: Vec<_> = if background {
+                match fallback_pool {
+                    Some(pool) => pool.install(|| {
+                        groups
+                            .into_par_iter()
+                            .map(|((shared, cover), paths)| process_group((shared, cover), paths))
+                            .collect()
+                    }),
+                    None => groups
+                        .into_iter()
                         .map(|((shared, cover), paths)| process_group((shared, cover), paths))
-                        .collect()
-                }),
-                None => groups
-                    .into_iter()
+                        .collect(),
+                }
+            } else {
+                // 前景/可见窗口回退走全局 rayon，不被后台私有线程池中的整库预热排队挡住。
+                groups
+                    .into_par_iter()
                     .map(|((shared, cover), paths)| process_group((shared, cover), paths))
-                    .collect(),
+                    .collect()
             };
             for (path_thumbs, path_tokens) in results {
                 all_thumbs.extend(path_thumbs);
@@ -983,6 +992,7 @@ pub async fn get_song_covers_batch(
             music_folder.clone(),
             secondary_targets.clone(),
             THUMBNAIL_SMALL_SIZE,
+            false,
         )
         .await?;
         created.extend(fallback_created);
@@ -1005,19 +1015,22 @@ pub async fn get_song_covers_batch(
 
 /// 批量按指定尺寸获取封面（目前用于专辑/歌手网格的 512px 封面预取）。
 ///
-/// 与 `get_song_covers_batch` 的差异：只做「缓存命中 → DB 批量封面 → rayon 并行建缩略图」，
-/// 不在批量接口里做文件夹/同专辑 fallback（未命中的路径由可见卡片的单请求链路补全），
-/// 避免预取窗口把大量磁盘 fallback 工作提前放大。
+/// `include_fallback=true` 时对缺失项补文件夹/同专辑 fallback；
+/// `background=true` 表示整库后台预热：fallback 分组在 4 路私有线程池内执行，
+/// 前景/可见窗口的 fallback 分组直接走全局 rayon，避免被后台磁盘回退任务排队挡住；
+/// 缩略图解码统一走全局 rayon，保证大曲库后台预热能及时完成、拖拽滚动条时尽可能命中清晰封面。
 #[tauri::command]
 pub async fn get_song_covers_batch_at_size(
     db: State<'_, Database>,
     paths: Vec<String>,
     size: u32,
     include_fallback: Option<bool>,
+    background: Option<bool>,
 ) -> Result<ApiResponse<HashMap<String, Option<String>>>, String> {
     let Some(size) = known_thumbnail_size(size) else {
         return Ok(ApiResponse::err(format!("Unknown cover size: {}", size)));
     };
+    let is_background = background.unwrap_or(false);
     if paths.len() > MAX_BATCH_SIZE {
         return Ok(ApiResponse::err(format!(
             "Too many paths (max {})",
@@ -1094,6 +1107,7 @@ pub async fn get_song_covers_batch_at_size(
                 music_folder,
                 secondary_targets,
                 size,
+                is_background,
             )
             .await?;
             created.extend(fallback_created);

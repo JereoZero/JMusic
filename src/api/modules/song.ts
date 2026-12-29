@@ -130,18 +130,25 @@ export async function getSongCoversBatch(paths: string[]): Promise<Record<string
 export async function getSongCoversBatchAtSize(
   paths: string[],
   size: SongCoverSize,
-  options?: { includeFallback?: boolean }
+  options?: { includeFallback?: boolean; background?: boolean }
 ): Promise<Record<string, string>> {
   if (paths.length === 0) return {}
   const result: Record<string, string> = {}
   for (let i = 0; i < paths.length; i += 100) {
     const chunk = paths.slice(i, i + 100)
-    const args: { paths: string[]; size: number; includeFallback?: boolean } = {
+    const args: {
+      paths: string[]
+      size: number
+      includeFallback?: boolean
+      background?: boolean
+    } = {
       paths: chunk,
       size: COVER_SIZE_PX[size],
     }
     // 只在前台后台预热需要时显式开启，普通快速预取保持不触发磁盘 fallback 的轻量路径
     if (options?.includeFallback) args.includeFallback = true
+    // 后台全库预热透传后台标记：后端会把它限制在小线程池里，不得阻塞当前可见窗口/卡片。
+    if (options?.background) args.background = true
     const data =
       (await invokeApi<Record<string, string | null>>('get_song_covers_batch_at_size', args)) ?? {}
     for (const [path, cover] of Object.entries(data)) {
