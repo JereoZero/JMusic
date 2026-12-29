@@ -283,9 +283,7 @@ where
 /// # Safety
 /// 必须在主线程调用，且 `ns_window` 必须是有效的 NSWindow 指针。
 #[cfg(target_os = "macos")]
-unsafe fn drag_ns_window_with_mouse_down(
-    ns_window: *mut std::ffi::c_void,
-) -> Result<(), String> {
+unsafe fn drag_ns_window_with_mouse_down(ns_window: *mut std::ffi::c_void) -> Result<(), String> {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
     use objc2_foundation::NSPoint;
