@@ -1,22 +1,9 @@
 //! AutoMix 过渡规划：把档位规格、两首曲目分析与响度材料转换为一次确定性过渡计划。
 
-use std::time::Duration;
-
-use kira::{Easing, Tween};
-
 use super::super::automix_analysis::{tempo_compatible_overlap_secs, BeatGrid, TrackAnalysis};
 use super::dsp::*;
 use super::select_wait_grid;
 use super::spec::*;
-
-/// 节拍融合结束后的原速恢复缓动：慢起慢收，降低变速率回归 1.0 时的音高滑动感。
-pub(crate) fn rate_restore_tween() -> Tween {
-    Tween {
-        duration: Duration::from_millis(RATE_RESTORE_MS),
-        easing: Easing::InOutPowf(2.0),
-        ..Default::default()
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TransitionPlan {
@@ -30,8 +17,6 @@ pub(crate) struct TransitionPlan {
     pub(crate) overlap_target: f64,
     /// 极晚启动时至少保留的重叠时长（秒）。
     pub(crate) min_overlap: f64,
-    /// 下一首过渡期间的播放倍率（柔滑/快接/直切为 1.0）。
-    pub(crate) rate_b: f64,
     /// 下一首起播前 seek 到的位置（秒，0 表示从曲目开头播放）。
     pub(crate) start_offset_b: f64,
     /// 曲尾/曲首响度材料；缺失时跳过响度匹配。
@@ -56,7 +41,6 @@ impl TransitionPlan {
             shape: spec.shape,
             overlap_target: spec.overlap_target,
             min_overlap: spec.min_overlap,
-            rate_b: 1.0,
             start_offset_b,
             loudness,
             trailing_silence,
@@ -91,16 +75,11 @@ impl TransitionPlan {
             shape: TransitionShape::EqualPowerCrossfade,
             overlap_target: CUT_BEAT_OVERLAP_SECS,
             min_overlap: MIN_CUT_OVERLAP_SECS,
-            rate_b: 1.0,
             start_offset_b,
             loudness,
             trailing_silence,
             fallback_reason: Some(reason),
         }
-    }
-
-    pub(crate) fn restores_rate(&self) -> bool {
-        (self.rate_b - 1.0).abs() > 1e-4
     }
 }
 

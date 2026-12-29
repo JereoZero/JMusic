@@ -1306,7 +1306,7 @@ fn eval_automix_variant_plans() {
             .unwrap_or_else(|| "none".into());
         let aligned_plan =
             plan_beat_aligned_entry(Some(a), prev.tail, row.head.as_ref(), b.first_audible);
-        // 2-1 现已改为仅拍点对齐、不变速（rate_b = 1.0），rate 仅作为两首速度接近度的诊断信息。
+        // 2-1 现已改为仅拍点对齐、不变速，rate 仅作为两首速度接近度的诊断信息。
         let beat_ok = aligned_plan.is_some();
         let beat_quick_ok = aligned_plan.is_some();
         let cut_ok = aligned_plan.is_some();

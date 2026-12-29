@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kira::sound::PlaybackPosition;
-use kira::{Decibels, PlaybackRate, Tween};
+use kira::{Decibels, Tween};
 use tauri::Emitter;
 use tracing::{info, warn};
 
@@ -509,8 +509,7 @@ async fn start_filter_overlap_entry(
     let play_result = manager.play_on_other_deck(
         next_sound
             .volume(Decibels::SILENCE)
-            .start_position(PlaybackPosition::Seconds(start_offset))
-            .playback_rate(PlaybackRate(plan.rate_b)),
+            .start_position(PlaybackPosition::Seconds(start_offset)),
     );
     let (mut next_handle, new_deck, old_deck) = match play_result {
         Ok((handle, new_deck, old_deck)) => (handle, new_deck, old_deck),
@@ -1095,8 +1094,7 @@ async fn start_transition(
     let play_result = manager.play_on_other_deck(
         next_sound
             .volume(Decibels::SILENCE)
-            .start_position(PlaybackPosition::Seconds(start_offset))
-            .playback_rate(PlaybackRate(plan.rate_b)),
+            .start_position(PlaybackPosition::Seconds(start_offset)),
     );
     if let Some((probe, start_position, start_at)) = schedule_capture {
         let play_call_ms = start_at.elapsed().as_secs_f64() * 1000.0;
@@ -1215,10 +1213,9 @@ async fn start_transition(
         return Ok(());
     }
     info!(
-        "AutoMix {} transition started (overlap {:.2}s, rate {:.3}, offset {:.2}s, vocal_duck {:.2}dB, src {})",
+        "AutoMix {} transition started (overlap {:.2}s, offset {:.2}s, vocal_duck {:.2}dB, src {})",
         plan.mode.as_str(),
         overlap,
-        plan.rate_b,
         start_offset,
         mix.map(|m| m.vocal_duck_db).unwrap_or(VOCAL_DUCK_MAX_DB),
         source_path
@@ -1235,7 +1232,6 @@ async fn start_transition(
         overlap,
         gain_a,
         gain_b,
-        plan.restores_rate(),
         plan.mode,
         mix,
         previous_deck,
@@ -1316,7 +1312,6 @@ async fn run_equal_power_fade(
     overlap: f64,
     gain_a: f64,
     gain_b: f64,
-    restore_rate: bool,
     mode: AutoMixMode,
     mix: Option<TransitionMix>,
     outgoing_deck: u8,
@@ -1387,18 +1382,13 @@ async fn run_equal_power_fade(
     }
 
     if ctx.automix.generation() == generation {
-        // 正常收尾：主句柄恢复目标音量与 1.0× 原速，停止并释放 outgoing。
+        // 正常收尾：主句柄恢复目标音量，停止并释放 outgoing。
         let volume = ctx.state.read().await.volume;
         ctx.automix.set_current_extra_db(0.0);
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
                 h.set_volume(effective_decibels(volume, gain_b), Tween::default());
-                if restore_rate {
-                    h.set_playback_rate(PlaybackRate(1.0), rate_restore_tween());
-                } else {
-                    h.set_playback_rate(PlaybackRate(1.0), Tween::default());
-                }
             }
         }
         let mut rt = ctx.automix.runtime.lock().await;

@@ -427,9 +427,6 @@ pub(crate) const TICK: Duration = Duration::from_millis(16);
 pub(crate) const MIN_BEAT_OVERLAP_SECS: f64 = 4.0;
 /// 2-2 强拍快接：剩余不足 2 秒时不再等待下一个拍点。
 pub(crate) const MIN_BEAT_QUICK_OVERLAP_SECS: f64 = 2.0;
-/// 节拍融合：过渡结束后恢复原速的渐变时长（毫秒）。
-/// 约一小节（120 BPM 下 4 拍 = 2s），采用缓入缓出，避免 600ms 线性变速产生明显的“拉回原速”音高滑移。
-pub(crate) const RATE_RESTORE_MS: u64 = 2400;
 /// 分析缓存上限，按最近最少使用淘汰（覆盖当前曲、下一首与最近切歌历史）。
 pub(crate) const ANALYSIS_CACHE_CAP: usize = 24;
 /// 同时进行的后台解码分析任务上限，避免用户连续切歌时多个 45s 音频分析争抢 CPU 影响播放。

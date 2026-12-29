@@ -4,7 +4,6 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kira::Easing;
 use tokio::sync::Semaphore;
 
 use super::super::automix_analysis::{BeatGrid, LoudnessProfile, TrackAnalysis};
@@ -212,13 +211,6 @@ async fn cached_analysis_cancels_stale_waiter_before_loading() {
     assert_eq!(task.await.expect("task"), None);
     assert_eq!(loads.load(Ordering::SeqCst), 0);
     assert!(!cache.contains("k").await);
-}
-
-#[test]
-fn rate_restore_uses_long_eased_tween() {
-    let tween = rate_restore_tween();
-    assert_eq!(tween.duration, Duration::from_millis(2400));
-    assert_eq!(tween.easing, Easing::InOutPowf(2.0));
 }
 
 #[test]
@@ -1939,19 +1931,6 @@ fn transition_mix_combines_loudness_match_and_adaptive_vocal_duck() {
     assert_close(mix.match_db, 6.0, 1e-9, "match");
     // 人声频段 0.3 vs 0.08（约 +11.5 dB）→ 目标 -14 dB，夹到 -8 dB。
     assert_close(mix.vocal_duck_db, VOCAL_DUCK_CEILING_DB, 1e-9, "duck");
-}
-
-#[test]
-fn only_tempo_matched_plans_restore_rate() {
-    let mut matched =
-        TransitionPlan::from_spec(AutoMixMode::Beat, AutoMixMode::Beat.spec(), 0.0, None, 0.0);
-    matched.rate_b = 1.04;
-    assert!(matched.restores_rate());
-    for mode in [AutoMixMode::BeatQuick, AutoMixMode::CutBeat] {
-        let plan = TransitionPlan::from_spec(mode, mode.spec(), 0.0, None, 0.0);
-        assert_eq!(plan.rate_b, 1.0);
-        assert!(!plan.restores_rate());
-    }
 }
 
 fn test_analysis(bpm: f64) -> TrackAnalysis {
