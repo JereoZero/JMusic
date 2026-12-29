@@ -270,3 +270,23 @@ python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-
 | `m4a_aac_gapless.m4a` | 34216 | AAC-LC 44100Hz 2ch；mvhd ts 44100 dur 88200；mdhd ts 44100 dur 90112；stts 88×1024=90112；elst seg_dur 88200 / media_time 1024 | trim raw 1024..89224 → 88200 帧（2.000s） | `1bd3d1caffca421826ff17d102d3652b1b9aecdd6a3aba1b544ea887c1ade400` |
 
 - 回归断言：`mp4_edit::tests::parses_gapless_aac_fixture_edit_list`、`dsd_decoder::tests::m4a_aac_edit_list_trims_priming_and_tail_padding`、`dsd_decoder::tests::mp3_lame_gapless_trims_to_exact_playable_frames`、`metadata::tests::m4a_metadata_uses_edit_list_playable_duration`。
+
+## 13. 基础格式 P1 seek 对齐回归夹具（2026-12-29）
+
+- 用途：回归 MP3 位池（bit reservoir）、Vorbis lapping、AAC MDCT 重叠、Opus pre-roll 的 seek 对齐——seek 返回的起始帧与完整解码同一帧开始的波形一致。
+- 新增夹具 `vorbis_2s.ogg`：由 FFmpeg 9.1-essentials 的 libvorbis 按下列命令生成（输出路径替换为本夹具路径；编码器会写入自身版本字符串，SHA-256 以入库文件为准）：
+
+```powershell
+ffmpeg -hide_banner -loglevel error `
+  -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=2" `
+  -f lavfi -i "sine=frequency=660:sample_rate=44100:duration=2" `
+  -filter_complex "[0:a]volume=0.5[l];[1:a]volume=0.25[r];[l][r]amerge=inputs=2[a]" `
+  -map "[a]" -c:a libvorbis -q:a 5 -y vorbis_2s.ogg
+```
+
+| 文件 | 字节 | 属性（FFprobe 9.1 实测） | 项目解码输出 | SHA-256 |
+|---|---:|---|---|---|
+| `vorbis_2s.ogg` | 13468 | Vorbis 44100Hz 2ch，ffprobe 2.000s | 声明/完整解码 88640 帧（2.00998s；含 Vorbis 尾部 440 帧，属审计中 Vorbis 多 440 帧的 P2 项，本次 seek 对齐以完整解码为基准） | `1f637b70d27ad120ddb6a3bcfc128e43784a018ad4024358a12cb41fe013b9b2` |
+
+- 其余 seek 回归沿用现有夹具：`mp3_gapless_vbr.mp3`、`mp3_vbr_noxing.mp3`、`m4a_aac_gapless.m4a`、`hi_rate_aac_96.m4a`、`aac.m4a`、`vorbis.oga`、`tone1_5.opus`、`stereo.opus`、`multi_channel_51.opus`。
+- 回归断言：`dsd_decoder::tests::{mp3,vorbis,aac,opus}_seek_matches_full_decode_after_*_preroll`，在 0%、12.5%、50%、95%、末帧位置 seek 后，与完整解码同位置输出比较前 4096 帧 RMS（MP3/Vorbis/AAC 阈值 1e-4，Opus 阈值 2e-3）。

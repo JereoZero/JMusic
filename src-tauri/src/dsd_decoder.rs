@@ -7,7 +7,7 @@ use symphonia::core::{
     audio::{AudioBuffer, AudioBufferRef, Signal},
     codecs::{
         CodecType, Decoder as SymphoniaDecoder, DecoderOptions, CODEC_TYPE_AAC, CODEC_TYPE_ALAC,
-        CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
+        CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS, CODEC_TYPE_VORBIS,
     },
     conv::IntoSample,
     errors::Error as SymphoniaError,
@@ -166,6 +166,10 @@ fn resolve_sample_rate(container_rate: u32, codec: CodecType, extra_data: Option
 /// 只落在通用回退分支里，不在文档列出的支持集内。
 const DSD_PCM_OUTPUT_RATE: u32 = 88_200;
 
+/// RFC 7845 建议 Opus seek 前至少预卷 80ms；取 240ms（48kHz 下 11520 帧）给低码率
+/// SILK、多声道与短文件留出收敛余量，使目标帧与完整解码的输出基本一致。
+const OPUS_SEEK_PREROLL_FRAMES: usize = 11_520;
+
 /// 使用项目已有的 symphonia 0.6.0 (M0Rf30 fork dsd-support 分支) 实现 kira Decoder trait。
 ///
 /// kira 自带的 SymphoniaDecoder 用 symphonia 0.5.4，不支持 DSD。
@@ -222,6 +226,11 @@ pub struct DsdDecoder {
     track_id: u32,
     dsd_seek: Option<DsdSeekScale>,
     symphonia_trim: Option<SymphoniaRawTrim>,
+    /// 有损格式 seek 前向回退的帧数：先解码这段 pre-roll 建立解码器历史，
+    /// 再把目标位置之前的输出丢掉，保证 seek 后首个输出帧与完整解码一致。
+    symphonia_seek_preroll: usize,
+    /// seek 完成前的输出裁剪目标（输出帧坐标）；decode 会丢弃该坐标之前的帧。
+    pending_seek_target: Option<usize>,
 }
 
 impl DsdDecoder {
@@ -421,6 +430,20 @@ impl DsdDecoder {
             }
         }
 
+        let symphonia_seek_preroll = if is_dsd || is_opus {
+            0
+        } else {
+            let quarter_second = (input_rate as usize) / 4;
+            match track.codec_params.codec {
+                // MP3 位池（main_data_begin）可跨越数帧，低码率/MPEG-2.5 帧更短，至少回退 12 帧。
+                CODEC_TYPE_MP3 => quarter_second.max(12 * 576),
+                // Vorbis 重置后首包没有 lapping 状态，至少回退一个最长块 + 过渡包。
+                CODEC_TYPE_VORBIS => quarter_second.max(8192),
+                // AAC 解码器依赖前一帧的 MDCT 重叠与量化器历史。
+                CODEC_TYPE_AAC => quarter_second.max(4096),
+                _ => 0,
+            }
+        };
         let num_frames: usize = output_frames
             .try_into()
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
@@ -450,6 +473,8 @@ impl DsdDecoder {
             track_id,
             dsd_seek,
             symphonia_trim,
+            symphonia_seek_preroll,
+            pending_seek_target: None,
         })
     }
 }
@@ -518,23 +543,40 @@ impl KiraDecoder for DsdDecoder {
                 let buffer = decoder.decode(&packet)?;
                 let raw_frames = frames_from_buffer_ref(&buffer)
                     .ok_or(DsdDecoderError::UnsupportedChannelConfiguration)?;
-                let Some(trim) = &mut self.symphonia_trim else {
-                    return Ok(raw_frames);
+                let (chunk_start_coord, mut frames) = if let Some(trim) = &mut self.symphonia_trim {
+                    let start_pos = trim.raw_pos;
+                    let end_pos = start_pos.saturating_add(raw_frames.len());
+                    trim.raw_pos = end_pos;
+                    if raw_frames.is_empty() {
+                        continue;
+                    }
+                    let visible_start = start_pos.max(trim.start);
+                    let visible_end = end_pos.min(trim.end);
+                    if visible_start >= visible_end {
+                        continue;
+                    }
+                    let out_start = visible_start - trim.start;
+                    let from = visible_start - start_pos;
+                    let to = visible_end - start_pos;
+                    (out_start, raw_frames[from..to].to_vec())
+                } else {
+                    (usize::try_from(packet.ts).unwrap_or(usize::MAX), raw_frames)
                 };
-                let start_pos = trim.raw_pos;
-                let end_pos = start_pos.saturating_add(raw_frames.len());
-                trim.raw_pos = end_pos;
-                if raw_frames.is_empty() {
-                    continue;
+                if let Some(target) = self.pending_seek_target {
+                    let chunk_end = chunk_start_coord.saturating_add(frames.len());
+                    if chunk_end <= target {
+                        continue;
+                    }
+                    let drop = target.saturating_sub(chunk_start_coord);
+                    if drop >= frames.len() {
+                        continue;
+                    }
+                    if drop > 0 {
+                        frames.drain(..drop);
+                    }
+                    self.pending_seek_target = None;
                 }
-                let visible_start = start_pos.max(trim.start);
-                let visible_end = end_pos.min(trim.end);
-                if visible_start >= visible_end {
-                    continue;
-                }
-                let from = visible_start - start_pos;
-                let to = visible_end - start_pos;
-                return Ok(raw_frames[from..to].to_vec());
+                return Ok(frames);
             },
             DecoderBackend::Opus(state) => loop {
                 // 已经输出完真实播放帧数（pre-skip / 尾部 padding 已扣）后不再读下一个
@@ -559,10 +601,29 @@ impl KiraDecoder for DsdDecoder {
                 }
                 let remaining = state.total_frames.saturating_sub(state.frames_emitted);
                 frames.truncate(remaining);
-                state.frames_emitted += frames.len();
-                if !frames.is_empty() {
-                    return Ok(frames);
+                if frames.is_empty() {
+                    if state.frames_emitted >= state.total_frames {
+                        return Ok(Vec::new());
+                    }
+                    continue;
                 }
+                let chunk_start_coord = state.frames_emitted;
+                state.frames_emitted += frames.len();
+                if let Some(target) = self.pending_seek_target {
+                    let chunk_end = chunk_start_coord.saturating_add(frames.len());
+                    if chunk_end <= target {
+                        continue;
+                    }
+                    let drop = target.saturating_sub(chunk_start_coord);
+                    if drop >= frames.len() {
+                        continue;
+                    }
+                    if drop > 0 {
+                        frames.drain(..drop);
+                    }
+                    self.pending_seek_target = None;
+                }
+                return Ok(frames);
             },
         }
     }
@@ -570,6 +631,35 @@ impl KiraDecoder for DsdDecoder {
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
         match &mut self.decoder {
             DecoderBackend::Symphonia(decoder) => {
+                // 有损格式（MP3/Vorbis/AAC）先从目标前一段 pre-roll 的位置开始解码，丢弃
+                // 目标之前的输出后再交出目标帧：MP3 位池、Vorbis lapping、AAC 重叠都需要
+                // 前一帧状态，直接 seek 到目标帧会让目标开头几十毫秒失真。
+                if self.dsd_seek.is_none() && self.symphonia_seek_preroll > 0 {
+                    let target = index.min(self.num_frames.saturating_sub(1));
+                    let preroll = self.symphonia_seek_preroll;
+                    let ts = if let Some(trim) = self.symphonia_trim {
+                        trim.start.saturating_add(target).saturating_sub(preroll)
+                    } else {
+                        target.saturating_sub(preroll)
+                    } as u64;
+                    let seeked_to = self.format_reader.seek(
+                        SeekMode::Accurate,
+                        SeekTo::TimeStamp {
+                            ts,
+                            track_id: self.track_id,
+                        },
+                    )?;
+                    decoder.reset();
+                    if let Some(trim) = &mut self.symphonia_trim {
+                        trim.raw_pos = seeked_to
+                            .actual_ts
+                            .try_into()
+                            .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
+                    }
+                    self.pending_seek_target = Some(target);
+                    return Ok(target);
+                }
+                self.pending_seek_target = None;
                 // 位置参数是 88.2kHz 的 PCM 输出帧索引；DSD 容器需要换算成各自的时间戳单位
                 let (ts, scale) = match self.dsd_seek {
                     Some(scale) => {
@@ -635,7 +725,10 @@ impl KiraDecoder for DsdDecoder {
             }
             DecoderBackend::Opus(state) => {
                 let target = index.min(state.total_frames.saturating_sub(1));
-                let ts = target.saturating_add(state.pre_skip) as u64;
+                // RFC 7845 建议 seek 前至少多解码 80ms（48kHz 下 3840 帧）供 Opus 解码器建立
+                // 历史；这里回退 240ms 解码并在输出层丢弃到目标位置，覆盖低码率与多声道收敛。
+                let seek_out = target.saturating_sub(OPUS_SEEK_PREROLL_FRAMES);
+                let ts = seek_out.saturating_add(state.pre_skip) as u64;
                 let seeked_to = self.format_reader.seek(
                     SeekMode::Accurate,
                     SeekTo::TimeStamp {
@@ -648,12 +741,13 @@ impl KiraDecoder for DsdDecoder {
                     .actual_ts
                     .try_into()
                     .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
-                let actual_frame = actual_ts
+                let actual_out = actual_ts
                     .saturating_sub(state.pre_skip)
                     .min(state.total_frames);
                 state.skip_remaining = state.pre_skip.saturating_sub(actual_ts);
-                state.frames_emitted = actual_frame;
-                Ok(actual_frame)
+                state.frames_emitted = actual_out;
+                self.pending_seek_target = Some(target);
+                Ok(target)
             }
         }
     }
@@ -777,6 +871,125 @@ mod tests {
             frames_after_seek > 0,
             "fixture {name} produced no frames after seek"
         );
+    }
+
+    fn decode_until_expected(decoder: &mut DsdDecoder) -> Vec<Frame> {
+        let mut decoded = Vec::new();
+        let mut empty_streak = 0usize;
+        while decoded.len() < decoder.num_frames() {
+            match decoder.decode() {
+                Ok(frames) => {
+                    if frames.is_empty() {
+                        empty_streak += 1;
+                        if empty_streak > 64 {
+                            break;
+                        }
+                    } else {
+                        empty_streak = 0;
+                        decoded.extend(frames);
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        decoded
+    }
+
+    fn assert_seek_matches_full_decode(path: &str, fractions: &[f64], tolerance: f64) {
+        let mut full_decoder = DsdDecoder::new(path).expect("open full-decode fixture");
+        let declared = full_decoder.num_frames();
+        let full = decode_until_expected(&mut full_decoder);
+        assert_eq!(
+            full.len(),
+            declared,
+            "full decode length of {path} must match num_frames"
+        );
+
+        for &fraction in fractions {
+            let target = if fraction >= 1.0 {
+                declared.saturating_sub(1)
+            } else {
+                (declared as f64 * fraction) as usize
+            };
+            let mut decoder = DsdDecoder::new(path).expect("open seek fixture");
+            let actual = decoder.seek(target).expect("seek fixture");
+            assert_eq!(
+                actual, target,
+                "pre-rolled seek should land exactly on requested frame for {path}"
+            );
+
+            let compare = (declared - actual).min(4096);
+            let mut seek_pcm = Vec::with_capacity(compare);
+            while seek_pcm.len() < compare {
+                let frames = decoder.decode().expect("decode after seek");
+                if frames.is_empty() {
+                    break;
+                }
+                seek_pcm.extend(frames);
+            }
+            assert!(
+                seek_pcm.len() >= compare,
+                "seek output too short for {path} at {actual}: {} < {compare}",
+                seek_pcm.len()
+            );
+
+            let mut sumsq = 0.0f64;
+            let mut peak = 0.0f64;
+            for (index, frame) in seek_pcm.iter().take(compare).enumerate() {
+                let diff = f64::from(frame.left - full[actual + index].left);
+                sumsq += diff * diff;
+                peak = peak.max(diff.abs());
+            }
+            let rms = (sumsq / compare.max(1) as f64).sqrt();
+            assert!(
+                rms <= tolerance,
+                "{path} seek to {actual} (fraction {fraction}) RMS {rms} > {tolerance} (peak {peak})"
+            );
+        }
+    }
+
+    #[test]
+    fn mp3_seek_matches_full_decode_after_bit_reservoir_preroll() {
+        for fixture in ["mp3_gapless_vbr.mp3", "mp3_vbr_noxing.mp3"] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                1e-4,
+            );
+        }
+    }
+
+    #[test]
+    fn vorbis_seek_matches_full_decode_after_lapping_preroll() {
+        for fixture in ["vorbis_2s.ogg", "vorbis.oga"] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                1e-4,
+            );
+        }
+    }
+
+    #[test]
+    fn aac_seek_matches_full_decode_after_mdct_preroll() {
+        for fixture in ["m4a_aac_gapless.m4a", "hi_rate_aac_96.m4a", "aac.m4a"] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                1e-4,
+            );
+        }
+    }
+
+    #[test]
+    fn opus_seek_matches_full_decode_after_rfc7845_preroll() {
+        for fixture in ["tone1_5.opus", "stereo.opus", "multi_channel_51.opus"] {
+            assert_seek_matches_full_decode(
+                &fixture_path(fixture),
+                &[0.0, 0.125, 0.5, 0.95, 1.0],
+                2e-3,
+            );
+        }
     }
 
     #[test]
