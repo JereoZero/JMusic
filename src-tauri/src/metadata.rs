@@ -42,6 +42,11 @@ impl MetadataExtractor {
 
     pub fn extract_blocking(path: &str) -> anyhow::Result<Metadata> {
         let path = Path::new(path);
+        // RF64/BW64 WAV：lofty 0.26 不识别 RF64/BW64 的 RIFF 变体；按 ds64 与 fmt 头读取
+        // 精确时长与 LIST/INFO 标签（标准版与 Pro 共用）。
+        if let Some(info) = crate::wav_rf64::inspect_rf64(path) {
+            return Ok(extract_rf64(&info));
+        }
         // lofty 0.26 不解析 CAF（FileType 无 CAF 变体），且 CAF 的 PCM/压缩帧时长与
         // `info` 标签都需要按 Apple Core Audio Format 容器结构直接读取；共享给标准版与 Pro。
         if is_caf_path(path) {
@@ -317,6 +322,41 @@ fn has_caf_magic(path: &Path) -> bool {
         .and_then(|mut file| file.read_exact(&mut magic))
         .is_ok()
         && &magic == b"caff"
+}
+
+/// 从 RF64/BW64 头部信息构造元数据：时长优先取 ds64 的 sampleCount，缺失时按
+/// data 字节数 / blockAlign / sampleRate 计算；标签读取 LIST/INFO（标准版与 Pro 共用）。
+fn extract_rf64(info: &crate::wav_rf64::Rf64Info) -> Metadata {
+    let mut title = None;
+    let mut artist = None;
+    let mut album = None;
+    let mut track_number = None;
+    for (id, value) in &info.info_tags {
+        match id {
+            b"INAM" if title.is_none() => title = trim_non_empty(value),
+            b"IART" if artist.is_none() => artist = trim_non_empty(value),
+            b"IPRD" if album.is_none() => album = trim_non_empty(value),
+            b"ITRK" | b"IPRT" if track_number.is_none() => track_number = parse_track_number(value),
+            _ => {}
+        }
+    }
+    let frames = info.sample_count.or_else(|| {
+        let align = info.block_align.filter(|align| *align > 0)?;
+        Some(info.data_size / u64::from(align))
+    });
+    let duration = match (frames, info.sample_rate) {
+        (Some(frames), Some(rate)) if rate > 0 => frames as f64 / f64::from(rate),
+        _ => 0.0,
+    };
+    Metadata {
+        title,
+        artist,
+        album,
+        album_artist: None,
+        duration,
+        track_number,
+        cover: None,
+    }
 }
 
 fn read_caf_c_string(data: &[u8], pos: &mut usize) -> Option<String> {
@@ -994,6 +1034,21 @@ mod tests {
             (gapless.duration - 2.0).abs() < 1e-6,
             "gapless MP3 duration {} != 2.0",
             gapless.duration
+        );
+    }
+
+    #[test]
+    fn rf64_wav_metadata_reads_ds64_duration_and_info_tags() {
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        let metadata = MetadataExtractor::extract_blocking(
+            fixture_dir.join("tag_rf64_info.wav").to_str().unwrap(),
+        )
+        .expect("RF64 WAV metadata");
+        assert_core_chinese_tags(&metadata, "RF64 LIST/INFO");
+        assert!(
+            (metadata.duration - 0.2).abs() < 1e-6,
+            "RF64 duration {} != 0.2",
+            metadata.duration
         );
     }
 

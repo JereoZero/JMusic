@@ -12,7 +12,7 @@ use symphonia::core::{
     conv::IntoSample,
     errors::Error as SymphoniaError,
     formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
-    io::MediaSourceStream,
+    io::{MediaSource, MediaSourceStream},
     probe::Hint,
     sample::Sample,
 };
@@ -247,8 +247,14 @@ impl DsdDecoder {
     pub fn new(path: &str) -> Result<Self, DsdDecoderError> {
         let open_probe =
             |options: FormatOptions| -> Result<Box<dyn FormatReader>, DsdDecoderError> {
-                let file = File::open(path)?;
-                let mss = MediaSourceStream::new(Box::new(file), Default::default());
+                // RF64/BW64 WAV 由共享虚拟源把头部规范化后交给 Symphonia 的 WAV 解码器；
+                // 普通文件与真超 4GiB RF64 走原始文件（Pro 后者仍可回退 FFmpeg）。
+                let source: Box<dyn MediaSource> =
+                    match crate::wav_rf64::open_rf64_source(std::path::Path::new(path)) {
+                        Some(rf64) => Box::new(rf64),
+                        None => Box::new(File::open(path)?),
+                    };
+                let mss = MediaSourceStream::new(source, Default::default());
                 let mut hint = Hint::new();
                 if let Some(ext) = std::path::Path::new(path)
                     .extension()
@@ -1157,6 +1163,50 @@ mod tests {
                 actual + after_seek,
                 frames,
                 "{fixture} seek-to-end frame total"
+            );
+        }
+    }
+
+    #[test]
+    fn rf64_wav_decodes_identically_to_riff_fixture() {
+        let mut rf64 =
+            DsdDecoder::new(&fixture_path("tag_rf64_info.wav")).expect("open RF64 fixture");
+        let mut riff =
+            DsdDecoder::new(&fixture_path("tag_wav_info.wav")).expect("open RIFF fixture");
+        assert_eq!(rf64.sample_rate(), 22_050, "RF64 sample rate");
+        assert_eq!(rf64.num_frames(), 4_410, "RF64 declared frames");
+        assert_eq!(riff.sample_rate(), rf64.sample_rate());
+        assert_eq!(riff.num_frames(), rf64.num_frames());
+
+        let full_rf64 = decode_until_expected(&mut rf64);
+        let full_riff = decode_until_expected(&mut riff);
+        assert_eq!(full_rf64.len(), 4_410, "RF64 decoded frames");
+        assert_eq!(full_rf64.len(), full_riff.len());
+        for (index, (rf, wav)) in full_rf64.iter().zip(full_riff.iter()).enumerate() {
+            assert!(
+                (rf.left - wav.left).abs() < 1e-6 && (rf.right - wav.right).abs() < 1e-6,
+                "RF64 sample {index} differs from RIFF"
+            );
+        }
+
+        let target = 2_000usize;
+        let actual = rf64.seek(target).expect("seek RF64 fixture");
+        assert!(actual <= target, "RF64 seek returned {actual} > {target}");
+        let mut after_seek = Vec::new();
+        while after_seek.len() < 1_024 {
+            let chunk = rf64.decode().expect("decode RF64 after seek");
+            if chunk.is_empty() {
+                break;
+            }
+            after_seek.extend(chunk);
+        }
+        let compare = after_seek.len().min(1_024).min(full_rf64.len() - actual);
+        assert!(compare > 0, "RF64 seek produced no comparable output");
+        for index in 0..compare {
+            assert!(
+                (after_seek[index].left - full_rf64[actual + index].left).abs() < 1e-6
+                    && (after_seek[index].right - full_rf64[actual + index].right).abs() < 1e-6,
+                "RF64 seek sample {index} at {actual} differs from full decode"
             );
         }
     }

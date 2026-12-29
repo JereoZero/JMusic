@@ -363,3 +363,17 @@ ffmpeg -hide_banner -loglevel error -y `
 | `trunc_adts.aac` | 1500 | 前 3 个完整帧 + 第 4 帧头部残缺；扫描 3 完整帧 = 3072 采样 | 声明/完整解码 3072 帧 = 0.069660s；完整解码后空块无报错；元数据 0.069660s | `d59ba331c786b67a717bbed91b959cf47eccc08a3fff3ff8d9ec5c5395331f52` |
 
 - 回归断言：`adts_scan::tests::parses_adts_headers_with_and_without_crc`、`adts_scan::tests::skips_incomplete_trailing_frame_and_leading_id3v2`、`adts_scan::tests::scans_adts_fixture_with_exact_frame_count`、`metadata::tests::adts_aac_metadata_duration_matches_complete_frames`、`dsd_decoder::tests::adts_duration_matches_complete_frames_and_ends_cleanly`，以及 `dsd_decoder::tests::aac_seek_matches_full_decode_after_mdct_preroll`（已加入 `adts_2s.aac`）。
+
+## 18. 基础格式 P2 RF64/BW64 WAV 元数据与标准版解码回归（2026-12-29）
+
+- 用途：回归 RF64/BW64 WAV（大于 4GB 或需要 64 位长度字段的 RIFF 变体）在标准版无法打开、双版元数据均失败的问题。审计夹具 `base_wav_rf64.wav`（44100Hz 2ch 24-bit 2.0s，未入库，529338B，`RF64` + `ds64` + `fmt ` 40B WAVE_FORMAT_EXTENSIBLE + `LIST/INFO` + `data`）旧行为：标准版 `Symphonia(IoError(UnexpectedEof, "end of stream"))`，Pro 通过 FFmpeg 兜底可播放 2.0s，双版元数据均报 `no format could be determined`。
+- 根因（高置信度，Symphonia fork `symphonia-format-riff/src/wave/mod.rs`、`chunks.rs`、`common.rs` 源码 + 夹具字节解析）：`WavReader::try_new` 只接受 `RIFF` marker，`riff_len` 与各 chunk 长度按 u32 解释，不解析 `ds64`；RF64 中 `data` 声明的长度是 `FFFFFFFF`，会被当成 4GB。lofty 0.26 也没有 RF64/BW64 的 WAV 读取入口。
+- 实现（标准版与 Pro 共用）：新增纯 Rust `src-tauri/src/wav_rf64.rs`。`inspect_rf64` 解析 `RF64`/`BW64`+`WAVE` 头、必须位于 offset 12 的 `ds64`（64 位 riffSize/dataSize/sampleCount 与 table）、`fmt ` 的 sampleRate/blockAlign、`LIST/INFO` 标签（INAM/IART/IPRD/ITRK/IPRT）以及 `data` 有效载荷范围，只读头部与必要 INFO 载荷，不读音频。`Rf64PatchedSource` 是虚拟只读 `MediaSource`：对 riff 长度和 data 长度均可放进 u32 的 RF64/BW64，在读取时把 `RF64` 替换为 `RIFF`、把 riff 与 data 的长度字段替换为 ds64 中的 u32 值，其余字节直接读原文件，从而复用 Symphonia 的 WAV 解码器；超过 u32 范围时返回 `None`，不伪装解码（此时 Pro 仍走既有 FFmpeg 兜底，标准版暂不承诺 >4GiB 单文件）。`metadata.rs` 在 lofty 之前调用 `inspect_rf64`，从 ds64 的 sampleCount（缺失时用 data_size/block_align/sample_rate）计算时长并读取 INFO 标签；`DsdDecoder::open_probe` 优先用 `open_rf64_source` 包装输入源，普通 WAV 与其它格式不变。
+- 夹具（由 `tag_wav_info.wav` 转换，保留原 LIST/INFO 标签与 PCM 数据，新增 RF64 头与 ds64，`data` 长度字段置 `FFFFFFFF`）：
+
+| 文件 | 字节 | 属性（字节解析 / FFprobe 9.1 实测） | 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `tag_rf64_info.wav` | 9010 | RF64 22050Hz mono s16 PCM 0.200000s；ds64 riffSize 9002 / dataSize 8820 / sampleCount 4410；LIST/INFO INAM=测试标题、IART=测试歌手、IPRD=测试专辑、IPRT=3；data 头 offset 182、size 字段 offset 186、payload offset 190 | 元数据 0.2s 与四个中文标签；解码 4410 帧且与同源 RIFF `tag_wav_info.wav` 逐样本一致，seek 后与完整解码一致 | `8c19b6e1d4da06fa878c6aebb4d58ff4f68c035de1eadd17fe53d410387b19ee` |
+
+- 当前边界：RF64 中的 `id3 ` 标签块/内嵌封面尚未解析；单文件数据长度超过 u32 的 RF64/BW64 在标准版不承诺打开（虚拟源明确返回 `None`，避免静默截断），Pro 继续使用 FFmpeg 兜底。
+- 回归断言：`wav_rf64::tests::inspects_tagged_rf64_fixture`、`wav_rf64::tests::rejects_non_rf64_and_missing_ds64`、`metadata::tests::rf64_wav_metadata_reads_ds64_duration_and_info_tags`、`dsd_decoder::tests::rf64_wav_decodes_identically_to_riff_fixture`；既有 WAV 元数据/解码/seek 测试保持通过。

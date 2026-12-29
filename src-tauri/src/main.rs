@@ -49,6 +49,7 @@ mod test_support;
 mod text_decode;
 mod thumbnail;
 mod tray;
+mod wav_rf64;
 mod window_health;
 
 use tauri::Manager;
