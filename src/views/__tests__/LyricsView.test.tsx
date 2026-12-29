@@ -539,48 +539,51 @@ describe('LyricsView', () => {
   })
 
   // Pro 版把 apple-css 归一化为 6-1-1，本用例只覆盖标准/Aura 的 6-1 偏好。
-  it.runIf(!IS_PRO_EDITION)('Aura 模式读取标准版样式偏好，右键菜单可切换样式且「返回主界面」回到小窗', async () => {
-    localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
-    const onClose = vi.fn()
-    try {
-      render(
-        <LyricsView
-          onClose={onClose}
-          immersiveExitMode="close"
-          immersiveExitLabel="返回小窗 (Esc)"
-          immersiveExitAriaLabel="返回小窗"
-        />
-      )
+  it.runIf(!IS_PRO_EDITION)(
+    'Aura 模式读取标准版样式偏好，右键菜单可切换样式且「返回主界面」回到小窗',
+    async () => {
+      localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
+      const onClose = vi.fn()
+      try {
+        render(
+          <LyricsView
+            onClose={onClose}
+            immersiveExitMode="close"
+            immersiveExitLabel="返回小窗 (Esc)"
+            immersiveExitAriaLabel="返回小窗"
+          />
+        )
 
-      expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
-      expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
-      expect(screen.getAllByRole('button', { name: '返回小窗' }).length).toBeGreaterThan(0)
+        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+        expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
+        expect(screen.getAllByRole('button', { name: '返回小窗' }).length).toBeGreaterThan(0)
 
-      fireEvent.contextMenu(document.querySelector('[data-apple-lyrics="css"]') as HTMLElement)
-      const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
-      const styleButtons = Array.from(
-        dialog.querySelectorAll('[role="menuitemradio"]')
-      ) as HTMLElement[]
-      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '6-1'])
-      fireEvent.click(styleButtons[0])
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
-      })
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
+        fireEvent.contextMenu(document.querySelector('[data-apple-lyrics="css"]') as HTMLElement)
+        const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+        const styleButtons = Array.from(
+          dialog.querySelectorAll('[role="menuitemradio"]')
+        ) as HTMLElement[]
+        expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '6-1'])
+        fireEvent.click(styleButtons[0])
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="classic"]')).toBeInTheDocument()
+        })
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('classic')
 
-      fireEvent.contextMenu(document.querySelector('[data-line-index]') as HTMLElement)
-      fireEvent.click(screen.getByRole('menuitem', { name: '返回主界面' }))
-      await waitFor(
-        () => {
-          expect(onClose).toHaveBeenCalledTimes(1)
-        },
-        { timeout: 2200 }
-      )
-      expect(document.querySelector('[data-lyrics-mode="normal"]')).not.toBeInTheDocument()
-    } finally {
-      localStorage.removeItem('jlocal:lyrics-immersive-style')
+        fireEvent.contextMenu(document.querySelector('[data-line-index]') as HTMLElement)
+        fireEvent.click(screen.getByRole('menuitem', { name: '返回主界面' }))
+        await waitFor(
+          () => {
+            expect(onClose).toHaveBeenCalledTimes(1)
+          },
+          { timeout: 2200 }
+        )
+        expect(document.querySelector('[data-lyrics-mode="normal"]')).not.toBeInTheDocument()
+      } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
     }
-  })
+  )
 
   it('Aura 模式按 Esc 直接返回小窗，不落到普通歌词页', async () => {
     const onClose = vi.fn()
