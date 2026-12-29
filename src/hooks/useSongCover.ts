@@ -258,6 +258,21 @@ const PREFETCH_DEBOUNCE_MS = 8
 const GRID_PREFETCH_DEBOUNCE_MS = 8
 
 let prefetchTimers: Partial<Record<CoverSize, ReturnType<typeof setTimeout>>> = {}
+/** 同一尺寸同时在途的批量 IPC 上限：可见窗口拆小批并发先返回首屏，同时避免快速拖动时每帧堆积一批把后端并行池打满 */
+const MAX_CONCURRENT_BATCHES: Record<CoverSize, number> = {
+  small: 2,
+  large: 2,
+  rail: 2,
+  xlarge: 2,
+}
+const activeBatches: Record<CoverSize, number> = {
+  small: 0,
+  large: 0,
+  rail: 0,
+  xlarge: 0,
+}
+/** 在途批次满额时，剩余排队条目稍后自动补位；期间滚动 replacePending 仍可取消过时前景条目 */
+const BATCH_FOLLOWUP_DELAY_MS = 16
 /** `${size}:${path}` -> 挂起 promise 与 resolver；挂起期间让卡片的单张请求复用它 */
 interface PrefetchEntry {
   size: CoverSize
@@ -266,8 +281,26 @@ interface PrefetchEntry {
   resolve: (value: string | null) => void
   /** 已被当前挂载的行 / 卡片复用：可见窗口切换时不得取消，否则会被打散成单张请求 */
   adopted?: boolean
+  /** 后台低优先级预热：可见窗口切换时也不得取消，但批次刷新排在可见窗口与已挂载项之后 */
+  background?: boolean
+  /** 最近一次前景请求（可见窗口 / 挂载项）是否仍需要它；后台条目失宠后只降级不取消 */
+  foreground?: boolean
+  /** 后台全库预热批次允许后端做文件夹/同专辑封面回退，避免纯 cover.jpg 曲库预热拿不到图 */
+  includeFallback?: boolean
 }
 const prefetchQueue = new Map<string, PrefetchEntry>()
+
+/** 批次刷新优先级：当前可见窗口 > 已挂载复用 > 后台全库预热 */
+function prefetchEntryPriority(entry: PrefetchEntry): number {
+  if (entry.foreground) return 2
+  return entry.adopted ? 1 : 0
+}
+
+/** 前景请求（可见窗口 / 侧栏悬停 / 挂载项）命中预热条目时提升本批优先级 */
+function promotePrefetchEntry(entry: PrefetchEntry | undefined): void {
+  if (!entry) return
+  entry.foreground = true
+}
 
 /**
  * 按路径精确失效封面缓存（用于刷新选中歌曲、删除歌曲、路径迁移）：
@@ -316,15 +349,33 @@ export function invalidateCachedCovers(paths: Iterable<string>): void {
  */
 export function prefetchCovers(
   paths: string[],
-  options?: { replacePending?: boolean; size?: CoverSize }
+  options?: {
+    replacePending?: boolean
+    size?: CoverSize
+    background?: boolean
+    fallback?: boolean
+  }
 ): Promise<void> {
   const size = options?.size ?? 'small'
+  const background = options?.background === true
+  const includeFallback = options?.fallback === true
   const wanted = options?.replacePending ? new Set(paths.filter(Boolean)) : null
   // 快速滚动：新一次可见集合到达时，丢弃上一次尚未发出的陈旧路径，
-  // 避免把拖拽途中扫过的几百首歌全部送给后端批量生成缩略图。
+  // 避免把拖拽途中扫过的几百首歌全部送给后端批量生成缩略图；
+  // 已挂载项采用的条目与后台预热批次保留，前者避免退化成单张 IPC，后者避免大曲库预热被滚动打断。
   if (wanted) {
     for (const [key, entry] of prefetchQueue) {
-      if (entry.size !== size || wanted.has(entry.path) || entry.adopted) continue
+      if (entry.size !== size) continue
+      if (wanted.has(entry.path)) {
+        // 当前可见窗口命中后台预热条目：保留后台归属，只提升本批优先级
+        if (entry.background) entry.foreground = true
+        continue
+      }
+      if (entry.adopted || entry.background) {
+        // 已挂载项与后台预热批次不取消；若之前被前景提升过，现在退回自身优先级
+        entry.foreground = false
+        continue
+      }
       prefetchQueue.delete(key)
       if (pendingRequests.get(key) === entry.promise) pendingRequests.delete(key)
       entry.resolve(null)
@@ -339,6 +390,8 @@ export function prefetchCovers(
     if (coverCache.has(key)) continue
     const pending = pendingRequests.get(key)
     if (pending) {
+      // 命中挂起/已排队的后台预热：前景请求（非 background）提升为高优先级
+      if (!background) promotePrefetchEntry(prefetchQueue.get(key))
       waits.push(pending)
       continue
     }
@@ -346,7 +399,15 @@ export function prefetchCovers(
     const promise = new Promise<string | null>((r) => {
       resolve = r
     })
-    prefetchQueue.set(key, { size, path, promise, resolve })
+    prefetchQueue.set(key, {
+      size,
+      path,
+      promise,
+      resolve,
+      background,
+      foreground: !background,
+      includeFallback,
+    })
     trackPendingRequest(path, size, promise)
     waits.push(promise)
     added = true
@@ -355,27 +416,7 @@ export function prefetchCovers(
   if (added) {
     // 节流式合批（固定间隔）：滚动期间不清计时器，每隔约 8ms 就把当前最新可见集合发一批，
     // 而不是等滚动完全停下才发；持续滚动时 prefetchQueue 已被 replacePending 裁剪为最新集合，不会积压。
-    if (!prefetchTimers[size]) {
-      const debounceMs = size === 'small' ? PREFETCH_DEBOUNCE_MS : GRID_PREFETCH_DEBOUNCE_MS
-      prefetchTimers[size] = setTimeout(() => {
-        prefetchTimers[size] = undefined
-        const entries = Array.from(prefetchQueue.values()).filter((entry) => entry.size === size)
-        for (const entry of entries) {
-          prefetchQueue.delete(coverCacheKey(entry.path, entry.size))
-        }
-        if (entries.length === 0) return
-        const maxChunk = Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
-        for (let i = 0; i < entries.length; i += maxChunk) {
-          const chunkEntries = entries.slice(i, i + maxChunk)
-          const chunk = chunkEntries.map((entry) => entry.path)
-          void fetchCoverBatch(chunk, size).finally(() => {
-            for (const entry of chunkEntries) {
-              entry.resolve(getCachedCover(entry.path, size) ?? null)
-            }
-          })
-        }
-      }, debounceMs)
-    }
+    schedulePrefetchFlush(size, size === 'small' ? PREFETCH_DEBOUNCE_MS : GRID_PREFETCH_DEBOUNCE_MS)
   }
 
   // 所有被请求路径（缓存命中/已挂起/新入队）都落定后返回，供首屏后的渐进预热按批控速，
@@ -383,7 +424,74 @@ export function prefetchCovers(
   return waits.length > 0 ? Promise.allSettled(waits).then(() => undefined) : Promise.resolve()
 }
 
-async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Promise<void> {
+function schedulePrefetchFlush(size: CoverSize, delay: number): void {
+  if (prefetchTimers[size]) return
+  prefetchTimers[size] = setTimeout(() => {
+    prefetchTimers[size] = undefined
+    flushPrefetchQueue(size)
+  }, delay)
+}
+
+function flushPrefetchQueue(size: CoverSize): void {
+  const availableSlots = MAX_CONCURRENT_BATCHES[size] - activeBatches[size]
+  if (availableSlots <= 0) return
+  const queuedEntries = Array.from(prefetchQueue.values()).filter((entry) => entry.size === size)
+  if (queuedEntries.length === 0) return
+
+  // 同一次刷新中先发当前可见窗口/已挂载项，再发后台全库预热，
+  // 避免后台批次占满后端并行池拖慢用户当前视口的封面。
+  const ordered = queuedEntries
+    .map((entry, index) => ({ entry, index }))
+    .sort(
+      (a, b) => prefetchEntryPriority(b.entry) - prefetchEntryPriority(a.entry) || a.index - b.index
+    )
+    .map(({ entry }) => entry)
+
+  const maxChunk = Math.min(COVER_BATCH_SIZE, PREFETCH_BATCH_SIZE[size])
+  // 只在同一 fallback 标志内合批：后台预热批次开启 fallback 时，不与前景轻量批次混发，
+  // 避免前景可见项的批量请求被文件夹/同专辑回退拖慢。
+  const chunks: PrefetchEntry[][] = []
+  let cursor = 0
+  while (cursor < ordered.length && chunks.length < availableSlots) {
+    const fallbackFlag = ordered[cursor].includeFallback === true
+    const chunkEntries: PrefetchEntry[] = []
+    while (
+      cursor < ordered.length &&
+      chunkEntries.length < maxChunk &&
+      (ordered[cursor].includeFallback === true) === fallbackFlag
+    ) {
+      chunkEntries.push(ordered[cursor])
+      cursor += 1
+    }
+    chunks.push(chunkEntries)
+  }
+  const launchedEntries = chunks.flat()
+  for (const entry of launchedEntries) {
+    const key = coverCacheKey(entry.path, entry.size)
+    if (prefetchQueue.get(key) === entry) prefetchQueue.delete(key)
+  }
+  for (const chunkEntries of chunks) {
+    activeBatches[size] += 1
+    const chunk = chunkEntries.map((entry) => entry.path)
+    const includeFallback = chunkEntries[0]?.includeFallback === true
+    void fetchCoverBatch(chunk, size, includeFallback).finally(() => {
+      for (const entry of chunkEntries) {
+        entry.resolve(getCachedCover(entry.path, size) ?? null)
+      }
+      activeBatches[size] -= 1
+      if (prefetchQueue.size > 0) schedulePrefetchFlush(size, 0)
+    })
+  }
+  if (ordered.length > launchedEntries.length) {
+    schedulePrefetchFlush(size, BATCH_FOLLOWUP_DELAY_MS)
+  }
+}
+
+async function fetchCoverBatch(
+  paths: string[],
+  size: CoverSize = 'small',
+  includeFallback = false
+): Promise<void> {
   if (paths.length === 0) return
 
   // 批量请求发起时记录全局代际与各路径代际：清缓存/精确失效后旧批次晚到结果不写缓存
@@ -391,7 +499,10 @@ async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Prom
   const batchPathRevisions = new Map(paths.map((path) => [path, getPathRevision(path)]))
   // 统一走按尺寸批量接口：只做缓存 / DB 封面 + 并行生成缩略图，不做耗时的专辑/文件夹 fallback；
   // 缺失项的 fallback 由可见行单张请求（见 useSongCover 的兜底重试）渐进补全，避免整批被慢路径拖住。
-  const request = api.getSongCoversBatchAtSize(paths, size)
+  // 仅后台全库预热批次显式开启 includeFallback，让纯文件夹封面曲库也能被提前预热。
+  const request = includeFallback
+    ? api.getSongCoversBatchAtSize(paths, size, { includeFallback: true })
+    : api.getSongCoversBatchAtSize(paths, size)
   const batchPromise = request
     .then((covers) => {
       if (epoch === batchEpoch) {
@@ -421,7 +532,10 @@ async function fetchCoverBatch(paths: string[], size: CoverSize = 'small'): Prom
 /** 标记该封面已被挂载的可见项复用；后续滚动窗口 replacePending 不会取消它 */
 function retainPendingPrefetch(path: string, size: CoverSize): void {
   const entry = prefetchQueue.get(coverCacheKey(path, size))
-  if (entry) entry.adopted = true
+  if (!entry) return
+  entry.adopted = true
+  // 已挂载可见项同样属于前景：命中后台预热条目时一并提升本批优先级
+  promotePrefetchEntry(entry)
 }
 
 /**
