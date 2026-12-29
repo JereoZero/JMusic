@@ -4,10 +4,12 @@ import {
   APPLE_BROWSE_RESUME_MS,
   APPLE_CSS_FOCUS_RATIO,
   APPLE_CSS_TILT_DEPTH_PROFILE,
+  APPLE_CSS_TILT_DEPTH_PROFILE_FINAL,
   APPLE_CSS_TILT_PLANE_PROFILE,
   APPLE_SWEEP_FEATHER_EM,
   APPLE_SWEEP_FEATHER_MAX_RATIO,
   APPLE_TOKEN_MOTION_PROFILE,
+  appleEdgeWaveScaleDelta,
   appleSweepMaskPercent,
   appleTokenTransform,
   appleUprightSettle,
@@ -668,6 +670,109 @@ describe('6-1-1 / 6-1-2 倾斜扶正动效', () => {
     expect(depth.skewDeg).toBe(0)
   })
 
+  it('样式 6 定稿（62B6）参数固定：6.8° 后仰、0.8% 字顶微涌、114° 斜扫、3 字小黏带', () => {
+    const profile = APPLE_CSS_TILT_DEPTH_PROFILE_FINAL
+    expect(profile.kind).toBe('depth')
+    expect(profile.backgroundRotateXDeg).toBe(6.8)
+    expect(profile.activeTiltRatio).toBe(1)
+    expect(profile.bandChars).toBe(3.0)
+    expect(profile.edgeWave).toEqual({
+      sweepAngleDeg: 114,
+      heightEm: 1.18,
+      amplitude: 0.008,
+      release: 1.2,
+    })
+    // 字顶微涌是 0→峰→指数回落 的单向脉冲，不越界、不回弹
+    expect(appleEdgeWaveScaleDelta(-1.2, profile.edgeWave!)).toBe(0)
+    expect(appleEdgeWaveScaleDelta(-1, profile.edgeWave!)).toBe(0)
+    expect(appleEdgeWaveScaleDelta(0, profile.edgeWave!)).toBeCloseTo(0.008, 6)
+    expect(appleEdgeWaveScaleDelta(0.5, profile.edgeWave!)).toBeLessThan(0.008)
+    expect(appleEdgeWaveScaleDelta(0.5, profile.edgeWave!)).toBeGreaterThan(0)
+    expect(appleEdgeWaveScaleDelta(3.2, profile.edgeWave!)).toBe(0)
+    let prev = 0
+    for (let i = -20; i <= 0; i += 1) {
+      const delta = appleEdgeWaveScaleDelta(i / 20, profile.edgeWave!)
+      expect(delta).toBeGreaterThanOrEqual(prev - 1e-9)
+      prev = delta
+    }
+    expect(prev).toBeCloseTo(0.008, 6)
+  })
+
+  it('样式 6 定稿（62B6）连续变形：左字先停稳、右侧 3 字小黏带渐变，只有字顶微涌与后仰角变化', () => {
+    const profile = APPLE_CSS_TILT_DEPTH_PROFILE_FINAL
+    const current = line(0, '一二三四五六')
+    const next = line(9000, '下一句')
+    const glyphs = getAppleLineGlyphs(current, next)
+    expect(glyphs).toHaveLength(6)
+
+    // 起唱前：整行保持与背景一致的 6.8° 后仰，无任何缩放
+    const durationMs = estimateAppleSweepDurationMs(current.text, next.time - current.time)
+    const before = computeAppleTiltMotion(glyphs, -durationMs, profile)
+    for (const state of before) {
+      expect(state.rotateXDeg).toBeCloseTo(6.8, 5)
+      expect(state.scaleY).toBe(1)
+      expect(state.liftEm).toBe(0)
+      expect(state.scale).toBe(1)
+      expect(state.skewDeg).toBeUndefined()
+    }
+
+    // 扫描中段：已扫过的左字已扶正，右边未到的字仍保持 6.8°，带内约 3 个字处于过渡
+    const mid = computeAppleTiltMotion(glyphs, durationMs * 0.5, profile)
+    const uprightRatio = (index: number) => 1 - (mid[index].rotateXDeg ?? 0) / 6.8
+    expect(uprightRatio(0)).toBeCloseTo(1, 3)
+    expect(uprightRatio(5)).toBeCloseTo(0, 3)
+    const inBand = mid.filter((state) => {
+      const ratio = 1 - (state.rotateXDeg ?? 0) / 6.8
+      return ratio > 0.05 && ratio < 0.95
+    })
+    expect(inBand.length).toBeGreaterThanOrEqual(2)
+    expect(inBand.length).toBeLessThanOrEqual(3)
+    // 无横向位移/缩放/skew：字形变换只可能包含 rotateX 与纵向 scaleY
+    for (const state of mid) {
+      expect(state.liftEm).toBe(0)
+      expect(state.scale).toBe(1)
+      expect(state.skewDeg).toBeUndefined()
+      expect(state.scaleY ?? 1).toBeGreaterThanOrEqual(1)
+      expect(state.scaleY ?? 1).toBeLessThanOrEqual(1.008001)
+      const transform = appleTokenTransform(state, '字')
+      expect(transform).not.toContain('skewX(')
+      expect(transform).not.toContain('translate')
+      expect(transform).not.toContain('scaleX')
+    }
+
+    // 每个字过光时字顶微涌峰值不超过 0.8%，且峰值随时间从左侧字依次推进到右侧字
+    const peakAt = (index: number) => {
+      let peak = 0
+      for (let t = 0; t <= durationMs * 1.2; t += durationMs / 120) {
+        const state = computeAppleTiltMotion(glyphs, t, profile)[index]
+        peak = Math.max(peak, (state.scaleY ?? 1) - 1)
+      }
+      return peak
+    }
+    const peaks = glyphs.map((_, index) => peakAt(index))
+    for (const peak of peaks) {
+      expect(peak).toBeGreaterThan(0.002)
+      expect(peak).toBeLessThanOrEqual(0.008001)
+    }
+    const timeOfPeak = (index: number) => {
+      let bestT = 0
+      let best = 0
+      for (let t = 0; t <= durationMs * 1.2; t += durationMs / 240) {
+        const state = computeAppleTiltMotion(glyphs, t, profile)[index]
+        const value = state.scaleY ?? 1
+        if (value > best) {
+          best = value
+          bestT = t
+        }
+      }
+      return bestT
+    }
+    const peakTimes = glyphs.map((_, index) => timeOfPeak(index))
+    for (let i = 1; i < peakTimes.length; i += 1) {
+      expect(peakTimes[i]).toBeGreaterThan(peakTimes[i - 1])
+    }
+  })
+
   it('CSS 背景行倾斜、纯白扫光档取消逐字形变与减少动态效果降级规则存在', async () => {
     // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做样式契约断言
     const fs = await import(/* @vite-ignore */ 'node:fs')
@@ -678,6 +783,10 @@ describe('6-1-1 / 6-1-2 倾斜扶正动效', () => {
     expect(css).toContain("data-apple-css-variant='6-1-2'")
     expect(css).toContain('perspective(900px) rotateX(24deg)')
     expect(css).toContain("data-apple-css-variant='6-2-clean'")
+    expect(css).toContain("data-apple-css-variant='6-1-2b6'")
+    expect(css).toContain('rotateX(6.8deg)')
+    expect(css).toContain('--apple-sweep-angle: 114deg')
+    expect(css).toContain('--apple-mask-feather: min(3.5%, 0.34em)')
     expect(css).toContain('calc(var(--apple-mask-row0, 1) * 0.86)')
     const tokenCss = fs.readFileSync(`${cwd}/src/styles/lyrics/apple-token.css`, 'utf8') as string
     expect(tokenCss).toContain('.lyrics-apple-token-line-71-sweep')

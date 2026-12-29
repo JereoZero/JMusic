@@ -1,5 +1,4 @@
 import type { Song } from '../types'
-import type { MiniContextMenuVariant } from './miniContextMenuShared'
 
 /** Windows mini 右键菜单 / 加入歌单弹出窗口的窗口标签 */
 export const MINI_POPUP_LABEL = 'mini-popup'
@@ -13,12 +12,6 @@ export const MINI_POPUP_UPDATE_EVENT = 'mini-popup-update'
 export const MINI_POPUP_ACTION_EVENT = 'mini-popup-action'
 export const MINI_POPUP_WIDTH = 208
 export const MINI_POPUP_PLAYLIST_WIDTH = 280
-/** Aura 二级子菜单宽度：歌单列表 / 设置单项；面板内边距与主菜单一致 */
-export const MINI_POPUP_SUBMENU_WIDTH = 224
-export const MINI_POPUP_SETTINGS_SUBMENU_WIDTH = 172
-export const MINI_POPUP_SUBMENU_PADDING = 6
-/** 二级菜单贴住主菜单：与主面板边缘重叠 2px，视觉上不悬空 */
-export const MINI_POPUP_SUBMENU_OVERLAP = 2
 /** 透明弹窗四周留给阴影的透明边距（逻辑像素）：24px 足以容纳面板 48px 模糊 / -16px 扩散的外投影，避免投影被窗口边界裁出硬边 */
 export const MINI_POPUP_SHADOW_PAD = 24
 
@@ -30,19 +23,10 @@ export interface MiniPopupMenuOptions {
   onBackToMain?: () => void
   /** mini 窗口提供的「最小化」动作（Windows / macOS） */
   onMinimize?: () => void
-  /** 菜单版本：标准 / 精简 */
-  variant?: MiniContextMenuVariant
-  /** 菜单底部版本信息（由调用方注入） */
-  versionLabel?: string
 }
 
 export interface MiniPopupPayload {
   song: Song | null
-  variant: MiniContextMenuVariant
-  /** 菜单底部版本信息（精简菜单传入后展示） */
-  versionLabel?: string
-  /** 当前歌曲是否已在「我喜欢」收藏中（Aura 下用于第一歌单的勾选/已加入状态） */
-  liked: boolean
   canMinimize: boolean
   canBackToMain: boolean
   lyricsOpen: boolean
@@ -72,7 +56,3 @@ export type MiniPopupAction =
   | { type: 'add-liked'; path: string }
   | { type: 'add-to-playlist'; path: string; playlistId: string; playlistName: string }
   | { type: 'create-playlist-and-add'; path: string; name: string }
-  | { type: 'switch-playlist'; kind: 'liked' | 'local' }
-  | { type: 'switch-playlist'; kind: 'playlist'; playlistId: string; playlistName: string }
-  | { type: 'new-playlist'; path: string }
-  | { type: 'select-folder' }

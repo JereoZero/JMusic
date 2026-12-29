@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, createEvent, act } from '../../test/utils'
+import { render, screen, fireEvent, createEvent, act, waitFor } from '../../test/utils'
 import MiniPlayerView, {
   MINI_EXIT_FEEDBACK_MS,
   MINI_EXIT_HINT_DELAY_MS,
@@ -13,27 +13,17 @@ import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
 import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
 import { toggleMiniLyricsPanel } from '../../stores/miniPanels'
-import { useSongMenuStore } from '../../stores/songMenuStore'
-import { AURA_VERSION_LABEL } from '../../editions/aura/devVersion'
 import type { Song } from '../../types'
 import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
 
-const windowMocks = vi.hoisted(() => ({ minimize: vi.fn() }))
-const menuMocks = vi.hoisted(() => ({ showMiniSongMenu: vi.fn() }))
-const popupMocks = vi.hoisted(() => ({
-  prewarmMiniPopup: vi.fn().mockResolvedValue(undefined),
-  hideMiniPopup: vi.fn().mockResolvedValue(undefined),
+const editionMenuMock = vi.hoisted(() => ({
+  handleContextMenu: vi.fn((event: { preventDefault: () => void }) => {
+    event.preventDefault()
+  }),
 }))
-
-vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow: () => windowMocks,
+vi.mock('@edition-mini-menu', () => ({
+  useMiniPlayerContextMenu: () => ({ handleContextMenu: editionMenuMock.handleContextMenu }),
 }))
-
-vi.mock('../../utils/miniContextMenu', () => ({
-  showMiniSongMenu: menuMocks.showMiniSongMenu,
-}))
-
-vi.mock('../../utils/miniPopup', () => popupMocks)
 
 // 平台标记可切换：Windows / macOS 的 mini 右键菜单都带「最小化」
 const platformMock = vi.hoisted(() => ({ isWindows: true, isMacOS: false }))
@@ -97,10 +87,8 @@ describe('MiniPlayerView', () => {
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     useMiniLyricsStore.setState({ open: false })
     useMiniQueueStore.setState({ open: false })
-    useSongMenuStore.setState({ menu: null, propertiesSong: null })
     localStorage.clear()
-    windowMocks.minimize.mockReset().mockResolvedValue(undefined)
-    menuMocks.showMiniSongMenu.mockReset().mockResolvedValue(undefined)
+    editionMenuMock.handleContextMenu.mockClear()
     lyric.lines = []
     lyric.activeIndex = -1
     lyric.hasLyrics = false
@@ -622,6 +610,40 @@ describe('MiniPlayerView', () => {
       expect(right).toHaveAttribute('data-no-drag')
     })
 
+    it('交互浮层位于裁切层与缩放热区之外（z-50），右上返回键和右下喜欢键不被缩放把手覆盖', () => {
+      const { container } = render(<MiniPlayerView onExit={() => {}} />)
+      const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
+      const surface = frame.querySelector('[data-mini-album-surface]') as HTMLElement
+      const layer = frame.querySelector('[data-mini-interaction-layer]') as HTMLElement
+      expect(layer).not.toBeNull()
+      // surface 带 clip-path / isolation 会形成独立层叠上下文，交互层不能再放在里面
+      expect(surface.contains(layer)).toBe(false)
+      expect(surface.querySelector('[data-mini-hover-layer]')).toBeNull()
+      expect(surface.querySelector('[data-mini-progress-readonly]')).toBeNull()
+      expect(layer.className).toContain('z-50')
+      expect(layer.className).toContain('pointer-events-none')
+      expect(layer.style.clipPath).toContain('round 18px')
+
+      const hoverLayer = layer.querySelector('[data-mini-hover-layer]') as HTMLElement
+      const progress = layer.querySelector('[data-mini-progress-readonly]') as HTMLElement
+      expect(hoverLayer).not.toBeNull()
+      expect(hoverLayer).toHaveClass('z-20')
+      expect(progress).toHaveClass('z-[21]')
+
+      // 交互层排在右侧/右下角缩放热区之后，且 z-50 高于角落抓取带 z-40
+      const eHandle = frame.querySelector('[data-mini-resize-handle="e"]') as HTMLElement
+      const bottom = frame.querySelector('[data-mini-corner-priority="bottom"]') as HTMLElement
+      expect(eHandle.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(bottom.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      const exitBtn = screen.getByRole('button', { name: '返回正常模式' })
+      const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
+      expect(layer.contains(exitBtn)).toBe(true)
+      expect(layer.contains(likeBtn)).toBe(true)
+      expect(exitBtn).toHaveClass('pointer-events-auto')
+      expect(likeBtn).toHaveClass('pointer-events-auto')
+    })
+
     it('默认控制条贴底 pb-5，控制行 38/38/46/38/38 间距 4px，退出 36px 玻璃圆，顺序播放图标 18×15', () => {
       const { container } = render(<MiniPlayerView onExit={() => {}} />)
       const controls = document.querySelector('[data-mini-controls]') as HTMLElement
@@ -646,104 +668,65 @@ describe('MiniPlayerView', () => {
   })
 
   describe('右键菜单', () => {
-    it('Windows 右键调用 Mini 菜单并带上歌曲、最小化与返回主界面动作，同时阻止 WebView 原生菜单', () => {
-      const onExit = vi.fn()
-      render(<MiniPlayerView onExit={onExit} />)
+    it('右键交给版次 hook，并阻止 WebView 原生菜单', () => {
+      render(<MiniPlayerView onExit={vi.fn()} />)
 
       const cover = screen.getByLabelText('双击专辑封面返回正常模式')
       const event = createEvent.contextMenu(cover, { clientX: 120, clientY: 80 })
       fireEvent(cover, event)
 
       expect(event.defaultPrevented).toBe(true)
-      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
-      const [song, options] = menuMocks.showMiniSongMenu.mock.calls[0]
-      expect(song).toMatchObject({ path: '/music/1.mp3' })
-      expect(options).toMatchObject({ x: 120, y: 80 })
-      expect(typeof options.onMinimize).toBe('function')
-      expect(typeof options.onBackToMain).toBe('function')
-
-      options.onMinimize()
-      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
-      options.onBackToMain()
-      expect(onExit).toHaveBeenCalledTimes(1)
-      // 原生菜单不再生成窗口内 HTML 菜单
+      expect(editionMenuMock.handleContextMenu).toHaveBeenCalledTimes(1)
+      // 原生菜单 / 独立弹窗由版次 hook 负责，不在页面内生成 HTML 菜单
       expect(screen.queryByRole('menu')).toBeNull()
     })
 
-    it('未在播放时右键仍可最小化，但歌曲为 null', () => {
-      usePlayerStore.setState({ currentSong: null })
+    it('外层注入空状态入口时显示「选择音乐文件夹」，点击触发回调且不展开歌词', async () => {
+      const onExit = vi.fn()
+      const onTrigger = vi.fn().mockResolvedValue(true)
+      usePlayerStore.setState({ currentSong: null, isPlaying: false })
+      useLibraryStore.setState({ songs: [], hiddenPaths: new Set(), isLoading: false })
+      render(
+        <MiniPlayerView
+          onExit={onExit}
+          activationMode="lyrics"
+          emptyAction={{ kind: 'choose-folder', onTrigger }}
+        />
+      )
+
+      const button = screen.getByRole('button', { name: '选择音乐文件夹' })
+      expect(button).toHaveAttribute('data-mini-empty-action', 'choose-folder')
+      fireEvent.click(button)
+
+      await waitFor(() => expect(onTrigger).toHaveBeenCalledTimes(1))
+      expect(onExit).not.toHaveBeenCalled()
+    })
+
+    it('外层注入播放本地入口时显示「播放本地音乐」', async () => {
+      const onTrigger = vi.fn().mockResolvedValue(true)
+      usePlayerStore.setState({ currentSong: null, isPlaying: false })
+      render(
+        <MiniPlayerView
+          onExit={vi.fn()}
+          activationMode="lyrics"
+          emptyAction={{ kind: 'play-local', onTrigger }}
+        />
+      )
+
+      const button = screen.getByRole('button', { name: '播放本地音乐' })
+      expect(button).toHaveAttribute('data-mini-empty-action', 'play-local')
+      fireEvent.click(button)
+
+      await waitFor(() => expect(onTrigger).toHaveBeenCalledTimes(1))
+    })
+
+    it('标准版 Mini 空曲库不显示空状态入口', () => {
+      usePlayerStore.setState({ currentSong: null, isPlaying: false })
+      useLibraryStore.setState({ songs: [], hiddenPaths: new Set(), isLoading: false })
       render(<MiniPlayerView />)
 
-      const root = screen.getByText('未在播放').closest('[data-drag-region]') as HTMLElement
-      fireEvent.contextMenu(root, { clientX: 50, clientY: 50 })
-
-      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
-      const [song, options] = menuMocks.showMiniSongMenu.mock.calls[0]
-      expect(song).toBeNull()
-      expect(typeof options.onMinimize).toBe('function')
-      options.onMinimize()
-      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
-    })
-
-    it('macOS React Mini 右键同样提供最小化（最小化主窗口，由托盘 / Dock「显示界面」恢复）', () => {
-      platformMock.isWindows = false
-      platformMock.isMacOS = true
-      render(<MiniPlayerView onExit={vi.fn()} />)
-
-      const cover = screen.getByLabelText('双击专辑封面返回正常模式')
-      fireEvent.contextMenu(cover, { clientX: 90, clientY: 70 })
-
-      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
-      const [, options] = menuMocks.showMiniSongMenu.mock.calls[0]
-      expect(typeof options.onMinimize).toBe('function')
-      options.onMinimize()
-      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
-    })
-
-    it('Aura macOS 右键使用精简菜单：无最小化、无返回主界面，variant=aura', () => {
-      platformMock.isWindows = false
-      platformMock.isMacOS = true
-      render(
-        <MiniPlayerView
-          onExit={vi.fn()}
-          activationMode="lyrics"
-          contextMenuVariant="compact"
-          versionLabel={AURA_VERSION_LABEL}
-        />
-      )
-
-      const cover = screen.getByLabelText('双击专辑封面进入歌词')
-      fireEvent.contextMenu(cover, { clientX: 90, clientY: 70 })
-
-      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
-      const [song, options] = menuMocks.showMiniSongMenu.mock.calls[0]
-      expect(song).toMatchObject({ path: '/music/1.mp3' })
-      expect(options.variant).toBe('compact')
-      expect(options.versionLabel).toBe(AURA_VERSION_LABEL)
-      expect(options.onBackToMain).toBeUndefined()
-      expect(options.onMinimize).toBeUndefined()
-    })
-
-    it('Aura Windows 右键同样不提供最小化与返回主界面，仅传 variant=compact', () => {
-      platformMock.isWindows = true
-      platformMock.isMacOS = false
-      render(
-        <MiniPlayerView
-          onExit={vi.fn()}
-          activationMode="lyrics"
-          contextMenuVariant="compact"
-          versionLabel={AURA_VERSION_LABEL}
-        />
-      )
-
-      const cover = screen.getByLabelText('双击专辑封面进入歌词')
-      fireEvent.contextMenu(cover, { clientX: 90, clientY: 70 })
-
-      expect(menuMocks.showMiniSongMenu).toHaveBeenCalledTimes(1)
-      const [, options] = menuMocks.showMiniSongMenu.mock.calls[0]
-      expect(options.variant).toBe('compact')
-      expect(options.onBackToMain).toBeUndefined()
-      expect(options.onMinimize).toBeUndefined()
+      expect(screen.queryByRole('button', { name: '选择音乐文件夹' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '播放本地音乐' })).not.toBeInTheDocument()
     })
   })
 

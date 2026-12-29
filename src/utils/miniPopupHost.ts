@@ -1,0 +1,299 @@
+import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { getPrimaryColor } from '../stores/themeStore'
+import {
+  MINI_POPUP_ACTION_EVENT,
+  MINI_POPUP_LABEL,
+  MINI_POPUP_READY_EVENT,
+  MINI_POPUP_SHADOW_PAD,
+  MINI_POPUP_UPDATE_EVENT,
+  MINI_POPUP_URL,
+  MINI_POPUP_WIDTH,
+} from './miniPopupProtocol'
+
+/** 透明弹窗内容共用的基础字段：与版次无关，供标准版 / Aura 弹窗宿主复用。 */
+export interface MiniPopupWorkArea {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface MiniPopupBasePayload {
+  primaryColor: string
+  surfaceColor: string
+  surfaceRaised: string
+  hairlineColor: string
+  anchorX: number
+  anchorY: number
+  workArea: MiniPopupWorkArea | null
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function readRootCssVar(name: string, fallback: string): string {
+  try {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    return value || fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** 与主界面 `.main-bg-theme-shell` 下 `--surface-2` / `--surface-3` 的透明度口径对齐 */
+function overlaySurfaceColor(name: string, fallback: string, transparencyPercent: number): string {
+  const base = readRootCssVar(name, fallback)
+  return `color-mix(in srgb, ${base} ${transparencyPercent}%, transparent)`
+}
+
+/** 右键位置 -> 屏幕锚点与工作区；标准版与 Aura 弹窗共享同一套坐标换算。 */
+export async function resolveMiniPopupPlacement(
+  x: number,
+  y: number
+): Promise<Pick<MiniPopupBasePayload, 'anchorX' | 'anchorY' | 'workArea'>> {
+  const mainWindow = getCurrentWindow()
+  const [outer, scale, monitor] = await Promise.all([
+    mainWindow.outerPosition(),
+    mainWindow.scaleFactor(),
+    currentMonitor().catch(() => null),
+  ])
+  const anchorX = outer.x / scale + x
+  const anchorY = outer.y / scale + y
+  const monitorScale = monitor?.scaleFactor || scale
+  const workArea = monitor
+    ? {
+        x: monitor.workArea.position.x / monitorScale,
+        y: monitor.workArea.position.y / monitorScale,
+        width: monitor.workArea.size.width / monitorScale,
+        height: monitor.workArea.size.height / monitorScale,
+      }
+    : null
+  return { anchorX, anchorY, workArea }
+}
+
+/**
+ * 弹窗主题表面色：独立透明弹窗里无法采样桌面做 backdrop-filter，也不启用会铺满整窗的
+ * DWM Acrylic；使用高不透明度主题表面色，保证文字对比度与玻璃质感。
+ */
+export function readMiniPopupSurfaceTokens(): Pick<
+  MiniPopupBasePayload,
+  'primaryColor' | 'surfaceColor' | 'surfaceRaised' | 'hairlineColor'
+> {
+  return {
+    primaryColor: getPrimaryColor(),
+    surfaceColor: overlaySurfaceColor('--theme-surface-2', '#17171b', 88),
+    surfaceRaised: overlaySurfaceColor('--theme-surface-3', '#1e1e23', 92),
+    hairlineColor: readRootCssVar('--hairline', 'rgba(255, 255, 255, 0.08)'),
+  }
+}
+
+export interface MiniPopupHostController<TPayload, TAction> {
+  /** 进入 mini 模式后预创建隐藏弹窗，让第一次右键也走常驻窗口的快速路径 */
+  prewarm(): Promise<void>
+  /** 退出 mini 模式时收起常驻弹窗（窗口保留，下次进入 mini 可继续复用） */
+  hide(): Promise<void>
+  /** 更新常驻弹窗数据并显示；onAction 处理弹窗回传的动作 */
+  show(payload: TPayload, onAction: (action: TAction) => void): Promise<void>
+}
+
+/**
+ * 常驻隐藏弹窗宿主（与版次无关）：
+ * 只创建一次无边框透明 WebviewWindow，右键时通过更新事件传递 payload 并 show/hide，
+ * 避免每次右键冷启动 WebView2。标准版与 Aura 各自创建独立实例并定义自己的 payload/action。
+ */
+export function createMiniPopupHost<TPayload, TAction>(): MiniPopupHostController<
+  TPayload,
+  TAction
+> {
+  let actionHandler: ((action: TAction) => void) | null = null
+  let actionListenerReady: Promise<UnlistenFn | null> | null = null
+  let popupWindow: WebviewWindow | null = null
+  let popupReady = false
+  let readyListenerReady: Promise<UnlistenFn | null> | null = null
+  let creatingPopup: Promise<WebviewWindow> | null = null
+  const popupWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = []
+
+  function ensureActionListener(): Promise<UnlistenFn | null> {
+    if (!actionListenerReady) {
+      actionListenerReady = listen<TAction>(MINI_POPUP_ACTION_EVENT, (event) => {
+        actionHandler?.(event.payload)
+      }).catch((err) => {
+        console.error('[mini] 无法监听弹出菜单动作:', err)
+        actionListenerReady = null
+        return null
+      })
+    }
+    return actionListenerReady
+  }
+
+  /** 监听常驻弹窗发出的「就绪」握手，确保右键更新事件不会发在监听注册之前 */
+  function ensureReadyListener(): Promise<UnlistenFn | null> {
+    if (!readyListenerReady) {
+      readyListenerReady = listen(MINI_POPUP_READY_EVENT, () => {
+        popupReady = true
+        const waiters = popupWaiters.splice(0)
+        for (const waiter of waiters) waiter.resolve()
+      }).catch((err) => {
+        console.error('[mini-popup] 无法监听弹窗就绪事件:', err)
+        readyListenerReady = null
+        return null
+      })
+    }
+    return readyListenerReady
+  }
+
+  function waitForPopupReady(timeoutMs = 5000): Promise<void> {
+    if (popupReady) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      let settled = false
+      const timer: { id?: ReturnType<typeof setTimeout> } = {}
+      const waiter = {
+        resolve: () => {
+          if (settled) return
+          settled = true
+          if (timer.id) clearTimeout(timer.id)
+          resolve()
+        },
+        reject: (err: Error) => {
+          if (settled) return
+          settled = true
+          if (timer.id) clearTimeout(timer.id)
+          reject(err)
+        },
+      }
+      timer.id = setTimeout(() => {
+        const index = popupWaiters.indexOf(waiter)
+        if (index >= 0) popupWaiters.splice(index, 1)
+        waiter.reject(new Error('弹出菜单前端就绪超时'))
+      }, timeoutMs)
+      popupWaiters.push(waiter)
+    })
+  }
+
+  /**
+   * 创建隐藏的常驻弹窗：只创建一次，右键时仅通过事件更新数据并 show/hide。
+   * 旧实现每次右键都新建 WebviewWindow，Windows 上 WebView2 冷启动 + 页面装载 +
+   * 多次 IPC 量尺寸/定位/显示会造成明显延迟；常驻窗口把这条冷路径从每次右键里拿掉。
+   */
+  async function createPopupWindow(): Promise<WebviewWindow> {
+    await ensureReadyListener()
+    popupReady = false
+    const popup = new WebviewWindow(MINI_POPUP_LABEL, {
+      url: MINI_POPUP_URL,
+      x: 0,
+      y: 0,
+      width: MINI_POPUP_WIDTH + MINI_POPUP_SHADOW_PAD * 2,
+      height: 360,
+      decorations: false,
+      resizable: false,
+      maximizable: false,
+      minimizable: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      // Windows 上无边框窗口开启原生 shadow 会被系统额外套一圈 1px 白边 + 圆角外框；
+      // 关闭原生阴影，只保留透明窗口内由 .mini-popup-panel 自绘的圆角与外投影
+      shadow: false,
+      // 透明窗口让菜单以 16px 圆角 + 外投影的浮层形态出现，和主界面右键菜单一致，
+      // 而不是一整块方形独立窗口。不要启用 DWM Acrylic/System Backdrop：
+      // Win11 会把系统背景材质铺满整个窗口矩形，24px 投影留白与圆角外都会变成灰色方块。
+      transparent: true,
+      visible: false,
+      // 预创建隐藏窗口绝不抢焦点，等右键更新事件到达后再 show + setFocus
+      focus: false,
+      theme: 'dark',
+      title: 'JlocalMusic',
+    })
+    popupWindow = popup
+    popup.once('tauri://destroyed', () => {
+      if (popupWindow === popup) {
+        popupWindow = null
+        popupReady = false
+        creatingPopup = null
+      }
+    })
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('弹出菜单创建超时')), 4000)
+        popup.once('tauri://created', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+        popup.once('tauri://error', (event) => {
+          clearTimeout(timer)
+          reject(new Error(String(event.payload)))
+        })
+      })
+      await waitForPopupReady()
+      return popup
+    } catch (err) {
+      popupWindow = null
+      popupReady = false
+      await popup.close().catch(() => {})
+      throw err
+    }
+  }
+
+  async function getOrCreatePopupWindow(): Promise<WebviewWindow> {
+    if (popupWindow && popupReady) return popupWindow
+    if (creatingPopup) return creatingPopup
+    creatingPopup = (async () => {
+      await ensureReadyListener()
+      // 防御较早版本或热重载遗留的 mini-popup 窗口；已就绪的当前实例直接复用
+      const existing = await WebviewWindow.getByLabel(MINI_POPUP_LABEL).catch(() => null)
+      if (existing) {
+        if (existing === popupWindow && popupReady) return existing
+        popupWindow = null
+        popupReady = false
+        await existing.close().catch(() => {})
+        await wait(60)
+      }
+      try {
+        return await createPopupWindow()
+      } catch {
+        // 偶发旧窗口销毁竞态：等一会儿再试一次
+        await wait(100)
+        const leftover = await WebviewWindow.getByLabel(MINI_POPUP_LABEL).catch(() => null)
+        if (leftover) await leftover.close().catch(() => {})
+        await wait(40)
+        return await createPopupWindow()
+      }
+    })().finally(() => {
+      creatingPopup = null
+    })
+    return creatingPopup
+  }
+
+  return {
+    async prewarm() {
+      try {
+        await getOrCreatePopupWindow()
+      } catch (err) {
+        console.error('[mini] 预创建右键菜单窗口失败:', err)
+      }
+    },
+    async hide() {
+      if (!popupWindow || !popupReady) return
+      await popupWindow.hide().catch(() => {})
+    },
+    async show(payload, onAction) {
+      const popupPromise = getOrCreatePopupWindow()
+      const [, popup] = await Promise.all([ensureActionListener(), popupPromise])
+      actionHandler = onAction
+      try {
+        await emitTo(MINI_POPUP_LABEL, MINI_POPUP_UPDATE_EVENT, payload)
+      } catch (err) {
+        console.error('[mini-popup] 更新常驻弹窗失败，重建后重试:', err)
+        popupWindow = null
+        popupReady = false
+        await popup.close().catch(() => {})
+        await wait(60)
+        await getOrCreatePopupWindow()
+        await emitTo(MINI_POPUP_LABEL, MINI_POPUP_UPDATE_EVENT, payload)
+      }
+    },
+  }
+}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { coverDataUrl } from '../utils/coverImage'
 import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
-import { Disc3, Heart } from 'lucide-react'
+import { Disc3, FolderOpen, Heart, Play } from 'lucide-react'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import {
@@ -16,7 +16,7 @@ import { useRetainedSongCover } from '../hooks/useSongCover'
 import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { useMacWindowHoverState } from '../hooks/useMacWindowHoverState'
-import { useMiniSongContextMenu } from '../hooks/useMiniSongContextMenu'
+import { useMiniPlayerContextMenu } from '@edition-mini-menu'
 import {
   MINI_ALBUM_FRAME_RADIUS_CLASS,
   MINI_HINT_PLATFORM_CLASS,
@@ -34,7 +34,6 @@ import MiniQueuePanel from '../components/player/MiniQueuePanel'
 import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { getCachedMiniControlBlur, preblurMiniControlCover } from '../utils/miniControlBlur'
-import type { MiniContextMenuVariant } from '../utils/miniContextMenuShared'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -62,6 +61,11 @@ const MINI_CONTROLS_ROW_WIDTH = 214
 const MINI_CONTROLS_BOTTOM_GAP_STYLE = '20px'
 const MINI_CONTROLS_SIDE_GAP_STYLE = `max(13px, calc((100% - ${MINI_CONTROLS_ROW_WIDTH}px) / 2))`
 
+export interface MiniEmptyAction {
+  kind: 'choose-folder' | 'play-local'
+  onTrigger: () => Promise<unknown> | void
+}
+
 interface MiniPlayerViewProps {
   /** 双击专辑封面或点右上角展开按钮时触发：标准/Pro 退回正常模式；Aura 进入全屏歌词 */
   onExit?: () => void
@@ -70,10 +74,8 @@ interface MiniPlayerViewProps {
    * 仅影响提示文案以及是否提供「返回主界面」，不改变双击判定与窗口行为。
    */
   activationMode?: 'exit' | 'lyrics'
-  /** 右键菜单版本，由外层显式传入（默认标准版；Aura 包装层传 compact） */
-  contextMenuVariant?: MiniContextMenuVariant
-  /** 右键菜单底部版本信息（Aura 包装层注入，标准/Pro 不传） */
-  versionLabel?: string
+  /** 空状态入口：由外层按版次注入（Aura 用于选文件夹 / 播放本地），标准版不传 */
+  emptyAction?: MiniEmptyAction
 }
 
 /** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回 · 滚轮调整进度条」提示 */
@@ -281,8 +283,7 @@ function MiniPlayGlyph() {
 export default function MiniPlayerView({
   onExit,
   activationMode = 'exit',
-  contextMenuVariant = 'standard',
-  versionLabel,
+  emptyAction,
 }: MiniPlayerViewProps) {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -303,6 +304,22 @@ export default function MiniPlayerView({
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
+  // 空状态入口完全由外层注入（Aura 传入选择文件夹 / 播放本地）；无当前歌曲时才展示
+  const [emptyActionBusy, setEmptyActionBusy] = useState(false)
+  const visibleEmptyAction = !currentSong && emptyAction ? emptyAction.kind : null
+  const handleEmptyAction = useCallback(
+    async (event: ReactMouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation()
+      if (!emptyAction || emptyActionBusy) return
+      setEmptyActionBusy(true)
+      try {
+        await emptyAction.onTrigger()
+      } finally {
+        setEmptyActionBusy(false)
+      }
+    },
+    [emptyAction, emptyActionBusy]
+  )
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
   const { cover } = useRetainedSongCover(
@@ -320,12 +337,10 @@ export default function MiniPlayerView({
       ? '双击专辑封面进入歌词'
       : '双击专辑封面返回正常模式'
     : undefined
-  // 进入歌词形态没有可见主界面，右键菜单不提供“返回主界面”；菜单版式由外层显式指定
-  const { handleContextMenu } = useMiniSongContextMenu(
+  // 进入歌词形态没有可见主界面，右键菜单不提供“返回主界面”；菜单实现按版次由 @edition-mini-menu 解析
+  const { handleContextMenu } = useMiniPlayerContextMenu(
     currentSong ?? null,
-    enteringLyrics ? undefined : onExit,
-    contextMenuVariant,
-    versionLabel
+    enteringLyrics ? undefined : onExit
   )
 
   // 歌词 / 正在播放列表开关（共享 store；歌词进入 mini 时恢复上次记忆，播放列表默认收起）
@@ -789,11 +804,42 @@ export default function MiniPlayerView({
                     'linear-gradient(145deg, color-mix(in srgb, var(--primary-color) 42%, transparent), rgb(28, 28, 33))',
                 }}
               >
-                <Disc3
-                  className="h-[21vw] max-h-[168px] min-h-[42px] w-[21vw] max-w-[168px] min-w-[42px]"
-                  strokeWidth={1.5}
-                  style={{ color: 'rgba(255, 255, 255, 0.72)' }}
-                />
+                {visibleEmptyAction ? (
+                  <div className="flex flex-col items-center justify-center gap-2.5">
+                    <Disc3
+                      className="h-[18vw] max-h-[144px] min-h-[40px] w-[18vw] max-w-[144px] min-w-[40px] opacity-60"
+                      strokeWidth={1.5}
+                      style={{ color: 'rgba(255, 255, 255, 0.72)' }}
+                    />
+                    <button
+                      type="button"
+                      data-no-drag
+                      data-mini-empty-action={visibleEmptyAction}
+                      disabled={emptyActionBusy}
+                      onClick={(event) => void handleEmptyAction(event)}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                      aria-label={
+                        visibleEmptyAction === 'choose-folder' ? '选择音乐文件夹' : '播放本地音乐'
+                      }
+                      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-3 py-1.5 text-[11px] font-medium text-white shadow-[0_8px_24px_-10px_rgba(0,0,0,0.8)] transition-colors hover:bg-black/60 disabled:opacity-60"
+                    >
+                      {visibleEmptyAction === 'choose-folder' ? (
+                        <FolderOpen size={14} aria-hidden="true" />
+                      ) : (
+                        <Play size={14} fill="currentColor" aria-hidden="true" />
+                      )}
+                      <span>
+                        {visibleEmptyAction === 'choose-folder' ? '选择音乐文件夹' : '播放本地音乐'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <Disc3
+                    className="h-[21vw] max-h-[168px] min-h-[42px] w-[21vw] max-w-[168px] min-w-[42px]"
+                    strokeWidth={1.5}
+                    style={{ color: 'rgba(255, 255, 255, 0.72)' }}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -845,6 +891,89 @@ export default function MiniPlayerView({
             </>
           )}
 
+          {/* 标题被折叠时悬停弹出的完整歌名 / 歌手 */}
+          {showFullTitleTip && (
+            <div
+              data-mini-full-title-tip
+              className="mini-glass-panel pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl px-2.5 py-2"
+            >
+              <p className="whitespace-normal break-words text-[11px] font-semibold leading-snug text-white">
+                {title}
+              </p>
+              {subtitle && (
+                <p className="mt-0.5 whitespace-normal break-words text-[10px] leading-snug text-white/70">
+                  {subtitle}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* 三行歌词：开启后常驻在专辑底部（不随 hover 显隐）。
+          不加毛玻璃或底框，只把底部过渡阴影加深并给文字叠两层黑色阴影，
+          保证亮色封面上白字清晰，同时保持封面干净；当前句高亮并允许换行 */}
+          {showLyricsOverlay && (
+            <MiniLyricsOverlay lines={lyricWindow.lines} activeIndex={lyricWindow.activeIndex} />
+          )}
+        </div>
+
+        {/* mini 模式关闭了系统原生边缘缩放：仅右侧整条 + 右下角接管拖拽，全程只按正方形等比缩放。
+          热区放在裁切层外：圆角外沿（右下角圆弧楔形）不再被 overflow-hidden 裁掉；
+          surface 的 clip-path / isolation 会建立层叠上下文，因此交互浮层单独放在下方 z-50，
+          按钮始终高于缩放热区，缩放热区只在按钮之外生效。 */}
+        {MINI_RESIZE_HANDLES.map((handle) => (
+          <div
+            key={handle}
+            data-no-drag
+            data-mini-resize-handle={handle}
+            aria-hidden="true"
+            onPointerDown={(e) => startResize(handle, e)}
+            onMouseDown={(e) => e.stopPropagation()}
+            className={cn('absolute touch-none', RESIZE_HANDLE_CLASS[handle])}
+            style={
+              handle === 'e'
+                ? { width: MINI_RESIZE_EDGE_STYLE }
+                : { width: MINI_RESIZE_CORNER_STYLE, height: MINI_RESIZE_CORNER_STYLE }
+            }
+          />
+        ))}
+
+        {/* 右下角外沿优先于封面：沿底边 / 右边留白做 L 形抓取带（不覆盖喜欢键本体，
+          按钮热区由 z-50 交互浮层优先命中）；圆弧最外沿、按钮外侧留白始终进入右下角缩放，
+          而不是落到双击封面/拖动窗口。 */}
+        <div
+          data-no-drag
+          data-mini-corner-priority="bottom"
+          aria-hidden="true"
+          onPointerDown={(e) => startResize('se', e)}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="absolute right-0 bottom-0 z-[40] touch-none cursor-default"
+          style={{ width: MINI_RESIZE_CORNER_STYLE, height: MINI_CONTROLS_BOTTOM_GAP_STYLE }}
+        />
+        <div
+          data-no-drag
+          data-mini-corner-priority="right"
+          aria-hidden="true"
+          onPointerDown={(e) => startResize('se', e)}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="absolute right-0 z-[40] touch-none cursor-default"
+          style={{
+            width: MINI_CONTROLS_SIDE_GAP_STYLE,
+            bottom: MINI_CONTROLS_BOTTOM_GAP_STYLE,
+            height: `calc(${MINI_RESIZE_CORNER_STYLE} - ${MINI_CONTROLS_BOTTOM_GAP_STYLE})`,
+          }}
+        />
+        {/* 交互浮层提到裁切层与缩放热区之上：surface 的 clip-path / isolation 会建立独立
+          层叠上下文，原先把 hover 图层压在右侧缩放把手下方，导致右上返回键、右下喜欢键
+          被缩放热区截获。外层保持 pointer-events-none，只有按钮本身接收点击；缩放热区
+          仍在按钮之外生效。 */}
+        <div
+          data-mini-interaction-layer
+          className="pointer-events-none absolute inset-0 z-50"
+          style={{
+            clipPath: 'inset(0 round 18px)',
+            WebkitClipPath: 'inset(0 round 18px)',
+          }}
+        >
           {/* hover 才出现的浮层：上=歌名 + 展开，下=播放控制（层级高于歌词，长歌词不会压住按钮） */}
           <div
             data-mini-hover-layer
@@ -855,7 +984,7 @@ export default function MiniPlayerView({
             )}
           >
             {/* 仅贴边托底：顶带 clamp(46px,20%,60px)、底带 clamp(36px,19%,56px)，中段完全不铺遮罩；
-              歌词打开时隐藏底带，避免与歌词底部渐变叠加压黑 */}
+                歌词打开时隐藏底带，避免与歌词底部渐变叠加压黑 */}
             <div
               aria-hidden="true"
               data-mini-hover-scrim="top"
@@ -880,7 +1009,7 @@ export default function MiniPlayerView({
             )}
             <div className="relative flex items-start gap-2 p-3">
               {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
-                Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
+                  Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
               <div
                 className={cn('pointer-events-none min-w-0 flex-1', MINI_TITLE_AREA_PLATFORM_CLASS)}
                 data-mini-title-area
@@ -938,8 +1067,8 @@ export default function MiniPlayerView({
             </div>
 
             {/* 与 Mac 原生 Mini 对齐（歌词 6 手感）：控制行 38/38/46/38/38、间距 4px；
-              上一首/下一首均为裸双三角、模式/喜欢/播放/右上退出为玻璃圆（模式/喜欢点击 260ms 轻弹）、
-              播放 46px 玻璃圆（双片形变 + 420ms Bounce）、右上退出 36px 玻璃圆（仅图标 Bounce） */}
+                上一首/下一首均为裸双三角、模式/喜欢/播放/右上退出为玻璃圆（模式/喜欢点击 260ms 轻弹）、
+                播放 46px 玻璃圆（双片形变 + 420ms Bounce）、右上退出 36px 玻璃圆（仅图标 Bounce） */}
             <div
               data-mini-controls
               className={cn(
@@ -1074,77 +1203,8 @@ export default function MiniPlayerView({
             </div>
           </div>
 
-          {/* 标题被折叠时悬停弹出的完整歌名 / 歌手 */}
-          {showFullTitleTip && (
-            <div
-              data-mini-full-title-tip
-              className="mini-glass-panel pointer-events-none absolute inset-x-3 top-14 z-30 rounded-xl px-2.5 py-2"
-            >
-              <p className="whitespace-normal break-words text-[11px] font-semibold leading-snug text-white">
-                {title}
-              </p>
-              {subtitle && (
-                <p className="mt-0.5 whitespace-normal break-words text-[10px] leading-snug text-white/70">
-                  {subtitle}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* 三行歌词：开启后常驻在专辑底部（不随 hover 显隐）。
-          不加毛玻璃或底框，只把底部过渡阴影加深并给文字叠两层黑色阴影，
-          保证亮色封面上白字清晰，同时保持封面干净；当前句高亮并允许换行 */}
-          {showLyricsOverlay && (
-            <MiniLyricsOverlay lines={lyricWindow.lines} activeIndex={lyricWindow.activeIndex} />
-          )}
-
           <MiniProgressBar progressRef={progressRef} />
         </div>
-
-        {/* mini 模式关闭了系统原生边缘缩放：仅右侧整条 + 右下角接管拖拽，全程只按正方形等比缩放。
-          热区放在裁切层外：圆角外沿（右下角圆弧楔形）不再被 overflow-hidden 裁掉；
-          下层 z-5/z-6 位于底栏按钮之下，按钮区域仍可正常点击。 */}
-        {MINI_RESIZE_HANDLES.map((handle) => (
-          <div
-            key={handle}
-            data-no-drag
-            data-mini-resize-handle={handle}
-            aria-hidden="true"
-            onPointerDown={(e) => startResize(handle, e)}
-            onMouseDown={(e) => e.stopPropagation()}
-            className={cn('absolute touch-none', RESIZE_HANDLE_CLASS[handle])}
-            style={
-              handle === 'e'
-                ? { width: MINI_RESIZE_EDGE_STYLE }
-                : { width: MINI_RESIZE_CORNER_STYLE, height: MINI_RESIZE_CORNER_STYLE }
-            }
-          />
-        ))}
-
-        {/* 右下角外沿优先级最高：沿底边 / 右边留白做 L 形顶层抓取带（不覆盖喜欢键本体），
-          圆弧最外沿、按钮外侧留白始终进入右下角缩放，而不是落到双击封面/拖动窗口。 */}
-        <div
-          data-no-drag
-          data-mini-corner-priority="bottom"
-          aria-hidden="true"
-          onPointerDown={(e) => startResize('se', e)}
-          onMouseDown={(e) => e.stopPropagation()}
-          className="absolute right-0 bottom-0 z-[40] touch-none cursor-default"
-          style={{ width: MINI_RESIZE_CORNER_STYLE, height: MINI_CONTROLS_BOTTOM_GAP_STYLE }}
-        />
-        <div
-          data-no-drag
-          data-mini-corner-priority="right"
-          aria-hidden="true"
-          onPointerDown={(e) => startResize('se', e)}
-          onMouseDown={(e) => e.stopPropagation()}
-          className="absolute right-0 z-[40] touch-none cursor-default"
-          style={{
-            width: MINI_CONTROLS_SIDE_GAP_STYLE,
-            bottom: MINI_CONTROLS_BOTTOM_GAP_STYLE,
-            height: `calc(${MINI_RESIZE_CORNER_STYLE} - ${MINI_CONTROLS_BOTTOM_GAP_STYLE})`,
-          }}
-        />
       </div>
 
       {/* 正在播放列表：显示在专辑框正下方，不再占用专辑框内部空间 */}

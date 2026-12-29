@@ -1,6 +1,6 @@
 import type { FormEvent } from 'react'
 import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
-import { Check, Heart, Plus, X } from 'lucide-react'
+import { Heart, Plus, X } from 'lucide-react'
 import { getOnPrimary } from '../../config/themes'
 import { getLanguage } from '../../stores/languageStore'
 import type { PlaylistSummary, Song } from '../../types'
@@ -49,8 +49,6 @@ export function MiniPopupPlaylistPanel({
 }: MiniPopupPlaylistPanelProps) {
   // 语言直接走既有 i18n store 读取，不再由上层把 lang 一路透传进来
   const lang = getLanguage()
-  const compact = payload.variant === 'compact'
-  const likedDisabled = compact && payload.liked
   const countLabel = (count: number) =>
     lang === 'en' ? (count === 1 ? '1 song' : `${count} songs`) : `${count} 首`
 
@@ -113,13 +111,8 @@ export function MiniPopupPlaylistPanel({
           <div className="space-y-0.5">
             <button
               type="button"
-              disabled={busy || !song || likedDisabled}
+              disabled={busy || !song}
               onClick={onAddLiked}
-              aria-label={
-                likedDisabled
-                  ? `${t('我喜欢')} · ${lang === 'en' ? 'Already added' : '已收藏'}`
-                  : undefined
-              }
               className={ROW_CLASS}
             >
               <div className="w-9 h-9 rounded-[8px] shrink-0 flex items-center justify-center bg-[var(--surface-3)]">
@@ -129,11 +122,7 @@ export function MiniPopupPlaylistPanel({
                 <p className="text-[13px] font-medium text-white truncate">{t('我喜欢')}</p>
                 <p className="text-[11px] text-zinc-500 tabular-nums">{countLabel(likedCount)}</p>
               </div>
-              {likedDisabled ? (
-                <Check size={15} className="text-[var(--primary-color)] shrink-0" />
-              ) : (
-                <Plus size={15} className="text-zinc-500 shrink-0" />
-              )}
+              <Plus size={15} className="text-zinc-500 shrink-0" />
             </button>
 
             <div className="my-1 h-px bg-[color:var(--hairline)]" role="separator" />

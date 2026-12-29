@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { toast } from 'sonner'
 import { EDITION_PROFILE } from '@edition-profile'
-import MiniPlayerView from '../views/MiniPlayerView'
+import MiniPlayerView, { type MiniEmptyAction } from '../views/MiniPlayerView'
 import LyricsView from '../views/LyricsView'
-import SongContextMenu from '../components/SongContextMenu'
+import AuraSongContextMenu from './mini/AuraSongContextMenu'
 import WindowControls from '../components/WindowControls'
 import PlaylistPickerPopover from '../components/PlaylistPickerPopover'
 import PlaylistDialogs from '../components/PlaylistDialogs'
@@ -23,6 +23,8 @@ import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { ensurePlayQueueHydrated } from '../stores/playQueueStore'
 import { invokeRaw } from '../api/core'
+import { selectMiniMusicFolder, switchMiniPlaylist } from './mini/actions'
+import { resolveAuraMiniEmptyActionKind } from './mini/emptyAction'
 
 /**
  * Aura (Beta) 极简听歌端根组件。
@@ -87,8 +89,23 @@ export default function AuraRoot() {
   }, [view])
 
   // 启动首屏显示：等 mini 窗口落位与封面解码后再 show，避免中间位置/空封面闪现（与标准版启动 Mini 同口径）
-  const currentPath = usePlayerStore((s) =>
-    s.currentSong ? resolveSongAlbumCoverPath(s.currentSong) : undefined
+  const currentSong = usePlayerStore((s) => s.currentSong)
+  const librarySongs = useLibraryStore((s) => s.songs)
+  const libraryLoading = useLibraryStore((s) => s.isLoading)
+  const currentPath = currentSong ? resolveSongAlbumCoverPath(currentSong) : undefined
+  // Aura 首启没有主界面列表可点：无当前歌曲时给出最小入口（空曲库选文件夹 / 已有曲库直接播放本地）
+  const emptyActionKind: MiniEmptyAction['kind'] | null = resolveAuraMiniEmptyActionKind({
+    hasCurrentSong: Boolean(currentSong),
+    libraryLoading,
+    songCount: librarySongs?.length ?? 0,
+  })
+  const handleEmptyAction = useCallback(async () => {
+    if (emptyActionKind === 'choose-folder') await selectMiniMusicFolder()
+    else if (emptyActionKind === 'play-local') await switchMiniPlaylist({ kind: 'local' })
+  }, [emptyActionKind])
+  const miniEmptyAction = useMemo(
+    () => (emptyActionKind ? { kind: emptyActionKind, onTrigger: handleEmptyAction } : undefined),
+    [emptyActionKind, handleEmptyAction]
   )
   const { cover: startupCover, isSettled: startupCoverSettled } = useRetainedSongCover(
     currentPath,
@@ -226,8 +243,7 @@ export default function AuraRoot() {
           <MiniPlayerView
             onExit={enterLyrics}
             activationMode={EDITION_PROFILE.capabilities.mini.activationMode}
-            contextMenuVariant={EDITION_PROFILE.capabilities.mini.contextMenuVariant}
-            versionLabel={EDITION_PROFILE.versionLabel}
+            emptyAction={miniEmptyAction}
           />
         </div>
       ) : (
@@ -254,7 +270,7 @@ export default function AuraRoot() {
           Mini 态保持纯专辑卡片，不渲染系统三键，进入歌词走 Mini 自带展开键。
           macOS 用原生窗口装饰保留左上角交通灯（Mini 下绿键置灰），不渲染 DOM 胶囊。 */}
       {view === 'lyrics' ? <WindowControls showMacTrafficPill={false} /> : null}
-      <SongContextMenu />
+      <AuraSongContextMenu />
       <PlaylistPickerPopover />
       <PlaylistDialogs />
       <AuraToaster />

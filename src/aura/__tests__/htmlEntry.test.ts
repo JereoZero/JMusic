@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { AURA_ENTRY_SCRIPT, rewriteHtmlEntryForEdition } from '../auraHtmlEntry'
+import { AURA_ENTRY_SCRIPT, rewriteHtmlEntryForAura } from '../htmlEntry'
 
 const STANDARD_INDEX = `<!doctype html><html><body>
 <script src="/startup-bootstrap.js"></script>
@@ -13,8 +13,8 @@ const STANDARD_STARTUP_MINI = `<!doctype html><html><body>
 
 describe('Aura HTML 入口改写', () => {
   it('Aura 模式把 index / startup-mini 的标准入口都换成 Aura 独立入口', () => {
-    const index = rewriteHtmlEntryForEdition(STANDARD_INDEX, 'aura')
-    const startupMini = rewriteHtmlEntryForEdition(STANDARD_STARTUP_MINI, 'aura')
+    const index = rewriteHtmlEntryForAura(STANDARD_INDEX)
+    const startupMini = rewriteHtmlEntryForAura(STANDARD_STARTUP_MINI)
 
     expect(index).toContain(`src="${AURA_ENTRY_SCRIPT}"`)
     expect(index).not.toContain('/src/main.tsx')
@@ -24,8 +24,8 @@ describe('Aura HTML 入口改写', () => {
     expect(startupMini).toContain('/startup-bootstrap.js')
   })
 
-  it('标准 / Pro 模式保持原 HTML 不变', () => {
-    expect(rewriteHtmlEntryForEdition(STANDARD_INDEX, 'standard')).toBe(STANDARD_INDEX)
-    expect(rewriteHtmlEntryForEdition(STANDARD_STARTUP_MINI, 'pro')).toBe(STANDARD_STARTUP_MINI)
+  it('没有标准入口脚本时保持原 HTML 不变', () => {
+    const other = '<!doctype html><html><body><p>ok</p></body></html>'
+    expect(rewriteHtmlEntryForAura(other)).toBe(other)
   })
 })

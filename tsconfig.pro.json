@@ -9,6 +9,7 @@
       "@utils/*": ["./src/utils/*"],
       "@types/*": ["./src/types/*"],
       "@edition-profile": ["./src/editions/pro/profile"],
+      "@edition-mini-menu": ["./src/editions/pro/miniMenu.ts"],
       "@lyrics-wild": ["./src/editions/pro/lyricsWild"],
       "@lyrics-apple": ["./src/editions/pro/lyricsApple"],
       "@agent-settings": ["./src/editions/pro/agentSettings"],

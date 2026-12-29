@@ -2,6 +2,7 @@ import { defineEditionProfile } from '../editionProfile'
 
 export const EDITION_PROFILE = defineEditionProfile({
   id: 'pro',
+  displayName: 'JlocalMusic Pro (Beta)',
   capabilities: {
     mainInterface: true,
     nativeMini: true,
@@ -13,7 +14,6 @@ export const EDITION_PROFILE = defineEditionProfile({
     },
     mini: {
       activationMode: 'exit',
-      contextMenuVariant: 'standard',
     },
   },
 })
