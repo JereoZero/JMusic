@@ -290,3 +290,22 @@ ffmpeg -hide_banner -loglevel error `
 
 - 其余 seek 回归沿用现有夹具：`mp3_gapless_vbr.mp3`、`mp3_vbr_noxing.mp3`、`m4a_aac_gapless.m4a`、`hi_rate_aac_96.m4a`、`aac.m4a`、`vorbis.oga`、`tone1_5.opus`、`stereo.opus`、`multi_channel_51.opus`。
 - 回归断言：`dsd_decoder::tests::{mp3,vorbis,aac,opus}_seek_matches_full_decode_after_*_preroll`，在 0%、12.5%、50%、95%、末帧位置 seek 后，与完整解码同位置输出比较前 4096 帧 RMS（MP3/Vorbis/AAC 阈值 1e-4，Opus 阈值 2e-3）。
+
+## 14. 基础格式 P1 元数据探测与标签来源回归夹具（2026-12-29）
+
+- 用途：回归 `.oga`/`.alac`/`.ogg` 内 Opus/`.dsd` 等非标准或错配扩展名按文件头内容探测；WAV 的 `LIST/INFO` 与 `id3 ` ID3v2.4 块、AIFF 文本块（NAME/AUTH）不再因 `primary_tag()` 固定只找 ID3v2 而被漏读；CAF 由共享纯 Rust 解析器读取 `desc`/`info`/`data` 与时长。
+- 来源：由 FFmpeg 9.1-essentials 生成 0.2 秒 440Hz 合成音并写入中文测试标签（`title=测试标题`、`artist=测试歌手`、`album=测试专辑`、`album_artist=测试专辑歌手`、`track=3`）；`tag_wav_id3.wav` 追加 `id3 ` 块（ID3v2.4 文本帧 + `cover_32.png` APIC 封面），`tag_aiff_text.aiff` 追加 `AUTH` 文本块；SHA-256 以入库文件为准。
+- 夹具清单（FFprobe 9.1 与项目元数据入口实测）：
+
+| 文件 | 字节 | 容器/扩展名 | 标签/关键点 | SHA-256 |
+|---|---:|---|---|---|
+| `tag_wav_info.wav` | 8974 | WAV PCM16 22050Hz mono 0.2s | 仅 `LIST/INFO`（无 ID3）：标题/歌手/专辑/轨号 3 | `5a5d8c8bb96970a54c550bf01f6317d18f7c01181dc4fd8d1ff41b0cfc474c2f` |
+| `tag_wav_id3.wav` | 11144 | WAV PCM16 22050Hz mono 0.2s | 仅 `id3 ` 块：标题/歌手/专辑/专辑歌手/轨号 7（TRCK=7/12）+ 32×32 APIC 封面 | `5ac979957292b5add92dd6456fa27999e6b3a0d4d7f377ec9b53fd173eaff498` |
+| `tag_aiff_text.aiff` | 8914 | AIFF PCM16 22050Hz mono 0.2s | 仅文本块（无 ID3）：NAME=测试标题、AUTH=测试歌手 | `6048a7cb9dbe3d1f4c0f1e318d74905355d4cccb1be4ea864853d088c94ee4cd` |
+| `tag_caf.caf` | 9048 | CAF PCM16 22050Hz mono 0.2s | `desc` lpcm + `info` 中文标题/歌手/专辑/专辑歌手/轨号 3；时长由 `data` 计算 0.2s | `a396fd0656c9ea666922073a56c95cbdfb393640ec62863f5f2d5a6b046a5e19` |
+| `tag_vorbis.oga` | 3866 | Ogg Vorbis 22050Hz mono 0.2s | 非标扩展名 `.oga`；Vorbis comment 中文标签含 ALBUMARTIST | `06458f38f39576a8099038b80a3eaff191a93ec3a65f6d8158c95ef3a4fe9b7b` |
+| `tag_opus_ogg.ogg` | 2117 | Ogg Opus 48000Hz mono 0.2s（ffprobe 0.2065s） | `.ogg` 扩展名内为 `OpusHead`；Opus comment 中文标签含 ALBUMARTIST | `db996d9d6855287d654aef469d367bb8cdb2768e5997ca67e9f74eca4c6e6be5` |
+| `tag_alac.alac` | 4474 | MP4 ALAC 44100Hz 2ch 0.2s | 非标扩展名 `.alac`；iTunes 中文标签含 album_artist/轨号 3 | `4311aaec388718b48398225d7bafa6b9774c4e46b2fea5efd2aedd59bbbdcc29` |
+
+- CAF 无标签时长回归沿用现有 `pcm.caf`（4540 字节，22050Hz mono s16，0.1s）。
+- 回归断言：`metadata::tests::base_format_metadata_probes_content_and_reads_all_tag_sources` 与 `metadata::tests::base_format_metadata_probes_dsd_container_content`（临时构造 DSF/DFF 内容并使用 `.dsd` 扩展名，验证内容探测）；标准版与 Pro 共用同一元数据入口，两者测试均覆盖。

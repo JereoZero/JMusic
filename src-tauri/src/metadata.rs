@@ -3,6 +3,8 @@ use lofty::config::ParseOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, ItemValue};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 #[derive(Debug, Clone)]
@@ -40,6 +42,11 @@ impl MetadataExtractor {
 
     pub fn extract_blocking(path: &str) -> anyhow::Result<Metadata> {
         let path = Path::new(path);
+        // lofty 0.26 不解析 CAF（FileType 无 CAF 变体），且 CAF 的 PCM/压缩帧时长与
+        // `info` 标签都需要按 Apple Core Audio Format 容器结构直接读取；共享给标准版与 Pro。
+        if is_caf_path(path) {
+            return extract_caf(path);
+        }
         // MPC 优先走 FFprobe 兜底：lofty 读到的 SV7 时长不裁剪 gapless（1.0188s 而非
         // 1.0000s），且 APEv2 图片项需要由 FFmpeg 按 attached_pic 流解码。
         // MKA 是 Matroska 容器，lofty 不解析；AC-3 / E-AC-3 / DTS / DTS-HD 裸流
@@ -65,6 +72,10 @@ impl MetadataExtractor {
         match Self::extract_with_lofty(path) {
             Ok(metadata) => Ok(metadata),
             Err(error) => {
+                // 扩展名不是 `.caf` 但内容带 `caff` 魔数时，同样按 CAF 解析。
+                if has_caf_magic(path) {
+                    return extract_caf(path);
+                }
                 // Pro 构建新增的 WMA/TAK/TTA 不在 lofty 支持范围内，用 FFprobe 兜底读取
                 // 标题/歌手/专辑/时长；MPC 还会用官方头部规则覆盖 FFprobe 不准确的时长；
                 // APE 可由 lofty 读取属性与 APEv2 文本标签，
@@ -82,7 +93,10 @@ impl MetadataExtractor {
     }
 
     fn extract_with_lofty(path: &Path) -> anyhow::Result<Metadata> {
-        let tagged_file = Probe::open(path)?.read()?;
+        // 扩展名不可靠：`.oga` / `.alac` / `.dsd` 等基础格式在 lofty 的 FileType 表里
+        // 没有映射，且 `.ogg` 也可能装的是 Opus 而不是 Vorbis；先按文件头魔数探测，
+        // 魔数识别失败时 guess_file_type 会保留扩展名推断结果。
+        let tagged_file = Probe::open(path)?.guess_file_type()?.read()?;
         let properties = tagged_file.properties();
 
         let mut duration = properties.duration().as_secs_f64();
@@ -108,30 +122,13 @@ impl MetadataExtractor {
             }
         }
 
-        let (title, artist, album, track_number) = if let Some(tag) = tagged_file.primary_tag() {
-            (
-                tag.title().map(|s| s.to_string()),
-                tag.artist().map(|s| s.to_string()),
-                tag.album().map(|s| s.to_string()),
-                tag.track(),
-            )
-        } else {
-            (None, None, None, None)
-        };
-
-        // 专辑歌手（ALBUMARTIST / TPE2 / aART）用于专辑聚合：合作歌曲的 ARTIST 可能是
-        // 多位歌手拼接，但 ALBUMARTIST 仍是专辑主歌手，不能让合唱曲被拆成独立专辑。
-        let album_artist = tagged_file
-            .primary_tag()
-            .and_then(|tag| tag.get_string(ItemKey::AlbumArtist))
-            .or_else(|| {
-                tagged_file
-                    .tags()
-                    .iter()
-                    .find_map(|tag| tag.get_string(ItemKey::AlbumArtist))
-            })
-            .map(|s| s.to_string())
-            .filter(|s| !s.trim().is_empty());
+        let TagFields {
+            title,
+            artist,
+            album,
+            album_artist,
+            track_number,
+        } = read_tag_fields(&tagged_file);
 
         let cover = Self::extract_cover(&tagged_file).or_else(|| Self::extract_ape_cover(path));
 
@@ -235,6 +232,274 @@ impl MetadataExtractor {
         }
         None
     }
+}
+
+struct TagFields {
+    title: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
+    album_artist: Option<String>,
+    track_number: Option<u32>,
+}
+
+fn trim_non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+/// 按「主标签优先、其余标签依次补齐」读取基础字段。
+///
+/// WAV 的 `LIST/INFO`、AIFF 的文本块在 lofty 中不是 `primary_tag()`（两种容器的主标签
+/// 固定是 ID3v2），只有遍历 `TaggedFile::tags()` 才能拿到；同时跳过空字符串，避免主标签
+/// 中的空字段遮蔽真正有值的次级标签。
+fn read_tag_fields(tagged_file: &lofty::file::TaggedFile) -> TagFields {
+    let mut fields = TagFields {
+        title: None,
+        artist: None,
+        album: None,
+        album_artist: None,
+        track_number: None,
+    };
+    let mut ordered_tags: Vec<&lofty::tag::Tag> = Vec::with_capacity(tagged_file.tags().len() + 1);
+    if let Some(primary) = tagged_file.primary_tag() {
+        ordered_tags.push(primary);
+    }
+    for tag in tagged_file.tags() {
+        if !ordered_tags.iter().any(|seen| std::ptr::eq(*seen, tag)) {
+            ordered_tags.push(tag);
+        }
+    }
+
+    for tag in ordered_tags {
+        if fields.title.is_none() {
+            fields.title = tag.title().as_deref().and_then(trim_non_empty);
+        }
+        if fields.artist.is_none() {
+            fields.artist = tag.artist().as_deref().and_then(trim_non_empty);
+        }
+        if fields.album.is_none() {
+            fields.album = tag.album().as_deref().and_then(trim_non_empty);
+        }
+        if fields.album_artist.is_none() {
+            // 专辑歌手（ALBUMARTIST / TPE2 / aART）用于专辑聚合：合作歌曲的 ARTIST 可能是
+            // 多位歌手拼接，但 ALBUMARTIST 仍是专辑主歌手，不能让合唱曲被拆成独立专辑。
+            fields.album_artist = tag
+                .get_string(ItemKey::AlbumArtist)
+                .and_then(trim_non_empty);
+        }
+        if fields.track_number.is_none() {
+            fields.track_number = tag.track();
+        }
+    }
+    fields
+}
+
+fn be_u32(bytes: &[u8]) -> u32 {
+    u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+fn is_caf_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("caf"))
+}
+
+fn has_caf_magic(path: &Path) -> bool {
+    let mut magic = [0u8; 4];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok()
+        && &magic == b"caff"
+}
+
+fn read_caf_c_string(data: &[u8], pos: &mut usize) -> Option<String> {
+    let rest = data.get(*pos..)?;
+    let end = rest.iter().position(|byte| *byte == 0)?;
+    let value = String::from_utf8_lossy(&rest[..end]).into_owned();
+    *pos += end + 1;
+    Some(value)
+}
+
+fn parse_track_number(value: &str) -> Option<u32> {
+    let value = value.trim();
+    value
+        .parse::<u32>()
+        .ok()
+        .or_else(|| value.split('/').next()?.trim().parse::<u32>().ok())
+}
+
+/// CAF 的 `info` chunk：u32 条目数 + 若干个 NUL 结尾的 UTF-8 key/value。
+fn parse_caf_info(payload: &[u8]) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    if payload.len() < 4 {
+        return entries;
+    }
+    let count = (be_u32(&payload[..4]) as usize).min(1024);
+    let mut pos = 4;
+    for _ in 0..count {
+        let Some(key) = read_caf_c_string(payload, &mut pos) else {
+            break;
+        };
+        let Some(value) = read_caf_c_string(payload, &mut pos) else {
+            break;
+        };
+        entries.push((key, value));
+    }
+    entries
+}
+
+fn caf_fallback_duration(path: &Path) -> Option<f64> {
+    let decoder = crate::dsd_decoder::DsdDecoder::new(path.to_str()?).ok()?;
+    use kira::sound::streaming::Decoder as KiraDecoder;
+    let sample_rate = KiraDecoder::sample_rate(&decoder);
+    let frames = KiraDecoder::num_frames(&decoder);
+    (sample_rate > 0).then(|| frames as f64 / f64::from(sample_rate))
+}
+
+/// 直接解析 Apple Core Audio Format（CAF）。
+///
+/// lofty 0.26 没有 CAF 读取器；这里按容器规范读取：
+/// - `desc`：大端 f64 采样率、formatID、bytesPerPacket、framesPerPacket；
+/// - `info`：UTF-8 key/value 标签；
+/// - `data`：载荷前 4 字节为 edit count，其余为音频数据；
+/// - `pakt`：压缩格式的 validFrames 回退。
+///
+/// 未压缩 PCM 直接用 `data` 字节数与 `desc` 算出准确时长；压缩 CAF 或信息不全时
+/// 回退到共享解码器查询帧数。
+fn extract_caf(path: &Path) -> anyhow::Result<Metadata> {
+    const CAF_MAX_INFO_BYTES: u64 = 1024 * 1024;
+    let mut file = File::open(path)?;
+    let file_len = file.metadata()?.len();
+    let mut header = [0u8; 8];
+    file.read_exact(&mut header)?;
+    anyhow::ensure!(&header[..4] == b"caff", "invalid CAF header");
+
+    struct CafDesc {
+        sample_rate: f64,
+        is_lpcm: bool,
+        bytes_per_packet: u32,
+        frames_per_packet: u32,
+    }
+
+    let mut desc: Option<CafDesc> = None;
+    let mut info_entries: Vec<(String, String)> = Vec::new();
+    let mut audio_bytes: Option<u64> = None;
+    let mut pakt_valid_frames: Option<u64> = None;
+    let mut pos = 8u64;
+
+    while pos.saturating_add(12) <= file_len {
+        file.seek(SeekFrom::Start(pos))?;
+        let mut chunk_header = [0u8; 12];
+        if file.read_exact(&mut chunk_header).is_err() {
+            break;
+        }
+        let chunk_type: [u8; 4] = chunk_header[..4].try_into().expect("chunk type length");
+        let raw_size = i64::from_be_bytes(
+            chunk_header[4..12]
+                .try_into()
+                .expect("CAF chunk size length"),
+        );
+        let payload_start = pos + 12;
+        let payload_len = if raw_size >= 0 {
+            raw_size as u64
+        } else {
+            file_len.saturating_sub(payload_start)
+        };
+        let payload_end = payload_start.saturating_add(payload_len).min(file_len);
+        let effective_len = payload_end.saturating_sub(payload_start);
+
+        if chunk_type == *b"desc" && effective_len >= 32 {
+            file.seek(SeekFrom::Start(payload_start))?;
+            let mut buf = [0u8; 32];
+            file.read_exact(&mut buf)?;
+            let sample_rate = f64::from_bits(u64::from_be_bytes(
+                buf[0..8].try_into().expect("CAF sample rate length"),
+            ));
+            desc = Some(CafDesc {
+                sample_rate,
+                is_lpcm: &buf[8..12] == b"lpcm",
+                bytes_per_packet: be_u32(&buf[16..20]),
+                frames_per_packet: be_u32(&buf[20..24]),
+            });
+        } else if chunk_type == *b"info" && (4..=CAF_MAX_INFO_BYTES).contains(&effective_len) {
+            file.seek(SeekFrom::Start(payload_start))?;
+            let mut payload = vec![0u8; effective_len as usize];
+            file.read_exact(&mut payload)?;
+            info_entries.extend(parse_caf_info(&payload));
+        } else if chunk_type == *b"data" && effective_len >= 4 {
+            // data 载荷的前 4 字节是 edit count，不是音频字节。
+            audio_bytes = Some(effective_len - 4);
+        } else if chunk_type == *b"pakt" && effective_len >= 16 {
+            file.seek(SeekFrom::Start(payload_start))?;
+            let mut buf = [0u8; 16];
+            file.read_exact(&mut buf)?;
+            let valid_frames =
+                u64::from_be_bytes(buf[8..16].try_into().expect("CAF pakt frames length"));
+            if valid_frames > 0 {
+                pakt_valid_frames = Some(valid_frames);
+            }
+        }
+
+        if raw_size < 0 || payload_end >= file_len {
+            break;
+        }
+        pos = payload_end;
+    }
+
+    let mut duration = 0.0f64;
+    if let Some(desc) = &desc {
+        if desc.sample_rate.is_finite() && desc.sample_rate > 0.0 {
+            if desc.is_lpcm && desc.bytes_per_packet > 0 && desc.frames_per_packet > 0 {
+                if let Some(bytes) = audio_bytes {
+                    let packets = bytes / u64::from(desc.bytes_per_packet);
+                    let frames = packets.saturating_mul(u64::from(desc.frames_per_packet));
+                    duration = frames as f64 / desc.sample_rate;
+                }
+            }
+            if duration <= 0.0 {
+                if let Some(frames) = pakt_valid_frames {
+                    duration = frames as f64 / desc.sample_rate;
+                }
+            }
+        }
+    }
+    if duration <= 0.0 {
+        if let Some(fallback) = caf_fallback_duration(path) {
+            duration = fallback;
+        }
+    }
+
+    let mut title: Option<String> = None;
+    let mut artist: Option<String> = None;
+    let mut album: Option<String> = None;
+    let mut album_artist: Option<String> = None;
+    let mut track_number: Option<u32> = None;
+    for (key, value) in info_entries {
+        match key.trim().to_ascii_lowercase().as_str() {
+            "title" if title.is_none() => title = trim_non_empty(&value),
+            "artist" if artist.is_none() => artist = trim_non_empty(&value),
+            "album" if album.is_none() => album = trim_non_empty(&value),
+            "album_artist" | "albumartist" | "album artist" | "aart" if album_artist.is_none() => {
+                album_artist = trim_non_empty(&value);
+            }
+            "track" | "tracknumber" | "track_number" | "track number" | "trck"
+                if track_number.is_none() =>
+            {
+                track_number = parse_track_number(&value);
+            }
+            _ => {}
+        }
+    }
+
+    Ok(Metadata {
+        title,
+        artist,
+        album,
+        album_artist,
+        duration,
+        track_number,
+        cover: None,
+    })
 }
 
 /// 单张嵌入封面允许的最大原始字节数（20 MB）。
@@ -755,6 +1020,210 @@ mod tests {
             alac.duration > 0.0,
             "ALAC M4A duration should stay valid, got {}",
             alac.duration
+        );
+    }
+
+    fn assert_core_chinese_tags(metadata: &Metadata, label: &str) {
+        assert_eq!(metadata.title.as_deref(), Some("测试标题"), "{label}");
+        assert_eq!(metadata.artist.as_deref(), Some("测试歌手"), "{label}");
+        assert_eq!(metadata.album.as_deref(), Some("测试专辑"), "{label}");
+        assert_eq!(metadata.track_number, Some(3), "{label}");
+    }
+
+    /// P1 #16：`.oga` / `.alac` / `.ogg`(Opus) 等非标准扩展名按文件头内容探测后
+    /// 能正常读取中文标签；WAV 的 LIST/INFO 与 ID3 块、AIFF 文本块不再因
+    /// `primary_tag()` 只找 ID3v2 而被丢弃。
+    #[test]
+    fn base_format_metadata_probes_content_and_reads_all_tag_sources() {
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        let extract = |name: &str| {
+            MetadataExtractor::extract_blocking(fixture_dir.join(name).to_str().unwrap())
+                .unwrap_or_else(|error| panic!("metadata extraction failed for {name}: {error}"))
+        };
+
+        let wav_info = extract("tag_wav_info.wav");
+        assert_core_chinese_tags(&wav_info, "WAV LIST/INFO");
+        assert!(
+            wav_info.album_artist.is_none(),
+            "ffmpeg WAV INFO fixture has no album_artist field"
+        );
+        assert!(
+            (wav_info.duration - 0.2).abs() < 1e-6,
+            "WAV duration {} != 0.2",
+            wav_info.duration
+        );
+        assert!(wav_info.cover.is_none());
+
+        let wav_id3 = extract("tag_wav_id3.wav");
+        assert_eq!(wav_id3.title.as_deref(), Some("测试标题"));
+        assert_eq!(wav_id3.artist.as_deref(), Some("测试歌手"));
+        assert_eq!(wav_id3.album.as_deref(), Some("测试专辑"));
+        assert_eq!(wav_id3.album_artist.as_deref(), Some("测试专辑歌手"));
+        assert_eq!(wav_id3.track_number, Some(7));
+        assert!(
+            (wav_id3.duration - 0.2).abs() < 1e-6,
+            "WAV ID3 duration {} != 0.2",
+            wav_id3.duration
+        );
+        let wav_cover = wav_id3.cover.expect("WAV ID3 APIC cover");
+        let image = image::load_from_memory(&wav_cover).expect("decode WAV ID3 cover");
+        assert_eq!((image.width(), image.height()), (32, 32));
+
+        let aiff = extract("tag_aiff_text.aiff");
+        assert_eq!(aiff.title.as_deref(), Some("测试标题"));
+        assert_eq!(aiff.artist.as_deref(), Some("测试歌手"));
+        assert!(
+            (aiff.duration - 0.2).abs() < 1e-6,
+            "AIFF duration {} != 0.2",
+            aiff.duration
+        );
+
+        let caf = extract("tag_caf.caf");
+        assert_core_chinese_tags(&caf, "CAF info");
+        assert_eq!(caf.album_artist.as_deref(), Some("测试专辑歌手"));
+        assert!(
+            (caf.duration - 0.2).abs() < 1e-6,
+            "CAF duration {} != 0.2",
+            caf.duration
+        );
+        assert!(caf.cover.is_none());
+
+        let untagged_caf = extract("pcm.caf");
+        assert!(
+            (untagged_caf.duration - 0.1).abs() < 1e-6,
+            "untagged CAF duration {} != 0.1",
+            untagged_caf.duration
+        );
+
+        let vorbis = extract("tag_vorbis.oga");
+        assert_core_chinese_tags(&vorbis, "Vorbis .oga");
+        assert_eq!(vorbis.album_artist.as_deref(), Some("测试专辑歌手"));
+        assert!(
+            vorbis.duration > 0.0,
+            "Vorbis .oga duration should be valid, got {}",
+            vorbis.duration
+        );
+
+        let opus = extract("tag_opus_ogg.ogg");
+        assert_core_chinese_tags(&opus, "Opus in .ogg");
+        assert_eq!(opus.album_artist.as_deref(), Some("测试专辑歌手"));
+        assert!(
+            (0.15..0.35).contains(&opus.duration),
+            "Opus duration {} out of expected range",
+            opus.duration
+        );
+
+        let alac = extract("tag_alac.alac");
+        assert_core_chinese_tags(&alac, "ALAC in .alac");
+        assert_eq!(alac.album_artist.as_deref(), Some("测试专辑歌手"));
+        assert!(
+            (alac.duration - 0.2).abs() < 1e-6,
+            "ALAC .alac duration {} != 0.2",
+            alac.duration
+        );
+    }
+
+    fn write_temp_named(extension: &str, bytes: &[u8]) -> tempfile::NamedTempFile {
+        use std::io::Write;
+        let mut tmp = tempfile::Builder::new()
+            .suffix(extension)
+            .tempfile()
+            .expect("create temp audio file");
+        tmp.write_all(bytes).expect("write temp audio file");
+        tmp.flush().expect("flush temp audio file");
+        tmp
+    }
+
+    fn minimal_dsf_bytes() -> Vec<u8> {
+        const BLOCK_SIZE_PER_CHANNEL: u32 = 4096;
+        const CHANNELS: u32 = 2;
+        const DSD_RATE: u32 = 2_822_400;
+        let blocks = 1u64;
+        let block_size = u64::from(BLOCK_SIZE_PER_CHANNEL * CHANNELS);
+        let data_size = block_size * blocks;
+        let sample_count = data_size * 8 / u64::from(CHANNELS);
+        let file_size = 28 + 52 + 12 + data_size;
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"DSD ");
+        buf.extend_from_slice(&28u64.to_le_bytes());
+        buf.extend_from_slice(&file_size.to_le_bytes());
+        buf.extend_from_slice(&0u64.to_le_bytes());
+        buf.extend_from_slice(b"fmt ");
+        buf.extend_from_slice(&52u64.to_le_bytes());
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&CHANNELS.to_le_bytes());
+        buf.extend_from_slice(&CHANNELS.to_le_bytes());
+        buf.extend_from_slice(&DSD_RATE.to_le_bytes());
+        buf.extend_from_slice(&1u32.to_le_bytes());
+        buf.extend_from_slice(&sample_count.to_le_bytes());
+        buf.extend_from_slice(&BLOCK_SIZE_PER_CHANNEL.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(b"data");
+        buf.extend_from_slice(&(12 + data_size).to_le_bytes());
+        buf.resize(buf.len() + data_size as usize, 0xAA);
+        buf
+    }
+
+    fn minimal_dff_bytes() -> Vec<u8> {
+        const CHANNELS: u16 = 2;
+        let bytes_per_channel = 256u64;
+        let data_size = bytes_per_channel * u64::from(CHANNELS);
+
+        let mut prop = Vec::new();
+        prop.extend_from_slice(b"SND ");
+        prop.extend_from_slice(b"FS  ");
+        prop.extend_from_slice(&4u64.to_be_bytes());
+        prop.extend_from_slice(&2_822_400u32.to_be_bytes());
+        prop.extend_from_slice(b"CHNL");
+        prop.extend_from_slice(&10u64.to_be_bytes());
+        prop.extend_from_slice(&CHANNELS.to_be_bytes());
+        prop.extend_from_slice(b"SLFT");
+        prop.extend_from_slice(b"SRGT");
+        prop.extend_from_slice(b"CMPR");
+        prop.extend_from_slice(&4u64.to_be_bytes());
+        prop.extend_from_slice(b"DSD ");
+
+        let mut body = Vec::new();
+        body.extend_from_slice(b"DSD ");
+        body.extend_from_slice(b"FVER");
+        body.extend_from_slice(&4u64.to_be_bytes());
+        body.extend_from_slice(&[1, 5, 0, 0]);
+        body.extend_from_slice(b"PROP");
+        body.extend_from_slice(&(prop.len() as u64).to_be_bytes());
+        body.extend_from_slice(&prop);
+        body.extend_from_slice(b"DSD ");
+        body.extend_from_slice(&data_size.to_be_bytes());
+        body.resize(body.len() + data_size as usize, 0xAA);
+
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"FRM8");
+        buf.extend_from_slice(&(body.len() as u64).to_be_bytes());
+        buf.extend_from_slice(&body);
+        buf
+    }
+
+    /// `.dsd` 在 lofty 的扩展名表里不存在；文件头分别是 DSF（DSD ）与 DFF（FRM8/DSD ）时，
+    /// 内容探测必须能识别并交给对应读取器。
+    #[test]
+    fn base_format_metadata_probes_dsd_container_content() {
+        let dsf = write_temp_named(".dsd", &minimal_dsf_bytes());
+        let dsf_metadata = MetadataExtractor::extract_blocking(dsf.path().to_str().unwrap())
+            .expect("DSF content with .dsd extension");
+        assert!(
+            dsf_metadata.duration > 0.0,
+            "DSF duration should be positive, got {}",
+            dsf_metadata.duration
+        );
+
+        let dff = write_temp_named(".dsd", &minimal_dff_bytes());
+        let dff_metadata = MetadataExtractor::extract_blocking(dff.path().to_str().unwrap())
+            .expect("DFF content with .dsd extension");
+        assert!(
+            dff_metadata.duration > 0.0,
+            "DFF duration should be positive, got {}",
+            dff_metadata.duration
         );
     }
 }
