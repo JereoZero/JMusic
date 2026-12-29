@@ -833,19 +833,30 @@ export default function MiniPlayerView({ onExit, activationMode = 'exit' }: Mini
               'group-hover:opacity-100'
             )}
           >
-            {/* 与 Mac 原生 Mini 的整窗单一纵向渐变同路：用一条贯穿全高的多段缓动暗幕取代
-              上下两块局部渐变，中段(约 4% 黑)几乎不压封面，顶部 43% / 底部 46% 逐段缓慢衰减，
-              既比旧版 65% / 58% / 95% 更轻，也没有局部遮罩的折线断点与过渡硬边；
-              歌词打开时也不再额外叠一块 blur(18px) 的深色托底 */}
+            {/* 仅贴边托底：顶带 clamp(46px,20%,60px)、底带 clamp(36px,19%,56px)，中段完全不铺遮罩；
+              歌词打开时隐藏底带，避免与歌词底部渐变叠加压黑 */}
             <div
               aria-hidden="true"
-              data-mini-hover-scrim
-              className="pointer-events-none absolute inset-0"
+              data-mini-hover-scrim="top"
+              className="pointer-events-none absolute inset-x-0 top-0"
               style={{
+                height: 'clamp(46px, 20%, 60px)',
                 background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.43) 0%, rgba(0,0,0,0.36) 9%, rgba(0,0,0,0.24) 20%, rgba(0,0,0,0.13) 32%, rgba(0,0,0,0.065) 44%, rgba(0,0,0,0.04) 54%, rgba(0,0,0,0.075) 64%, rgba(0,0,0,0.17) 75%, rgba(0,0,0,0.31) 87%, rgba(0,0,0,0.46) 100%)',
+                  'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.26) 30%, rgba(0,0,0,0.11) 62%, rgba(0,0,0,0.02) 86%, rgba(0,0,0,0) 100%)',
               }}
             />
+            {!showLyricsOverlay && (
+              <div
+                aria-hidden="true"
+                data-mini-hover-scrim="bottom"
+                className="pointer-events-none absolute inset-x-0 bottom-0"
+                style={{
+                  height: 'clamp(36px, 19%, 56px)',
+                  background:
+                    'linear-gradient(0deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.32) 28%, rgba(0,0,0,0.14) 62%, rgba(0,0,0,0.03) 86%, rgba(0,0,0,0) 100%)',
+                }}
+              />
+            )}
             <div className="relative flex items-start gap-2 p-3">
               {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
                 Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
