@@ -16,12 +16,14 @@ import { loadLyricSource, resetLyricsCacheForTests } from '../../utils/lyricsCac
 import { resetParsedLyricsCacheForTests } from '../../utils/lyricsParser'
 import { IS_PRO_EDITION } from '../../config/edition'
 
-const { mockSong, mockTogglePlay, mockLyricsState } = vi.hoisted(() => ({
-  mockTogglePlay: vi.fn(),
-  mockLyricsState: {
-    content: '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词',
-  },
-  mockSong: {
+const {
+  mockSong,
+  mockTogglePlay,
+  mockLyricsState,
+  mockCoverState,
+  mockPlayerStoreState,
+} = vi.hoisted(() => {
+  const mockSong = {
     id: '1',
     title: 'Test Song',
     artist: 'Test Artist',
@@ -29,17 +31,28 @@ const { mockSong, mockTogglePlay, mockLyricsState } = vi.hoisted(() => ({
     duration: 180,
     path: '/test/song.mp3',
     created_at: '2024-01-01T00:00:00Z',
-  } as Song,
-}))
-
-vi.mock('../../stores/playerStore', () => {
-  const storeState = {
+  } as Song
+  const mockTogglePlay = vi.fn()
+  const mockLyricsState = {
+    content: '[00:00.00]这是第一句歌词\n[00:05.00]这是第二句歌词',
+  }
+  const mockCoverState = {
+    cover: null as string | null,
+    isLoading: false,
+    isSettled: true,
+  }
+  const mockPlayerStoreState = {
     currentSong: mockSong,
     currentTime: 0,
     isPlaying: true,
     seek: vi.fn(),
     togglePlay: mockTogglePlay,
   }
+  return { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerStoreState }
+})
+
+vi.mock('../../stores/playerStore', () => {
+  const storeState = mockPlayerStoreState
   // 模拟 Zustand store 的调用签名 + subscribe（LyricsView 用 store.subscribe 订阅 currentTime）
   const usePlayerStore = Object.assign(
     vi.fn((selector?: (s: typeof storeState) => unknown) => {
@@ -55,7 +68,7 @@ vi.mock('../../stores/playerStore', () => {
 })
 
 vi.mock('../../hooks/useSongCover', () => ({
-  useSongCover: () => ({ cover: null, isLoading: false }),
+  useSongCover: () => mockCoverState,
 }))
 
 // LyricsView 用的是 `import api from '../api'`（default 导出），mock 这条路径。
@@ -322,6 +335,40 @@ describe('LyricsView', () => {
           colorsPath: prevState.colorsPath,
         })
       })
+    }
+  })
+
+  it('打开歌词后首张高清封面未就绪就切歌：后续新歌仍保留新旧封面淡入', async () => {
+    const prevSong = mockPlayerStoreState.currentSong
+    mockCoverState.cover = 'INITIAL_COVER'
+    mockCoverState.isLoading = false
+    mockCoverState.isSettled = false
+    try {
+      const { rerender } = render(<LyricsView onClose={vi.fn()} />)
+      await waitFor(() =>
+        expect(document.querySelectorAll('[data-lyrics-cover-art="image"]')).toHaveLength(1)
+      )
+
+      // 初始歌曲的高清封面还没 settle 就切到下一首：新歌不应继承「直出不淡入」保护
+      mockPlayerStoreState.currentSong = {
+        ...mockSong,
+        id: '2',
+        title: 'Next Test Song',
+        album: 'Next Album',
+        path: '/test/next-song.mp3',
+      }
+      mockCoverState.cover = 'NEXT_COVER'
+      mockCoverState.isSettled = false
+      rerender(<LyricsView onClose={vi.fn()} />)
+
+      await waitFor(() =>
+        expect(document.querySelectorAll('[data-lyrics-cover-art="image"]')).toHaveLength(2)
+      )
+    } finally {
+      mockPlayerStoreState.currentSong = prevSong
+      mockCoverState.cover = null
+      mockCoverState.isLoading = false
+      mockCoverState.isSettled = true
     }
   })
 

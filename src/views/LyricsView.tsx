@@ -349,15 +349,19 @@ export default function LyricsView({
   // 高清图到达时直接替换降级图，避免落地后再来一次 460ms 淡入而被感知成「加载一下、糊一下」。
   // 只约束本次打开的初始歌曲；歌词页内后续切歌仍保留正常的新旧封面淡入。
   const entryHdPathRef = useRef<string | undefined>(hdCoverPath)
-  const [entryCoverInstant, setEntryCoverInstant] = useState(
+  const [entryCoverGuard, setEntryCoverGuard] = useState(
     () => Boolean(hdCoverPath) && !hdCoverSettled
   )
+  // 首帧即用路径与 settle 状态派生，避免切歌/就绪后的第一个提交仍带着旧的 disableFade
+  // 把新封面直接单层替换掉；effect 只负责把一次性状态收敛掉。
+  const entryCoverInstant =
+    entryCoverGuard && hdCoverPath === entryHdPathRef.current && !hdCoverSettled
   useEffect(() => {
-    if (!entryCoverInstant) return
-    if (hdCoverPath === entryHdPathRef.current && hdCoverSettled) {
-      setEntryCoverInstant(false)
+    if (!entryCoverGuard) return
+    if (hdCoverPath !== entryHdPathRef.current || hdCoverSettled) {
+      setEntryCoverGuard(false)
     }
-  }, [entryCoverInstant, hdCoverPath, hdCoverSettled])
+  }, [entryCoverGuard, hdCoverPath, hdCoverSettled])
   const coverDisableFade = Boolean(coverMorph) || entering || entryCoverInstant
 
   // ---- 退场：先播完淡出动画（普通页含封面反向飞行）再真正卸载 ----
