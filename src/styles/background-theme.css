@@ -498,6 +498,8 @@ html.platform-macos[data-window-inactive='true'] [role='tooltip'] {
 
 /* 歌手 / 专辑 / 歌单二级菜单（左侧封面栏）：细滚动条，避免抢占封面视觉 */
 .entity-rail-row {
+  /* 每行是绝对定位的独立条目：隔离子项逐帧改封面尺寸时的布局失效范围，避免整列重排 */
+  contain: layout style;
   /* 仅选中项切换时 top/height 会变化；平滑过渡让下方条目让位时不硬跳 20px */
   transition:
     top 200ms cubic-bezier(0.22, 1, 0.36, 1),

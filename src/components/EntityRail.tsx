@@ -107,7 +107,11 @@ export default function EntityRail<T>({
   const scalesRef = useRef<Map<string, number>>(new Map())
   const baseCoversRef = useRef<Map<string, number>>(new Map())
   const lastShiftRef = useRef<Map<string, string>>(new Map())
+  const lastCoverSizeRef = useRef<Map<string, string>>(new Map())
+  const lastLabelShiftRef = useRef<Map<string, string>>(new Map())
   const initializedElsRef = useRef<WeakSet<HTMLButtonElement>>(new WeakSet())
+  /** 缓存 scroller 视口顶边，避免 pointermove / rAF 每帧 getBoundingClientRect 触发同步布局 */
+  const scrollViewTopRef = useRef<number | null>(null)
   const pointerYRef = useRef<number | null>(null)
   const lastPointerYRef = useRef<number | null>(null)
   const pointerClientYRef = useRef<number | null>(null)
@@ -160,6 +164,7 @@ export default function EntityRail<T>({
       const next = el.clientHeight || FALLBACK_VIEWPORT_HEIGHT
       viewportHeightRef.current = next
       setViewportHeight(next)
+      scrollViewTopRef.current = el.getBoundingClientRect().top
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
@@ -194,13 +199,13 @@ export default function EntityRail<T>({
       rafRef.current = null
       let moving = false
       const scroller = scrollRef.current
-      const rect = scroller?.getBoundingClientRect()
       const scrollNow = scroller?.scrollTop ?? 0
       // 直接按当前 scrollTop / clientY 实时计算指针内容坐标：
-      // 滚轮滚动和鼠标移动在同一帧内保持同步，不依赖上一帧缓存的坐标
+      // 滚轮滚动和鼠标移动在同一帧内保持同步，不依赖上一帧缓存的坐标；
+      // 视口顶边在指针进入 / resize 时缓存，帧内不再读取 getBoundingClientRect 触发布局同步。
       const activePointerY =
-        pointerClientYRef.current !== null && rect
-          ? pointerClientYRef.current - rect.top + scrollNow
+        pointerClientYRef.current !== null
+          ? pointerClientYRef.current - (scrollViewTopRef.current ?? 0) + scrollNow
           : null
       if (activePointerY !== null) {
         pointerYRef.current = activePointerY
@@ -326,12 +331,16 @@ export default function EntityRail<T>({
           // 直接用布局尺寸承载放大（而不是把 52/68px 的图层用 CSS transform 放大）：
           // 按真实显示尺寸重排重绘，浏览器始终按当前大小绘制封面。
           // 尺寸对齐物理像素，避免小数像素宽度触发引擎在中间档位重采样 / 切换栅格图导致忽糊忽清。
-          const coverSize = snapCoverSize(baseCover * value, dpr)
-          el.style.setProperty('--rail-cover-size', `${coverSize}px`)
-          el.style.setProperty(
-            '--rail-label-shift',
-            `${snapToDevicePixel((baseCover * (value - 1)) / 2, dpr)}px`
-          )
+          const coverText = `${snapCoverSize(baseCover * value, dpr)}px`
+          if (lastCoverSizeRef.current.get(entry.key) !== coverText) {
+            lastCoverSizeRef.current.set(entry.key, coverText)
+            el.style.setProperty('--rail-cover-size', coverText)
+          }
+          const labelShiftText = `${snapToDevicePixel((baseCover * (value - 1)) / 2, dpr)}px`
+          if (lastLabelShiftRef.current.get(entry.key) !== labelShiftText) {
+            lastLabelShiftRef.current.set(entry.key, labelShiftText)
+            el.style.setProperty('--rail-label-shift', labelShiftText)
+          }
         }
         const wrapper = wrapperElsRef.current.get(entry.key)
         if (wrapper) {
@@ -401,8 +410,11 @@ export default function EntityRail<T>({
       if (!el) return
       const nextTop = el.scrollTop
       if (pointerClientYRef.current !== null) {
-        const rect = el.getBoundingClientRect()
-        const nextPointerY = pointerClientYRef.current - rect.top + nextTop
+        if (scrollViewTopRef.current === null) {
+          scrollViewTopRef.current = el.getBoundingClientRect().top
+        }
+        const nextPointerY =
+          pointerClientYRef.current - (scrollViewTopRef.current ?? 0) + nextTop
         pointerYRef.current = nextPointerY
         lastPointerYRef.current = nextPointerY
       }
@@ -423,12 +435,20 @@ export default function EntityRail<T>({
     })
   }
 
+  const handlePointerEnter = () => {
+    const el = scrollRef.current
+    if (!el) return
+    scrollViewTopRef.current = el.getBoundingClientRect().top
+  }
+
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const el = scrollRef.current
     if (!el) return
-    const rect = el.getBoundingClientRect()
+    if (scrollViewTopRef.current === null) {
+      scrollViewTopRef.current = el.getBoundingClientRect().top
+    }
     pointerClientYRef.current = event.clientY
-    pointerYRef.current = event.clientY - rect.top + el.scrollTop
+    pointerYRef.current = event.clientY - (scrollViewTopRef.current ?? 0) + el.scrollTop
     startScaleLoop()
   }
 
@@ -491,6 +511,7 @@ export default function EntityRail<T>({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        onPointerEnter={handlePointerEnter}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         className="entity-rail-scroll h-full overflow-y-auto overflow-x-hidden overscroll-contain"
@@ -533,13 +554,13 @@ export default function EntityRail<T>({
                           initializedElsRef.current.add(el)
                           scalesRef.current.set(key, 1)
                           baseCoversRef.current.delete(key)
+                          const initialCoverSize = `${active ? ACTIVE_COVER_SIZE : IDLE_COVER_SIZE}px`
                           lastShiftRef.current.set(key, '0px')
+                          lastCoverSizeRef.current.set(key, initialCoverSize)
+                          lastLabelShiftRef.current.set(key, '0px')
                           // 初始尺寸直接写入布局变量：新挂载的选中项也保持 68px，
                           // 不再依赖第一次 tick 的 baseChanged（新节点 prevBase 为空，不会触发更新）
-                          el.style.setProperty(
-                            '--rail-cover-size',
-                            `${active ? ACTIVE_COVER_SIZE : IDLE_COVER_SIZE}px`
-                          )
+                          el.style.setProperty('--rail-cover-size', initialCoverSize)
                           el.style.removeProperty('--rail-cover-scale')
                           el.style.removeProperty('--rail-scale-inv')
                           el.style.setProperty('--rail-label-shift', '0px')
@@ -549,6 +570,9 @@ export default function EntityRail<T>({
                         }
                       } else {
                         map.delete(key)
+                        lastCoverSizeRef.current.delete(key)
+                        lastLabelShiftRef.current.delete(key)
+                        lastShiftRef.current.delete(key)
                       }
                     }}
                     data-rail-key={key}

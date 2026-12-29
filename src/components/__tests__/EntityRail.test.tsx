@@ -166,6 +166,45 @@ describe('EntityRail 二级菜单', () => {
     expect(idleCover.querySelector('[data-cover-active]')).toBeNull()
   })
 
+  it('指针悬停时逐帧放大目标封面并推开相邻条目，离开后收回', async () => {
+    const { container } = render(
+      <EntityRail
+        items={ITEMS}
+        selectedKey="k0"
+        getKey={(item) => item.key}
+        getLabel={(item) => item.label}
+        onSelect={() => {}}
+        renderCover={() => <span />}
+        ariaLabel="测试二级菜单"
+        switchLabel="测试"
+      />
+    )
+    const scroll = container.querySelector('[data-entity-rail-scroll]') as HTMLElement
+    const item0 = container.querySelector('[data-rail-key="k0"]') as HTMLElement
+    const item1 = container.querySelector('[data-rail-key="k1"]') as HTMLElement
+    // 视口顶部为 0：k1 封面中心约在 114 + 34 = 148px
+    fireEvent.pointerEnter(scroll)
+    fireEvent.pointerMove(scroll, { clientY: 148 })
+
+    await vi.waitFor(
+      () => {
+        const size = parseFloat(item1.style.getPropertyValue('--rail-cover-size'))
+        expect(size).toBeGreaterThan(60)
+        expect(size).toBeLessThanOrEqual(110)
+        expect(parseFloat(item0.style.getPropertyValue('--rail-shift-y'))).not.toBe(0)
+      },
+      { timeout: 1200, interval: 30 }
+    )
+
+    fireEvent.pointerLeave(scroll)
+    await vi.waitFor(
+      () => {
+        expect(item1.style.getPropertyValue('--rail-cover-size')).toBe('52px')
+      },
+      { timeout: 1800, interval: 40 }
+    )
+  })
+
   it('点击条目触发选中弹性反馈类，并调用切换回调', () => {
     const onSelect = vi.fn()
     render(
