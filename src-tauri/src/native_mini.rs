@@ -75,9 +75,10 @@ mod platform {
     use block2::RcBlock;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
-    use objc2_foundation::NSString;
+    use objc2_foundation::{NSRect, NSString};
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
     use std::path::PathBuf;
+    use std::sync::Mutex;
     use std::sync::OnceLock;
     use tauri::{Emitter, Manager};
 
@@ -298,6 +299,26 @@ mod platform {
     /// 前端同时播 340ms 的 CSS 弹性归位。
     const MAIN_REVEAL_SECS: f64 = 0.26;
 
+    /// 进入原生 Mini 前的主窗口 frame 快照（Cocoa 屏幕坐标，包含标题栏）。
+    /// macOS 原生 Mini 路径不经过 React useMiniWindow 的窗口几何记录，
+    /// 主窗口被 orderOut 后再 orderFront 时可能回到旧位置；这里在隐藏前保存、
+    /// 返回主界面前原样恢复，保证拖动后的主窗口位置不会回退。
+    static MAIN_FRAME: Mutex<Option<NSRect>> = Mutex::new(None);
+
+    fn frames_differ(a: NSRect, b: NSRect) -> bool {
+        (a.origin.x - b.origin.x).abs() > 0.5
+            || (a.origin.y - b.origin.y).abs() > 0.5
+            || (a.size.width - b.size.width).abs() > 0.5
+            || (a.size.height - b.size.height).abs() > 0.5
+    }
+
+    fn format_frame(frame: NSRect) -> String {
+        format!(
+            "x={:.1},y={:.1},w={:.1},h={:.1}",
+            frame.origin.x, frame.origin.y, frame.size.width, frame.size.height
+        )
+    }
+
     fn main_window_ptr(app: &AppHandle) -> Option<usize> {
         let window = app.get_webview_window("main")?;
         window
@@ -362,6 +383,13 @@ mod platform {
         let json = CString::new(snapshot.to_string()).map_err(|e| e.to_string())?;
         let main_window = main_window_ptr(&app);
         run_on_main_with_lib(app, move |lib| {
+            if let Some(ptr) = main_window {
+                let frame: NSRect = unsafe { msg_send![ptr as *mut AnyObject, frame] };
+                if frame.size.width > 1.0 && frame.size.height > 1.0 {
+                    *MAIN_FRAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(frame);
+                    tracing::info!("macOS 原生 Mini: 记录主窗位置 {}", format_frame(frame));
+                }
+            }
             let rc = unsafe { (lib.show)(json.as_ptr()) };
             if rc == 1 {
                 if let Some(ptr) = main_window {
@@ -420,6 +448,23 @@ mod platform {
                     if miniaturized {
                         let _: () =
                             msg_send![ns_window, deminiaturize: std::ptr::null_mut::<AnyObject>()];
+                    }
+                    let current: NSRect = msg_send![ns_window, frame];
+                    let saved = *MAIN_FRAME.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(frame) = saved {
+                        if frames_differ(current, frame) {
+                            let _: () = msg_send![
+                                ns_window,
+                                setFrame: frame,
+                                display: true,
+                                animate: false
+                            ];
+                            tracing::info!(
+                                "macOS 原生 Mini: 恢复主窗位置 {} -> {}",
+                                format_frame(current),
+                                format_frame(frame)
+                            );
+                        }
                     }
                     let _: () = msg_send![ns_window, setAlphaValue: 0.0_f64];
                     let _: () = msg_send![ns_window, orderFrontRegardless];
