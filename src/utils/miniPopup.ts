@@ -3,6 +3,7 @@ import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { emitTo, listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { toast } from 'sonner'
 import { useLibraryStore } from '../stores/libraryStore'
+import { useSongMenuStore } from '../stores/songMenuStore'
 import { toggleMiniLyricsPanel, toggleMiniQueuePanel } from '../stores/miniPanels'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
@@ -20,7 +21,14 @@ import {
   type MiniPopupMenuOptions,
   type MiniPopupPayload,
 } from './miniPopupProtocol'
-import { setSongsLiked, addSongsToPlaylist, createPlaylistAndAddSongs } from './songActions'
+import {
+  setSongsLiked,
+  addSongsToPlaylist,
+  createPlaylistAndAddSongs,
+  openAddSongsDialog,
+} from './songActions'
+import { anchorFromPoint } from './anchor'
+import { switchMiniPlaylist, selectMiniMusicFolder } from './miniMenuActions'
 
 let actionHandler: ((action: MiniPopupAction) => void) | null = null
 let actionListenerReady: Promise<UnlistenFn | null> | null = null
@@ -222,6 +230,37 @@ function handlePopupAction(action: MiniPopupAction, options: MiniPopupMenuOption
       break
     case 'create-playlist-and-add':
       void createPlaylistAndAdd(action.path, action.name)
+      break
+    case 'switch-playlist':
+      if (action.kind === 'playlist') {
+        void switchMiniPlaylist({
+          kind: 'playlist',
+          playlistId: action.playlistId,
+          playlistName: action.playlistName,
+        })
+      } else {
+        void switchMiniPlaylist({ kind: action.kind })
+      }
+      break
+    case 'new-playlist':
+      useSongMenuStore.getState().close()
+      // 等常驻弹窗先隐藏再把焦点交回 Mini，随后在 Mini 内打开「新建歌单」表单
+      window.setTimeout(() => {
+        void getCurrentWindow()
+          .setFocus()
+          .catch(() => {})
+          .then(() => {
+            openAddSongsDialog([action.path], anchorFromPoint(options.x, options.y), true)
+          })
+      }, 60)
+      break
+    case 'select-folder':
+      window.setTimeout(() => {
+        void getCurrentWindow()
+          .setFocus()
+          .catch(() => {})
+          .then(() => selectMiniMusicFolder())
+      }, 60)
       break
   }
 }

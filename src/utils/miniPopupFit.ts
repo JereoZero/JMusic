@@ -108,3 +108,112 @@ export function clampPopupPosition(
   )
   return { left, top }
 }
+
+export interface MiniPopupSubmenuMetrics {
+  width: number
+  height: number
+  /** 二级菜单面板顶边相对主面板顶边的偏移（已扣除二级面板内边距，使首行与父项对齐） */
+  anchorTop: number
+}
+
+export interface MiniPopupLayoutInput {
+  anchorX: number
+  anchorY: number
+  mainWidth: number
+  mainHeight: number
+  submenu?: MiniPopupSubmenuMetrics | null
+  bounds: WorkAreaBounds
+  edge?: number
+  shadowPad?: number
+  /** 二级菜单与主面板的水平重叠量，默认 2px（贴住不悬空） */
+  overlap?: number
+}
+
+export interface MiniPopupLayout {
+  /** 弹窗透明窗口整体尺寸与屏幕坐标（含四周阴影留白） */
+  windowWidth: number
+  windowHeight: number
+  windowLeft: number
+  windowTop: number
+  /** 主面板 / 二级面板相对透明窗口左上角的位置 */
+  mainLeft: number
+  mainTop: number
+  submenu?: { left: number; top: number }
+}
+
+/**
+ * 计算主菜单 + 可选二级子菜单的整体窗口布局。
+ *
+ * 主面板位置严格沿用「锚点夹回工作区」的旧口径，展开二级菜单时主面板屏幕位置保持不变：
+ * - 优先在右侧贴边展开（水平重叠 overlap），右侧放不下再翻到左侧；
+ * - 二级面板首行尽量与父项对齐，底部空间不足时只向上平移二级面板，不移动主面板；
+ * - 透明窗口按两面板的并集尺寸重新包住，并保留四周阴影留白。
+ */
+export function computeMiniPopupLayout(input: MiniPopupLayoutInput): MiniPopupLayout {
+  const edge = input.edge ?? DEFAULT_EDGE
+  const shadowPad = input.shadowPad ?? MINI_POPUP_SHADOW_PAD
+  const overlap = input.overlap ?? 2
+  const { anchorX, anchorY, mainWidth, mainHeight, bounds, submenu } = input
+
+  const baseSize = computeWindowSize(mainWidth, mainHeight, shadowPad)
+  const basePos = clampPopupPosition(anchorX, anchorY, baseSize, bounds, edge, shadowPad)
+
+  if (!submenu) {
+    return {
+      windowWidth: baseSize.winWidth,
+      windowHeight: baseSize.winHeight,
+      windowLeft: basePos.left,
+      windowTop: basePos.top,
+      mainLeft: shadowPad,
+      mainTop: shadowPad,
+    }
+  }
+
+  const mainLeftAbs = basePos.left + shadowPad
+  const mainTopAbs = basePos.top + shadowPad
+  const minPanelX = bounds.minX + edge + shadowPad
+  const maxPanelX = bounds.maxX - edge - shadowPad
+  const minPanelY = bounds.minY + edge + shadowPad
+  const maxPanelY = bounds.maxY - edge - shadowPad
+
+  const rightCandidate = mainLeftAbs + mainWidth - overlap
+  const leftCandidate = mainLeftAbs - (submenu.width - overlap)
+  const rightFits = rightCandidate + submenu.width <= maxPanelX
+  const leftFits = leftCandidate >= minPanelX
+
+  let submenuLeftAbs: number
+  if (rightFits) {
+    submenuLeftAbs = rightCandidate
+  } else if (leftFits) {
+    submenuLeftAbs = leftCandidate
+  } else {
+    // 两侧都放不下时选空间较大的一侧并夹回工作区，允许更多覆盖主面板
+    const spaceRight = maxPanelX - rightCandidate
+    const spaceLeft = leftCandidate + submenu.width - minPanelX
+    const raw = spaceRight >= spaceLeft ? rightCandidate : leftCandidate
+    submenuLeftAbs = Math.max(minPanelX, Math.min(raw, maxPanelX - submenu.width))
+  }
+
+  const rawSubmenuTopAbs = mainTopAbs + submenu.anchorTop
+  const submenuTopAbs = Math.max(minPanelY, Math.min(rawSubmenuTopAbs, maxPanelY - submenu.height))
+
+  const minX = Math.min(mainLeftAbs, submenuLeftAbs)
+  const minY = Math.min(mainTopAbs, submenuTopAbs)
+  const maxX = Math.max(mainLeftAbs + mainWidth, submenuLeftAbs + submenu.width)
+  const maxY = Math.max(mainTopAbs + mainHeight, submenuTopAbs + submenu.height)
+
+  const windowLeft = minX - shadowPad
+  const windowTop = minY - shadowPad
+  return {
+    windowWidth: maxX - minX + shadowPad * 2,
+    windowHeight: maxY - minY + shadowPad * 2,
+    windowLeft,
+    windowTop,
+    mainLeft: mainLeftAbs - windowLeft,
+    mainTop: mainTopAbs - windowTop,
+    submenu: {
+      left: submenuLeftAbs - windowLeft,
+      top: submenuTopAbs - windowTop,
+    },
+  }
+}

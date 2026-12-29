@@ -715,7 +715,7 @@ describe('MiniPlayerView', () => {
       expect(options.onMinimize).toBeUndefined()
     })
 
-    it('Aura Windows 右键保留最小化入口，仍不提供返回主界面', () => {
+    it('Aura Windows 右键同样不提供最小化与返回主界面，仅传 variant=compact', () => {
       platformMock.isWindows = true
       platformMock.isMacOS = false
       render(
@@ -734,9 +734,7 @@ describe('MiniPlayerView', () => {
       const [, options] = menuMocks.showMiniSongMenu.mock.calls[0]
       expect(options.variant).toBe('compact')
       expect(options.onBackToMain).toBeUndefined()
-      expect(typeof options.onMinimize).toBe('function')
-      options.onMinimize()
-      expect(windowMocks.minimize).toHaveBeenCalledTimes(1)
+      expect(options.onMinimize).toBeUndefined()
     })
   })
 

@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '../../../test/utils'
 import type { PlaylistSummary, Song } from '../../../types'
 import type { MiniPopupPayload } from '../../../utils/miniPopupProtocol'
 import { MiniPopupMenuPanel } from '../MiniPopupMenuPanel'
+import { MiniPopupAuraSubmenuPanel } from '../MiniPopupAuraSubmenuPanel'
 import { MiniPopupPlaylistPanel } from '../MiniPopupPlaylistPanel'
 import { AURA_VERSION_LABEL } from '../../../editions/aura/devVersion'
 
@@ -77,9 +78,10 @@ describe('MiniPopupMenuPanel', () => {
     expect(onOpenPlaylist).toHaveBeenCalledTimes(1)
   })
 
-  it('Aura 菜单使用小窗歌词文案，只保留小窗歌词 / 播放列表 / 加入歌单 / 最小化，分隔线在最小化之前', () => {
+  it('Aura 菜单为两级结构：小窗歌词 / 播放列表 → 切换歌单 / 加入歌单 → 设置，不再显示最小化与版本信息', () => {
     const onAction = vi.fn()
-    const onOpenPlaylist = vi.fn()
+    const onSubmenuIntent = vi.fn()
+    const onSubmenuDismiss = vi.fn()
     const auraPayload: MiniPopupPayload = {
       ...PAYLOAD,
       variant: 'compact',
@@ -93,19 +95,29 @@ describe('MiniPopupMenuPanel', () => {
         song={SONG}
         t={t}
         onAction={onAction}
-        onOpenPlaylist={onOpenPlaylist}
+        onOpenPlaylist={vi.fn()}
+        onSubmenuIntent={onSubmenuIntent}
+        onSubmenuDismiss={onSubmenuDismiss}
       />
     )
 
     const items = screen.getAllByRole('menuitem').map((el) => el.textContent)
-    expect(items).toEqual(['显示小窗歌词', '显示播放列表', '加入歌单…', '最小化'])
-    expect(screen.getByText(AURA_VERSION_LABEL)).toBeInTheDocument()
-    expect(screen.getAllByRole('separator')).toHaveLength(3)
+    expect(items).toEqual(['显示小窗歌词', '显示播放列表', '切换歌单', '加入歌单', '设置'])
+    expect(screen.queryByText(AURA_VERSION_LABEL)).toBeNull()
+    expect(screen.queryByText('最小化')).toBeNull()
+    expect(screen.getAllByRole('separator')).toHaveLength(2)
     fireEvent.click(screen.getByRole('menuitem', { name: '显示小窗歌词' }))
     expect(onAction).toHaveBeenCalledWith({ type: 'toggle-lyrics' })
+
+    const switchRow = screen.getByRole('menuitem', { name: '切换歌单' })
+    fireEvent.mouseEnter(switchRow)
+    expect(onSubmenuIntent).toHaveBeenCalledWith('switch-playlist', switchRow)
+    expect(switchRow).toHaveAttribute('aria-haspopup', 'menu')
+    fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单' }))
+    expect(onSubmenuIntent).toHaveBeenCalledWith('add-to-playlist', expect.any(HTMLElement))
   })
 
-  it('Aura 菜单打开小窗歌词时文案切为隐藏小窗歌词，Windows 无歌曲时仍保留最小化', () => {
+  it('Aura 无歌曲时保留切换歌单与设置，隐藏加入歌单，仍无最小化与版本信息', () => {
     const auraPayload: MiniPopupPayload = {
       ...PAYLOAD,
       variant: 'compact',
@@ -129,9 +141,99 @@ describe('MiniPopupMenuPanel', () => {
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
       '隐藏小窗歌词',
       '隐藏播放列表',
-      '最小化',
+      '切换歌单',
+      '设置',
     ])
-    expect(screen.getByText(AURA_VERSION_LABEL)).toBeInTheDocument()
+    expect(screen.queryByText(AURA_VERSION_LABEL)).toBeNull()
+  })
+})
+
+describe('MiniPopupAuraSubmenuPanel', () => {
+  const baseProps = {
+    payload: { ...PAYLOAD, variant: 'compact' as const, canMinimize: false, canBackToMain: false },
+    song: SONG,
+    playlists: PLAYLISTS,
+    loading: false,
+    loadError: false,
+    t,
+    onAction: vi.fn(),
+  }
+
+  it('切换歌单二级：我喜欢 / 本地 / 分割线 / 自建歌单，点击发送对应切换动作', () => {
+    const onAction = vi.fn()
+    render(<MiniPopupAuraSubmenuPanel {...baseProps} kind="switch-playlist" onAction={onAction} />)
+
+    const menu = screen.getByRole('menu', { name: '切换歌单' })
+    expect(menu).toBeInTheDocument()
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '我喜欢',
+      '本地',
+      '歌单 1',
+      '歌单 2',
+    ])
+    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
+    expect(onAction).toHaveBeenCalledWith({ type: 'switch-playlist', kind: 'liked' })
+    fireEvent.click(screen.getByRole('menuitem', { name: '本地' }))
+    expect(onAction).toHaveBeenCalledWith({ type: 'switch-playlist', kind: 'local' })
+    fireEvent.click(screen.getByRole('menuitem', { name: '歌单 2' }))
+    expect(onAction).toHaveBeenCalledWith({
+      type: 'switch-playlist',
+      kind: 'playlist',
+      playlistId: 'pl-2',
+      playlistName: '歌单 2',
+    })
+  })
+
+  it('切换歌单二级：没有自建歌单时在分割线后显示禁用提示', () => {
+    render(<MiniPopupAuraSubmenuPanel {...baseProps} kind="switch-playlist" playlists={[]} />)
+    const empty = screen.getByRole('menuitem', { name: '还没有歌单' })
+    expect(empty).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getAllByRole('separator')).toHaveLength(1)
+  })
+
+  it('加入歌单二级：我喜欢可添加，已收藏时勾选禁用；歌单与新建歌单动作带歌曲路径', () => {
+    const onAction = vi.fn()
+    const { rerender } = render(
+      <MiniPopupAuraSubmenuPanel {...baseProps} kind="add-to-playlist" onAction={onAction} />
+    )
+
+    expect(screen.getByRole('menu', { name: '加入歌单' })).toBeInTheDocument()
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '我喜欢',
+      '歌单 1',
+      '歌单 2',
+      '新建歌单…',
+    ])
+    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
+    expect(onAction).toHaveBeenCalledWith({ type: 'add-liked', path: SONG.path })
+    fireEvent.click(screen.getByRole('menuitem', { name: '歌单 1' }))
+    expect(onAction).toHaveBeenCalledWith({
+      type: 'add-to-playlist',
+      path: SONG.path,
+      playlistId: 'pl-1',
+      playlistName: '歌单 1',
+    })
+    fireEvent.click(screen.getByRole('menuitem', { name: '新建歌单…' }))
+    expect(onAction).toHaveBeenCalledWith({ type: 'new-playlist', path: SONG.path })
+
+    rerender(
+      <MiniPopupAuraSubmenuPanel
+        {...baseProps}
+        payload={{ ...baseProps.payload, liked: true }}
+        kind="add-to-playlist"
+        onAction={onAction}
+      />
+    )
+    expect(screen.getByRole('menuitem', { name: '我喜欢' })).toBeDisabled()
+  })
+
+  it('设置二级只有选择文件夹一项', () => {
+    const onAction = vi.fn()
+    render(<MiniPopupAuraSubmenuPanel {...baseProps} kind="settings" onAction={onAction} />)
+    expect(screen.getByRole('menu', { name: '设置' })).toBeInTheDocument()
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['选择文件夹'])
+    fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
+    expect(onAction).toHaveBeenCalledWith({ type: 'select-folder' })
   })
 })
 

@@ -9,6 +9,7 @@ body:has(.mini-popup-frame) {
 
 .mini-popup-frame {
   box-sizing: border-box;
+  position: relative;
 }
 
 .mini-popup-panel {

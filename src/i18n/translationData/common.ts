@@ -118,6 +118,8 @@ export const EN_TEXT_COMMON: Record<string, string> = {
   添加到歌单: 'Add to playlist',
   加入歌单: 'Add to playlist',
   '加入歌单…': 'Add to playlist…',
+  切换歌单: 'Switch playlist',
+  选择文件夹: 'Choose folder',
   批量添加到喜欢: 'Like selected',
   添加到喜欢: 'Add to Liked',
   批量取消喜欢: 'Unlike selected',
