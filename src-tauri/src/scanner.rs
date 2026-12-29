@@ -544,6 +544,51 @@ where
         Err(e) => warn!("Skipping orphan cover cleanup: {}", e),
     }
 
+    // 5.5 扫描阶段预热首屏缩略图：本次新增/更新封面的歌曲在 scan_complete 之前
+    //     先完成 112 + 512 两档持久化缩略图，保证冷启动首次进入列表后立即拖动
+    //     滚动条也能直接命中磁盘缓存，不必在拖动过程中等逐张解码。
+    //     只处理封面 token 真正变化的路径（首次全量扫描即全部新增歌曲）；增量扫描
+    //     的无变化歌曲不会重复生成。相同封面内容合并解码，最多 4 线程。
+    let mut prewarm_targets: std::collections::HashSet<&str> = result
+        .normal_songs
+        .iter()
+        .map(|song| song.path.as_str())
+        .collect();
+    if let Some(changed) = changed_cover_paths.as_deref() {
+        prewarm_targets.extend(changed.iter().map(String::as_str));
+    }
+    let covers_to_prewarm: Vec<(String, String)> = cover_pairs_after
+        .as_deref()
+        .map(|pairs| {
+            pairs
+                .iter()
+                .filter_map(|(path, cover)| {
+                    let token = cover.as_deref()?;
+                    prewarm_targets
+                        .contains(path.as_str())
+                        .then(|| (path.clone(), token.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if !covers_to_prewarm.is_empty() {
+        let target_count = covers_to_prewarm.len();
+        let started = std::time::Instant::now();
+        match tokio::task::spawn_blocking(move || {
+            crate::thumbnail::prewarm_thumbnails_for_scan_covers(covers_to_prewarm)
+        })
+        .await
+        {
+            Ok(written) => info!(
+                "Prewarmed {} scan cover thumbnail(s) for {} song(s) in {}ms",
+                written,
+                target_count,
+                started.elapsed().as_millis()
+            ),
+            Err(e) => warn!("Scan cover thumbnail prewarm task failed: {}", e),
+        }
+    }
+
     if save_failed > 0 {
         warn!(
             "Scan finished with {} song(s) failing to persist ({} saved)",

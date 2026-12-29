@@ -546,14 +546,19 @@ function flushPrefetchQueue(size: CoverSize): void {
       else activeForegroundBatches[size] += 1
       const chunk = chunkEntries.map((entry) => entry.path)
       const includeFallback = chunkEntries[0]?.includeFallback === true
-      void fetchCoverBatch(chunk, size, includeFallback, background).finally(() => {
-        for (const entry of chunkEntries) {
-          entry.resolve(getCachedCover(entry.path, size) ?? null)
-        }
-        if (background) activeBackgroundBatches[size] -= 1
-        else activeForegroundBatches[size] -= 1
-        if (prefetchQueue.size > 0) schedulePrefetchFlush(size, 0)
-      })
+      void fetchCoverBatch(chunk, size, includeFallback, background)
+        .catch((e) => {
+          // 批次失败也必须走完收尾，避免条目 Promise 悬空或产生未处理拒绝
+          console.error('Failed to prefetch song covers:', e)
+        })
+        .finally(() => {
+          for (const entry of chunkEntries) {
+            entry.resolve(getCachedCover(entry.path, size) ?? null)
+          }
+          if (background) activeBackgroundBatches[size] -= 1
+          else activeForegroundBatches[size] -= 1
+          if (prefetchQueue.size > 0) schedulePrefetchFlush(size, 0)
+        })
       launched.push(...chunkEntries)
     }
     return launched
