@@ -54,37 +54,75 @@ describe('ProgressBar', () => {
     vi.restoreAllMocks()
   })
 
-  it('滚轮连续调节只移动进度条预览，停下 200ms 后才只 seek 一次', async () => {
+  async function settleWheelFrames(ms = 800) {
+    await act(async () => {
+      vi.advanceTimersByTime(ms)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+  }
+
+  it('滚轮连续调节先移动预览并带轻微惯性，滑行结束停顿后只 seek 一次', async () => {
     const onSeek = vi.fn((t: number) => {
       playerState.currentTime = t
     })
     render(<ProgressBar duration={100} onSeek={onSeek} />)
     const slider = screen.getByRole('slider', { name: '播放进度' })
 
-    // 每次向上滚 +0.5s：10 → 10.5 → 11
+    // 每次向上滚 +0.5s；事件当下先落基础步长
     dispatchWheel(slider, -100)
     dispatchWheel(slider, -100)
     expect(onSeek).not.toHaveBeenCalled()
     expect(slider).toHaveAttribute('aria-valuenow', '11')
 
-    // 150ms 内尚未触发；再滚一次会重置 200ms 防抖
-    act(() => {
-      vi.advanceTimersByTime(150)
-    })
+    // 150ms 内不会触发 seek；滑行惯性让预览继续向前一点
+    await settleWheelFrames(150)
     expect(onSeek).not.toHaveBeenCalled()
-    dispatchWheel(slider, -100) // 11.5
-    act(() => {
-      vi.advanceTimersByTime(150)
-    })
+    const previewAfterFirstBurst = Number(slider.getAttribute('aria-valuenow'))
+    expect(previewAfterFirstBurst).toBeGreaterThanOrEqual(11)
+
+    // 再次滚动会继续累加并重置结算防抖
+    dispatchWheel(slider, -100)
+    await settleWheelFrames(150)
     expect(onSeek).not.toHaveBeenCalled()
 
-    await act(async () => {
-      vi.advanceTimersByTime(50)
-      await Promise.resolve()
-    })
+    await settleWheelFrames(700)
     expect(onSeek).toHaveBeenCalledTimes(1)
-    expect(onSeek).toHaveBeenCalledWith(11.5)
-    expect(slider).toHaveAttribute('aria-valuenow', '11')
+    const committed = onSeek.mock.calls[0][0] as number
+    // 惯性额外滑行：最终落点超过纯基础步长 11.5，但被上限约束不会冲到整首歌
+    expect(committed).toBeGreaterThan(11.5)
+    expect(committed).toBeLessThan(13.5)
+    expect(Number(slider.getAttribute('aria-valuenow'))).toBe(Math.floor(committed))
+  })
+
+  it('滚轮越快滑行越远：快速连滚的滑行距离大于单次慢滚', async () => {
+    const targets: number[] = []
+    const onSeek = vi.fn((t: number) => {
+      playerState.currentTime = t
+      targets.push(t)
+    })
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider = screen.getByRole('slider', { name: '播放进度' })
+
+    // 单次慢滚
+    dispatchWheel(slider, -100)
+    await settleWheelFrames(700)
+    const slowTarget = targets[0]
+
+    // 重置并快滚 4 次
+    cleanup()
+    playerState.currentTime = 10
+    targets.length = 0
+    render(<ProgressBar duration={100} onSeek={onSeek} />)
+    const slider2 = screen.getByRole('slider', { name: '播放进度' })
+    dispatchWheel(slider2, -100)
+    dispatchWheel(slider2, -100)
+    dispatchWheel(slider2, -100)
+    dispatchWheel(slider2, -100)
+    await settleWheelFrames(900)
+    const fastTarget = targets[0]
+    expect(slowTarget).toBeGreaterThan(10.5)
+    expect(fastTarget).toBeGreaterThan(slowTarget + 1.5)
   })
 
   it('旧 seek 的 Promise 晚到结算时不会解锁新滚轮预览或回写旧位置（#249）', async () => {
@@ -102,35 +140,34 @@ describe('ProgressBar', () => {
     render(<ProgressBar duration={100} onSeek={onSeek} />)
     const slider = screen.getByRole('slider', { name: '播放进度' })
 
-    // 第一次滚轮：200ms 后发起 seek(10.5)，Promise 挂起
+    // 第一次滚轮：惯性滑行结束并停顿后发起 seek，Promise 挂起
     dispatchWheel(slider, -100)
-    await act(async () => {
-      vi.advanceTimersByTime(200)
-      await Promise.resolve()
-    })
+    await settleWheelFrames(800)
     expect(onSeek).toHaveBeenCalledTimes(1)
-    expect(onSeek).toHaveBeenNthCalledWith(1, 10.5)
+    const firstTarget = onSeek.mock.calls[0][0] as number
+    expect(firstTarget).toBeGreaterThan(10.5)
 
-    // 旧 seek 未结算时再次滚动：预览推进到 11，并开启新一轮请求
+    // 旧 seek 未结算时再次滚动：预览在新的步长与惯性上继续推进，并开启新一轮请求
     dispatchWheel(slider, -100)
-    expect(slider).toHaveAttribute('aria-valuenow', '11')
+    await settleWheelFrames(32)
+    const previewBeforeResolve = Number(slider.getAttribute('aria-valuenow'))
+    expect(previewBeforeResolve).toBeGreaterThanOrEqual(Math.floor(firstTarget + 0.5))
 
-    // 旧 Promise 此时才结算：不得解锁 pending，也不得把预览从 11 拽回旧值
+    // 旧 Promise 此时才结算：不得解锁 pending，也不得把预览拽回旧值
     await act(async () => {
       resolveFirst()
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(slider).toHaveAttribute('aria-valuenow', '11')
+    expect(Number(slider.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(
+      previewBeforeResolve
+    )
 
-    // 新的 200ms 定时器仍正常提交最新目标，只 seek 一次
-    await act(async () => {
-      vi.advanceTimersByTime(200)
-      await Promise.resolve()
-    })
+    // 新一轮滑行 + 200ms 防抖仍正常提交最新目标，只 seek 一次
+    await settleWheelFrames(800)
     expect(onSeek).toHaveBeenCalledTimes(2)
-    expect(onSeek).toHaveBeenNthCalledWith(2, 11)
-    expect(slider).toHaveAttribute('aria-valuenow', '11')
+    const secondTarget = onSeek.mock.calls[1][0] as number
+    expect(secondTarget).toBeGreaterThan(firstTarget + 0.5)
   })
 
   it('滚轮后立即点击进度条会取消延迟 seek，只按点击位置 seek 一次', async () => {
