@@ -102,7 +102,7 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 # Pro 构建：启用 FFmpeg 兜底解码后端（标准版不编译该模块与额外格式）
 pro-formats = []
-# Aura Beta：极简听歌双界面（Mini + 歌词 6-1），与标准版共享曲库/数据库，身份与数据目录独立
+# Aura Beta：极简听歌双界面（Mini + 歌词样式 1），与标准版共享曲库/数据库，身份与数据目录独立
 aura-beta = []
 
 # 开发阶段使用精简调试信息：保留文件名/行号回溯，依赖不生成调试信息，
@@ -113,6 +113,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# 依赖 debug = false 会让 Cargo 给依赖（含 proc-macro）传 -C strip=debuginfo，
+# 触发与 release 相同的 sqlx-macros 未对齐问题；仅对该包关闭 strip。
+[profile.dev.package.sqlx-macros]
+strip = false
 
 [profile.debugging]
 inherits = "dev"
