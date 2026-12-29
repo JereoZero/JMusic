@@ -11,9 +11,11 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const TRAY_ID: &str = "main-tray";
 
-#[cfg(feature = "pro-formats")]
+#[cfg(feature = "aura-beta")]
+const TRAY_ICON_BYTES: &[u8] = include_bytes!("../icons/aura/tray-rounded.png");
+#[cfg(all(feature = "pro-formats", not(feature = "aura-beta")))]
 const TRAY_ICON_BYTES: &[u8] = include_bytes!("../icons/pro/tray-rounded.png");
-#[cfg(not(feature = "pro-formats"))]
+#[cfg(not(any(feature = "pro-formats", feature = "aura-beta")))]
 const TRAY_ICON_BYTES: &[u8] = include_bytes!("../icons/tray-rounded.png");
 
 const INTERFACE_MAIN: u8 = 0;

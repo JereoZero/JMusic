@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@components/*": ["./src/components/*"],
+      "@stores/*": ["./src/stores/*"],
+      "@hooks/*": ["./src/hooks/*"],
+      "@utils/*": ["./src/utils/*"],
+      "@types/*": ["./src/types/*"],
+      "@lyrics-wild": ["./src/editions/aura/lyricsWild"],
+      "@lyrics-apple": ["./src/editions/aura/lyricsApple"],
+      "@agent-settings": ["./src/editions/aura/agentSettings"],
+      "@agent-bridge": ["./src/editions/aura/agentBridge"],
+      "@automix-settings": ["./src/editions/aura/automixSettings"],
+      "@automix-runtime": ["./src/editions/aura/automixRuntime"],
+      "@automix-translations": ["./src/editions/aura/automixTranslations"]
+    }
+  },
+  "include": ["src"],
+  "references": [{ "path": "./tsconfig.node.json" }]
+}

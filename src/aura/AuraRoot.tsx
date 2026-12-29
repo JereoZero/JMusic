@@ -1,0 +1,228 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { toast } from 'sonner'
+import MiniPlayerView from '../views/MiniPlayerView'
+import LyricsView from '../views/LyricsView'
+import SongContextMenu from '../components/SongContextMenu'
+import ThemeShellSync from '../components/ThemeShellSync'
+import AlbumSurfaceThemeSync from '../components/AlbumSurfaceThemeSync'
+import ErrorBoundary from '../components/ErrorBoundary'
+import { useTheme } from '../hooks/useTheme'
+import { useDragRegion } from '../hooks/useDragRegion'
+import { useMiniWindow } from '../hooks/useMiniWindow'
+import { useAppLifecycle } from '../hooks/useAppLifecycle'
+import { useRetainedSongCover } from '../hooks/useSongCover'
+import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
+import { isInteractiveHotkeyTarget } from '../utils/keyboard'
+import { usePlayerStore } from '../stores/playerStore'
+import { useLibraryStore } from '../stores/libraryStore'
+import { ensurePlayQueueHydrated } from '../stores/playQueueStore'
+import { invokeRaw } from '../api/core'
+
+/**
+ * Aura (Beta) 极简听歌端根组件。
+ *
+ * 打开即进入 Mini；在 Mini 双击专辑封面（或右上角展开键）进入歌词样式 1（classic）沉浸界面；
+ * 歌词界面退出按钮 / Esc 直接回 Mini。主界面 UI 永不渲染，但 useAppLifecycle 等核心能力
+ * 仍然挂载（曲库、播放器、主题、封面、右键菜单），与标准版/Pro 共用曲库与数据库。
+ *
+ * 窗口形态复用 useMiniWindow：
+ * - 启动阶段 initialMini=true：隐藏窗口按 mini 尺寸/位置落位后再 show；
+ * - 首次进入歌词后 initialMini 永久置 false：歌词 ↔ Mini 通过 restoreRef 互相恢复窗口尺寸与位置。
+ */
+type AuraView = 'mini' | 'lyrics'
+
+const AURA_CURTAIN_BG = '#09090b'
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+export default function AuraRoot() {
+  useTheme()
+  useDragRegion(true)
+  useAppLifecycle()
+
+  const [view, setView] = useState<AuraView>('mini')
+  const viewRef = useRef<AuraView>('mini')
+  viewRef.current = view
+  // 仅启动首帧为 true；第一次进入歌词后永久关闭，后续歌词 → Mini 走正常 restoreRef 流程
+  const initialMiniRef = useRef(true)
+
+  const { miniReady, normalReady, initialMiniFrameReady } = useMiniWindow(
+    view === 'mini',
+    undefined,
+    { initialMini: view === 'mini' && initialMiniRef.current }
+  )
+
+  const enterLyrics = useCallback(() => {
+    if (viewRef.current !== 'mini') return
+    initialMiniRef.current = false
+    ensurePlayQueueHydrated()
+    toast.dismiss()
+    viewRef.current = 'lyrics'
+    setView('lyrics')
+  }, [])
+
+  const exitLyrics = useCallback(() => {
+    if (viewRef.current !== 'lyrics') return
+    viewRef.current = 'mini'
+    setView('mini')
+  }, [])
+
+  // 界面模式同步给 Rust（托盘 / Dock / 单实例恢复按当前形态处理）
+  useEffect(() => {
+    void invokeRaw<void>('set_interface_mode', {
+      mode: view === 'lyrics' ? 'lyrics' : 'mini',
+      nativeMini: false,
+    }).catch((err) => {
+      console.warn('[aura] 同步界面模式失败:', err)
+    })
+  }, [view])
+
+  // 启动首屏显示：等 mini 窗口落位与封面解码后再 show，避免中间位置/空封面闪现（与标准版启动 Mini 同口径）
+  const currentPath = usePlayerStore((s) =>
+    s.currentSong ? resolveSongAlbumCoverPath(s.currentSong) : undefined
+  )
+  const { cover: startupCover, isSettled: startupCoverSettled } = useRetainedSongCover(
+    currentPath,
+    'xlarge'
+  )
+  const windowShownRef = useRef(false)
+  useEffect(() => {
+    if (view !== 'mini' || !initialMiniFrameReady || windowShownRef.current) return
+    let cancelled = false
+    let timer: number | null = null
+    const revealWindow = async () => {
+      if (cancelled || windowShownRef.current) return
+      if (startupCover && typeof Image !== 'undefined') {
+        try {
+          const img = new Image()
+          img.src = startupCover
+          if (typeof img.decode === 'function') await img.decode()
+        } catch {
+          // 解码失败不阻塞窗口显示，交由 Mini 视图自身兜底
+        }
+      }
+      if (cancelled || windowShownRef.current) return
+      windowShownRef.current = true
+      const docEl = document.documentElement
+      let shown = false
+      let opacitySafetyTimer: number | null = null
+      try {
+        const win = getCurrentWindow()
+        docEl.style.opacity = '0'
+        opacitySafetyTimer = window.setTimeout(() => {
+          docEl.style.opacity = '1'
+        }, 400)
+        await win.show()
+        shown = true
+        await new Promise<void>((resolve) => {
+          if (typeof requestAnimationFrame !== 'function') {
+            resolve()
+            return
+          }
+          let frames = 0
+          const onFrame = () => {
+            frames += 1
+            if (frames >= 4) resolve()
+            else requestAnimationFrame(onFrame)
+          }
+          requestAnimationFrame(onFrame)
+        })
+        await wait(60)
+        docEl.style.opacity = '1'
+        await win.setFocus()
+      } catch (err) {
+        docEl.style.opacity = '1'
+        if (!shown) windowShownRef.current = false
+        console.error('[aura] 显示 Mini 窗口失败:', err)
+      } finally {
+        if (opacitySafetyTimer !== null) window.clearTimeout(opacitySafetyTimer)
+      }
+    }
+    const coverReady = Boolean(currentPath && (startupCover || startupCoverSettled))
+    if (coverReady) {
+      void revealWindow()
+    } else {
+      timer = window.setTimeout(() => {
+        void revealWindow()
+      }, 500)
+    }
+    return () => {
+      cancelled = true
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [view, initialMiniFrameReady, currentPath, startupCover, startupCoverSettled])
+
+  // 启动期读取喜欢状态 + 稍后放行 Rust 启动扫描（Aura 没有退出 Mini 去主界面的时机）
+  useEffect(() => {
+    const likedTimer = window.setTimeout(() => {
+      void useLibraryStore.getState().fetchLikedPaths()
+    }, 0)
+    const scanTimer = window.setTimeout(() => {
+      void invokeRaw<void>('trigger_startup_scan').catch((err) => {
+        console.warn('[aura] 放行启动扫描失败:', err)
+      })
+    }, 1000)
+    return () => {
+      window.clearTimeout(likedTimer)
+      window.clearTimeout(scanTimer)
+    }
+  }, [])
+
+  // 极简播放热键：Space 播放/暂停、Ctrl+←/→ 上一首/下一首（Esc 由歌词页退出层处理）
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const player = usePlayerStore.getState()
+      if (event.code === 'Space') {
+        if (isInteractiveHotkeyTarget(event.target) || event.repeat) return
+        event.preventDefault()
+        void player.togglePlay()
+        return
+      }
+      if (event.code === 'ArrowLeft' && event.ctrlKey) {
+        event.preventDefault()
+        void player.playPrev()
+        return
+      }
+      if (event.code === 'ArrowRight' && event.ctrlKey) {
+        event.preventDefault()
+        void player.playNext()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const showMini = view === 'mini' && miniReady
+  const showLyrics = view === 'lyrics' && normalReady
+
+  return (
+    <ErrorBoundary>
+      <AlbumSurfaceThemeSync />
+      <ThemeShellSync />
+      {showLyrics ? (
+        <div
+          data-aura-view="lyrics"
+          className="h-screen w-screen overflow-hidden"
+          style={{ background: AURA_CURTAIN_BG }}
+        >
+          <LyricsView mode="aura" onClose={exitLyrics} />
+        </div>
+      ) : showMini ? (
+        <div data-aura-view="mini" className="h-screen w-screen overflow-hidden bg-transparent">
+          <MiniPlayerView onExit={enterLyrics} activationMode="lyrics" />
+        </div>
+      ) : (
+        // 歌词首帧展开 / 缩回 Mini 期间的过渡幕布：撑住窗口尺寸变化，不露透明桌面或白底
+        <div
+          data-aura-transition-curtain
+          className="fixed inset-0 z-[9999]"
+          style={{ background: AURA_CURTAIN_BG }}
+        />
+      )}
+      <SongContextMenu />
+    </ErrorBoundary>
+  )
+}
