@@ -29,6 +29,8 @@ pub const APP_DISPLAY_NAME: &str = "JlocalMusic Pro (Beta)";
 pub const APP_DISPLAY_NAME: &str = "JlocalMusic";
 
 /// Aura (Beta) 内部开发号；来源仓库根 `.env.aura` 的 `VITE_AURA_DEV_VERSION`（由 build.rs 注入）。
+/// 仅 Aura 构建使用；测试构建保留以校验开发号展示。
+#[cfg(any(feature = "aura-beta", test))]
 pub const AURA_DEV_VERSION: &str = env!("JLOCAL_AURA_DEV_VERSION");
 
 /// 应用完整展示名：Aura 附带主版本与内部开发号，标准/Pro 保持原名。
