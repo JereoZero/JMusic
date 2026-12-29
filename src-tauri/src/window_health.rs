@@ -294,7 +294,11 @@ unsafe fn drag_ns_window_with_mouse_down(ns_window: *mut std::ffi::c_void) -> Re
     let ns_window = ns_window as *mut AnyObject;
     let window_number: isize = msg_send![ns_window, windowNumber];
     let event_class = objc2::class!(NSEvent);
-    let location: NSPoint = msg_send![event_class, mouseLocation];
+    // NSEvent.mouseLocation 是屏幕全局坐标（左下角原点），而
+    // mouseEventWithType:location: 的 location 必须是目标窗口的 base 坐标系；
+    // 直接传屏幕坐标会让 performWindowDragWithEvent: 算出错误的抓取偏移，起拖时窗口瞬移。
+    let screen_location: NSPoint = msg_send![event_class, mouseLocation];
+    let location: NSPoint = msg_send![ns_window, convertPointFromScreen: screen_location];
     let process_info: *mut AnyObject = msg_send![objc2::class!(NSProcessInfo), processInfo];
     let timestamp: f64 = msg_send![process_info, systemUptime];
     let event: *mut AnyObject = msg_send![
