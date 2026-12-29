@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { MINI_SWAP_MS } from '../useMiniTransition'
+import type { AnimationEvent } from 'react'
 import { useMiniShell } from '../useMiniShell'
 
 const mocks = vi.hoisted(() => ({
@@ -36,7 +37,7 @@ describe('useMiniShell - 原生 Mini 路径与回退', () => {
     vi.useRealTimers()
   })
 
-  it('原生 Mini 立即进入、不预热 React Mini chunk，并保持正常外壳挂载', () => {
+  it('原生 Mini 立即进入、不预热 React Mini chunk，并保持正常外壳挂载与内容退场动画', () => {
     const closeLyrics = vi.fn()
     const { result, rerender } = renderHook(
       ({ nativeMiniMode }) => useMiniShell({ closeLyrics, nativeMiniMode }),
@@ -47,11 +48,11 @@ describe('useMiniShell - 原生 Mini 路径与回退', () => {
     expect(closeLyrics).toHaveBeenCalledTimes(1)
     expect(mocks.loadMiniPlayerView).not.toHaveBeenCalled()
     expect(result.current.nativeMiniMode).toBe(true)
-    // 不再等待 140ms CSS 换层定时器，且主窗口正常层保持挂载
+    // 不再等待 CSS 换层定时器；主窗口正常层保持挂载并播 180ms 内容缩退场，透明度由原生窗口驱动
     expect(result.current.miniPhase).toBe('mini')
     expect(result.current.showMiniLayer).toBe(true)
     expect(result.current.showNormalShell).toBe(true)
-    expect(result.current.normalShellMotion).toBe('')
+    expect(result.current.normalShellMotion).toBe('native-mini-shell-out')
 
     // 运行期原生失败：即使本次 Mini 已经锁定原生路径，也允许 true → false 立即回退
     rerender({ nativeMiniMode: false })
@@ -60,21 +61,34 @@ describe('useMiniShell - 原生 Mini 路径与回退', () => {
     expect(result.current.showNormalShell).toBe(false)
   })
 
-  it('原生 Mini 退出立即回到正常模式，不播整页入场动画', () => {
+  it('原生 Mini 退出立即回到正常模式，并触发正常层弹性归位动画', () => {
     const { result } = renderHook(() =>
       useMiniShell({ closeLyrics: vi.fn(), nativeMiniMode: true })
     )
 
     act(() => result.current.handleToggleMini())
     expect(result.current.miniPhase).toBe('mini')
+    expect(result.current.normalShellMotion).toBe('native-mini-shell-out')
 
     act(() => result.current.handleExitMini())
     expect(result.current.miniPhase).toBe('normal')
-    expect(result.current.enteringNormal).toBe(false)
+    expect(result.current.enteringNormal).toBe(true)
     expect(result.current.showMiniLayer).toBe(false)
     expect(result.current.showNormalShell).toBe(true)
-    expect(result.current.normalShellMotion).toBe('')
+    expect(result.current.normalShellMotion).toBe('mode-enter-native')
     expect(result.current.normalShellPreparing).toBe(false)
+
+    // 原生入场动画结束后清除入场状态，避免类名常驻
+    const shellNode = {} as EventTarget
+    act(() =>
+      result.current.handleNormalShellAnimationEnd({
+        target: shellNode,
+        currentTarget: shellNode,
+        animationName: 'native-normal-mode-enter',
+      } as unknown as AnimationEvent<HTMLDivElement>)
+    )
+    expect(result.current.enteringNormal).toBe(false)
+    expect(result.current.normalShellMotion).toBe('')
   })
 
   it('React Mini 路径保留 chunk 预热与收口清理', () => {
@@ -115,5 +129,34 @@ describe('useMiniShell - 原生 Mini 路径与回退', () => {
     expect(result.current.miniPhase).toBe('normal')
     // 回到正常模式后解除锁定，下次进入才采用最新原生能力
     expect(result.current.nativeMiniMode).toBe(true)
+  })
+
+  it('原生 Mini 退出携带方向性锚点时写入主壳 CSS 变量，默认回落居中', () => {
+    const { result } = renderHook(() =>
+      useMiniShell({ closeLyrics: vi.fn(), nativeMiniMode: true })
+    )
+    expect(result.current.normalShellStyle).toMatchObject({
+      '--mini-origin-x': '50.00%',
+      '--mini-origin-y': '50.00%',
+      '--mini-shift-x': '0.00px',
+      '--mini-shift-y': '8.00px',
+    })
+
+    act(() => result.current.handleToggleMini())
+    act(() =>
+      result.current.handleExitMini({
+        originX: 0.12,
+        originY: 0.18,
+        shiftX: -6.5,
+        shiftY: -4.25,
+      })
+    )
+    expect(result.current.normalShellMotion).toBe('mode-enter-native')
+    expect(result.current.normalShellStyle).toMatchObject({
+      '--mini-origin-x': '12.00%',
+      '--mini-origin-y': '18.00%',
+      '--mini-shift-x': '-6.50px',
+      '--mini-shift-y': '-4.25px',
+    })
   })
 })

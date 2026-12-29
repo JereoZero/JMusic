@@ -629,6 +629,7 @@ fn main() {
             native_mini::native_mini_update,
             native_mini::native_mini_progress,
             native_mini::native_mini_hide,
+            native_mini::native_mini_reveal_main,
             native_mini::native_mini_minimize,
             // 前端同步当前界面模式，供托盘 / Dock「显示界面」按模式恢复
             tray::set_interface_mode,

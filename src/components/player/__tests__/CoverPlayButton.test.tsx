@@ -12,7 +12,7 @@ describe('CoverPlayButton', () => {
     vi.useRealTimers()
   })
 
-  it('渲染封面与脉冲圆，点击触发播放回调与脉冲，480ms 后复位', () => {
+  it('渲染封面与毛玻璃播放圆，点击触发播放回调且不再播放外扩色环', () => {
     const onPlay = vi.fn()
     const { container } = render(
       <CoverPlayButton
@@ -39,9 +39,11 @@ describe('CoverPlayButton', () => {
     expect(orb).not.toHaveClass('group-active:scale-[0.88]')
     expect(orb.style.backgroundColor).toBe('')
 
+    expect(button.querySelector('.play-cover-scrim')).not.toBeNull()
+
     fireEvent.click(button)
     expect(onPlay).toHaveBeenCalledTimes(1)
-    expect(orb.className).toMatch(/is-flash-[ab]/)
+    expect(orb.className).not.toMatch(/is-flash-/)
 
     act(() => {
       vi.advanceTimersByTime(480)

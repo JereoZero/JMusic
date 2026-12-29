@@ -43,6 +43,8 @@ const PlaylistCard = memo(function PlaylistCard({
         isLocateTarget && cn('song-locate-pulse', locatePulseAlt && 'song-locate-pulse-alt')
       )}
       data-playlist-id={playlist.id}
+      data-motion-card={isPlaceholder ? undefined : ''}
+      data-motion-key={isPlaceholder ? undefined : `playlist:${playlist.id}`}
       data-playlist-dragging={isPlaceholder ? 'true' : undefined}
       data-context-hint
       onPointerDown={reorderEnabled ? (e) => onReorderPointerDown?.(playlist, e) : undefined}

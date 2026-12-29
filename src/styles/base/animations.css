@@ -31,76 +31,62 @@
 }
 
 /* 设置卡片入场动画 — 纯 CSS，替代 motion.section 避免每张卡片注册 RAF 订阅 */
-/* 「正在播放」定位落点：只用 box-shadow / background-color，不触发布局。
-   多段过冲再回稳模拟落定惯性；A/B 两套关键帧用于连续点击同一目标时重启动画。 */
+/* 「正在播放」定位落点：只做无描边的柔和主色底呼吸，不再画外扩 box-shadow 框线。
+   多段渐弱模拟落定后的轻微回稳；A/B 两套关键帧用于连续点击同一目标时重启动画。 */
 @keyframes song-locate-pulse-a {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 0%, transparent);
     background-color: color-mix(in srgb, var(--primary-color) 0%, transparent);
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
   14% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary-color) 56%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 24%, transparent);
-    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    background-color: color-mix(in srgb, var(--primary-color) 20%, transparent);
+    animation-timing-function: cubic-bezier(0.34, 1.3, 0.64, 1);
   }
   28% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+    background-color: color-mix(in srgb, var(--primary-color) 11%, transparent);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  42% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color) 44%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 21%, transparent);
+  44% {
+    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
     animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
   }
-  58% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 36%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 18%, transparent);
+  62% {
+    background-color: color-mix(in srgb, var(--primary-color) 12%, transparent);
   }
-  80% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+  82% {
+    background-color: color-mix(in srgb, var(--primary-color) 9%, transparent);
     animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
   }
   100% {
-    box-shadow: 0 0 0 0 transparent;
     background-color: transparent;
   }
 }
 
 @keyframes song-locate-pulse-b {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 0%, transparent);
     background-color: color-mix(in srgb, var(--primary-color) 0%, transparent);
     animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
   14% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--primary-color) 56%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 24%, transparent);
-    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    background-color: color-mix(in srgb, var(--primary-color) 20%, transparent);
+    animation-timing-function: cubic-bezier(0.34, 1.3, 0.64, 1);
   }
   28% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+    background-color: color-mix(in srgb, var(--primary-color) 11%, transparent);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  42% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary-color) 44%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 21%, transparent);
+  44% {
+    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
     animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
   }
-  58% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 36%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 18%, transparent);
+  62% {
+    background-color: color-mix(in srgb, var(--primary-color) 12%, transparent);
   }
-  80% {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 32%, transparent);
-    background-color: color-mix(in srgb, var(--primary-color) 16%, transparent);
+  82% {
+    background-color: color-mix(in srgb, var(--primary-color) 9%, transparent);
     animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
   }
   100% {
-    box-shadow: 0 0 0 0 transparent;
     background-color: transparent;
   }
 }
@@ -171,9 +157,10 @@
   transform-origin: top left;
 }
 
-/* 视图切换：#258 移除整页 opacity 入场动画与 pending 压暗。
-   含 backdrop-filter / 大量文字与封面的整页每帧合成/重绘仍会造成切页卡顿与“重新加载”观感；
-   切页现在直接显示目标视图，视图内部保留各自的局部过渡。 */
+/* 视图切换：不再使用整页常驻 CSS opacity 入场（Activity 恢复显示会重播，且旧实现会与
+   backdrop-filter / 大量封面叠加造成切页卡顿）。
+   顶层视图改为由 PersistentViewStack 在首次激活/每次重新激活时用 WAAPI 播放一次性
+   方向性轻推淡入（仅 transform + opacity，结束后清理）；减少动态效果与低性能模式跳过。 */
 @keyframes view-enter {
   from {
     opacity: 0;
@@ -213,70 +200,207 @@
   transition: none;
 }
 
-/* mini 模式 ↔ 正常模式切换：mini 层做带回弹的非线性缩放 + 淡入，正常层做轻位移 + 淡入。
-   正常层不做整页 scale，避免 WebKit 逐帧重算 backdrop-filter 和大面积重栅格化；
-   换层时机交给 useMiniTransition 的 140ms 定时，保证窗口尺寸切换发生在旧层淡出后。 */
+/* 专辑 / 歌手 / 歌单：列表 ↔ 二级详情过渡。
+   - 列表常驻 DOM（aria-hidden + inert），进入详情时快速淡出，返回时淡入并保留原滚动位置；
+   - 详情面板向右轻推（从左侧进入）+ 淡入；封面由 DetailMotionStage 的 WAAPI FLIP overlay 完成共享元素飞行；
+   - 减少动态效果或低性能模式只保留极轻/零动画，不创建共享封面 overlay。 */
+.detail-motion-stage {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+.detail-grid-stage {
+  height: 100%;
+  min-height: 0;
+  opacity: 1;
+  transition: opacity 220ms var(--md-ease-gravity);
+}
+
+.detail-grid-stage.detail-grid-covered {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 130ms cubic-bezier(0.4, 0, 1, 1),
+    visibility 0s linear 140ms;
+}
+
+@keyframes detail-grid-return {
+  from {
+    opacity: 0.55;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.detail-grid-stage.detail-grid-returning {
+  animation: detail-grid-return 220ms var(--md-ease-gravity) backwards;
+}
+
+.detail-pane-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  height: 100%;
+  min-height: 0;
+}
+
+@keyframes detail-pane-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--detail-enter-from-x, -18px), 0, 0)
+      scale(var(--detail-enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.detail-pane-enter {
+  animation: detail-pane-in var(--detail-enter-duration, 300ms)
+    var(--detail-enter-easing, var(--md-ease-gravity)) backwards;
+}
+
+/* 共享封面 FLIP 覆盖层：只动画 transform / border-radius，不逐帧触发布局 */
+.detail-cover-morph {
+  position: fixed;
+  z-index: 95;
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: top left;
+  box-shadow: 0 24px 52px -20px rgba(0, 0, 0, 0.85);
+  contain: layout style paint;
+}
+
+.motion-cover-hidden {
+  opacity: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-grid-stage,
+  .detail-grid-stage.detail-grid-covered {
+    transition: none !important;
+  }
+
+  .detail-pane-enter,
+  .detail-grid-stage.detail-grid-returning {
+    animation: none !important;
+  }
+}
+
+html.low-performance .detail-grid-stage {
+  transition: opacity 120ms linear;
+}
+
+html.low-performance .detail-grid-stage.detail-grid-covered {
+  transition:
+    opacity 80ms linear,
+    visibility 0s linear 90ms;
+}
+
+html.low-performance .detail-pane-enter {
+  animation: none !important;
+}
+
+/* mini 模式 ↔ 正常模式切换（方向 C：弹性交叉淡入强化；Windows / React 路径对齐 macOS 原生时序）：
+   - 正常 → Mini：主层 160ms easeOut 淡出缩放，170ms 后窗口换形；Mini 层延迟 40ms 后再以
+     220ms easeOut 淡入，同时 340ms easeOutBack 从 0.88 上浮 8px 弹性落位。
+   - Mini → 正常：Mini 层 140ms easeOut 淡出、180ms 加速内缩；主层 260ms easeOut 淡入，
+     同时 340ms easeOutBack 从依据 Mini 位置计算的锚点方向轻移 8px 弹性归位。
+   正常层仅做极轻量合成层 transform / opacity，窗口尺寸切换由 useMiniTransition 的定时驱动。 */
 @keyframes mode-fade-out {
   from {
     opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
   to {
     opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
   }
 }
 
 .mode-fade-out {
-  animation: mode-fade-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: mode-fade-out 160ms cubic-bezier(0, 0, 0.58, 1) both;
+  transform-origin: center;
   pointer-events: none;
 }
 
-/* 专辑图进 mini：窗口缩好后才挂载；scale 0.86 → 1 配合带过冲的贝塞尔产生弹性落位 */
+/* 专辑图进 mini：窗口缩好后才挂载；scale 0.88 → 1 + 上浮 8px，配合轻微过冲的贝塞尔弹性落位。
+   透明度延迟 40ms 再淡入，与 macOS Swift 面板入场节奏一致，避免第一帧突然变亮。 */
 @keyframes mini-mode-enter {
   from {
+    transform: translate3d(0, 8px, 0) scale(0.88);
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mini-mode-enter-fade {
+  from {
     opacity: 0;
-    transform: scale(0.86);
   }
   to {
     opacity: 1;
-    transform: scale(1);
   }
 }
 
 .mini-mode-enter {
-  animation: mini-mode-enter 380ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  animation:
+    mini-mode-enter 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    mini-mode-enter-fade 220ms cubic-bezier(0, 0, 0.58, 1) 40ms both;
   transform-origin: center;
   will-change: transform, opacity;
 }
 
 @keyframes mini-mode-leave {
   from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(0, -6px, 0) scale(0.94);
+  }
+}
+
+@keyframes mini-mode-leave-fade {
+  from {
     opacity: 1;
-    transform: scale(1);
   }
   to {
     opacity: 0;
-    transform: scale(0.92);
   }
 }
 
 .mini-mode-leave {
-  animation: mini-mode-leave 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation:
+    mini-mode-leave 180ms cubic-bezier(0.4, 0, 1, 1) both,
+    mini-mode-leave-fade 140ms cubic-bezier(0, 0, 0.58, 1) both;
   transform-origin: center;
   pointer-events: none;
 }
 
-/* 正常界面回归：窗口恢复期间以 hidden 预热挂载；恢复完成后从下方向上非线性归位 */
+/* 正常界面回归：窗口恢复期间以 hidden 预热挂载；恢复完成后以轻微缩放 + 朝向 Mini 的方向位移弹性归位。
+   透明度 260ms easeOut（对齐 Rust 主窗 alpha 淡入），变换 340ms easeOutBack；锚点由 --mini-origin-* 决定。 */
 @keyframes normal-mode-enter {
   from {
-    opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(var(--mini-shift-x, 0px), var(--mini-shift-y, 8px), 0) scale(0.985);
   }
-  65% {
-    opacity: 1;
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes normal-mode-enter-fade {
+  from {
+    opacity: 0;
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -287,8 +411,57 @@
 }
 
 .mode-enter-normal {
-  animation: normal-mode-enter 340ms cubic-bezier(0.22, 1.3, 0.36, 1) backwards;
+  animation:
+    normal-mode-enter 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    normal-mode-enter-fade 260ms cubic-bezier(0, 0, 0.58, 1) both;
+  transform-origin: var(--mini-origin-x, 50%) var(--mini-origin-y, 50%);
   will-change: transform, opacity;
+}
+
+/* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
+   避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
+   主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
+   两窗各自只占低透明度短重叠，避免同一位置长时间双重曝光。 */
+@keyframes native-mini-shell-out {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+
+.native-mini-shell-out {
+  animation: native-mini-shell-out 160ms cubic-bezier(0, 0, 0.58, 1) both;
+  transform-origin: center;
+  will-change: transform;
+  pointer-events: none;
+}
+
+@keyframes native-normal-mode-enter {
+  from {
+    transform: translate3d(var(--mini-shift-x, 0px), var(--mini-shift-y, 8px), 0) scale(0.985);
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mode-enter-native {
+  animation: native-normal-mode-enter 340ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  transform-origin: var(--mini-origin-x, 50%) var(--mini-origin-y, 50%);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-fade-out,
+  .mini-mode-enter,
+  .mini-mode-leave,
+  .mode-enter-normal,
+  .native-mini-shell-out,
+  .mode-enter-native {
+    animation: none !important;
+  }
 }
 
 /* 骨架屏微光扫过动画 */

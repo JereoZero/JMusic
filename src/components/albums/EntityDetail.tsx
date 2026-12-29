@@ -166,7 +166,7 @@ function EntityDetail({
 
   return (
     <div className="h-full flex flex-col select-none">
-      {/* 顶栏：返回 + 面包屑。px-6 与下方信息头一致，-ml-2 让箭头视觉上贴齐内容左边缘 */}
+      {/* 顶栏：返回 + 面包屑；右侧搜索框 / 正在播放 / 刷新与主视图 ViewHeader 保持同尺寸同边距 */}
       <div
         className="view-subheader window-controls-safe px-6 pt-4 pb-2 flex items-center gap-1.5 shrink-0"
         data-drag-region
@@ -175,14 +175,14 @@ function EntityDetail({
           <button
             type="button"
             onClick={onBack}
-            className="m3-state gravity-press -ml-2 w-10 h-10 rounded-full flex items-center justify-center text-zinc-300 hover:text-white"
+            className="m3-state gravity-press -ml-2 h-10 pl-1.5 pr-3 rounded-full inline-flex items-center gap-1 text-zinc-300 hover:text-white"
             aria-label={`返回${eyebrow}列表`}
           >
-            <ChevronLeft size={22} />
+            <ChevronLeft size={24} aria-hidden="true" />
+            <span className="text-[13px] font-medium">{eyebrow}</span>
           </button>
         </Tooltip>
-        <span className="text-[12px] font-medium text-zinc-300">{eyebrow}</span>
-        <div className="ml-auto flex items-center gap-2 min-w-0">
+        <div className="ml-auto flex items-center gap-2 shrink-0">
           {/* 与其他视图标题栏一致：非紧凑「正在播放」按钮放在搜索框左侧，刷新在搜索框左侧 */}
           <NowPlayingButton onClick={onLocateCurrentClick ?? locateCurrent} />
           {onRefresh && (
@@ -198,10 +198,10 @@ function EntityDetail({
               </button>
             </Tooltip>
           )}
-          <div className="view-search-surface relative group min-w-0" style={searchSurfaceVars}>
+          <div className="view-search-surface relative group shrink-0" style={searchSurfaceVars}>
             <Search
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
-              size={15}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 transition-colors duration-200 group-focus-within:text-zinc-200"
+              size={16}
             />
             <input
               type="text"
@@ -212,19 +212,28 @@ function EntityDetail({
               aria-label={`在${eyebrow}内搜索歌曲`}
               aria-description="支持中文、拼音全拼或首字母搜索"
               className={cn(
-                'pl-9 h-9 rounded-full text-[12px] w-44 sm:w-56 bg-[var(--surface-2)] text-white placeholder:text-zinc-600 border border-[color:var(--hairline)] focus:outline-hidden focus:bg-[var(--surface-3)] transition-[border-color] duration-200',
-                searchInput ? 'pr-8' : 'pr-3'
+                'pl-10 h-10 rounded-full text-[13px] w-64 bg-[var(--surface-2)] text-white placeholder:text-zinc-600 border border-[color:var(--hairline)] focus:outline-hidden focus:bg-[var(--surface-3)] transition-[border-color,box-shadow] duration-200',
+                searchInput ? 'pr-9' : 'pr-4'
               )}
+              onFocus={(e) => {
+                e.currentTarget.style.borderColor = primaryColor
+                e.currentTarget.style.boxShadow = `0 0 0 3px color-mix(in srgb, ${primaryColor} 22%, transparent)`
+              }}
+              onBlur={(e) => {
+                e.currentTarget.style.borderColor = ''
+                e.currentTarget.style.boxShadow = ''
+              }}
             />
             {searchInput && (
               <Tooltip label="清空搜索" side="bottom" className="contents">
                 <button
                   type="button"
                   aria-label="清空搜索"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setSearchInput('')}
-                  className="dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                  className="hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
                 >
-                  <X size={12} />
+                  <X size={14} />
                 </button>
               </Tooltip>
             )}

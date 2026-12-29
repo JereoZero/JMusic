@@ -8,16 +8,21 @@ async function readProjectFile(relativePath: string): Promise<string> {
 }
 
 describe('封面播放触发器动效降级（S4-12）', () => {
-  it('封面播放触发器由共享 CoverPlayButton 提供，两处详情均复用并接入脉冲变量', async () => {
+  it('封面播放触发器由共享 CoverPlayButton 提供，两处详情均复用且不播放外扩色环', async () => {
     const entity = await readProjectFile('src/components/albums/EntityDetail.tsx')
     const playlist = await readProjectFile('src/components/playlist/PlaylistDetail.tsx')
     const coverPlayButton = await readProjectFile('src/components/player/CoverPlayButton.tsx')
+    const css = await readProjectFile('src/styles/base/utilities.css')
 
     expect(coverPlayButton).toContain('play-cover-trigger')
     expect(coverPlayButton).toContain('play-cover-orb')
-    expect(coverPlayButton).toContain('usePressFlash')
-    expect(coverPlayButton).toContain("trigger('cover-play')")
-    expect(coverPlayButton).toContain('flashStyle')
+    expect(coverPlayButton).toContain('play-cover-scrim')
+    expect(coverPlayButton).not.toContain('usePressFlash')
+    expect(coverPlayButton).not.toContain("trigger('cover-play')")
+    expect(coverPlayButton).not.toContain('flashStyle')
+    expect(css).not.toContain('.play-cover-orb::after')
+    expect(css).not.toContain('.play-cover-orb.is-flash-a::after')
+    expect(css).not.toContain('.play-cover-orb.is-flash-b::after')
 
     for (const source of [entity, playlist]) {
       expect(source).toContain("import CoverPlayButton from '../player/CoverPlayButton'")
@@ -76,7 +81,5 @@ describe('封面播放触发器动效降级（S4-12）', () => {
       expect(low).toContain(selector)
     }
     expect(low).toContain('transform: none !important')
-    expect(low).toContain('html.low-performance .play-cover-orb.is-flash-a::after')
-    expect(low).toContain('html.low-performance .play-cover-orb.is-flash-b::after')
   })
 })

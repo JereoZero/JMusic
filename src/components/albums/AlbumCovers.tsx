@@ -63,7 +63,7 @@ export const CoverArt = memo(function CoverArt({
     : ((artistName ? avatar : null) ?? displayCover)
 
   return (
-    <div className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
+    <div data-cover-visual="" className={cn('overflow-hidden bg-[var(--surface-2)]', className)}>
       {image ? (
         <img
           src={coverDataUrl(image) ?? undefined}

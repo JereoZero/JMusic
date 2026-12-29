@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { useEntityNavStore } from '../stores/entityNavStore'
-import { resolveEnterDirection } from '../app/viewLoaders'
+import {
+  resolveExitEnterDirection,
+  resolveReturnViewEnterDirection,
+  resolveViewEnterDirection,
+} from '../app/viewLoaders'
+import type { ViewEnterDirection } from '../utils/viewEnterMotion'
 import { CLOSE_LYRICS_EVENT, LOCATE_CURRENT_EVENT, RESET_SONG_LIST_SCROLL_EVENT } from './index'
 import { requestNavigateBack, requestNavigateForward } from '../utils/navigationEvents'
 import type { ViewType } from '../types'
@@ -33,7 +38,8 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
   })
   // 视图切换用 transition：新 view chunk 还在加载时保留旧界面并轻微压暗，加载完再丝滑切入
   const [isViewPending, startViewTransition] = useTransition()
-  const [viewEnterDir, setViewEnterDir] = useState<'left' | 'right'>('right')
+  // 顶层视图入场方向（初始 likes 不走动画，默认 left 即可）
+  const [viewEnterDir, setViewEnterDir] = useState<ViewEnterDirection>('left')
 
   // 热键 / 事件回调里需要读最新的 showLyrics，但不希望它进依赖数组
   // （那样每次开关都会重建回调、破坏 Sidebar 的 memo）。
@@ -42,7 +48,12 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
   const showLyricsRef = useRef(false)
   const setShowLyrics = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof value === 'function' ? value(showLyricsRef.current) : value
+    const wasOpen = showLyricsRef.current
     showLyricsRef.current = next
+    // 从歌词页退回主界面固定：歌单 / 专辑向左推（不论一级二级），上下方向视图从下到上
+    if (wasOpen && !next) {
+      setViewEnterDir(resolveExitEnterDirection(currentViewRef.current))
+    }
     setShowLyricsState(next)
   }, [])
 
@@ -63,15 +74,18 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
     (view: ViewType) => {
       setActiveView(view)
       startViewTransition(() => {
-        setShowLyrics(false)
+        // 视图切换直接收起歌词，不走公开 setShowLyrics 的「退出歌词回原视图」方向覆盖，
+        // 否则会覆盖刚按目标视图算好的切页方向
+        showLyricsRef.current = false
+        setShowLyricsState(false)
         setCurrentView(view)
       })
     },
-    [setShowLyrics, startViewTransition]
+    [startViewTransition]
   )
 
   const handleViewChange = useCallback(
-    (view: ViewType) => {
+    (view: ViewType, options?: { detailExpected?: boolean }) => {
       // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
       cancelToNormal()
       pushViewHistory(view)
@@ -80,7 +94,7 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
         previousViewRef.current = view
       }
       currentViewRef.current = view
-      setViewEnterDir(resolveEnterDirection(from, view))
+      setViewEnterDir(resolveViewEnterDirection(view, options))
       // 重新点击已激活的「本地 / 我喜欢」：回到列表顶部，不触发「正在播放」的定位锁定
       if (from === view && (view === 'local' || view === 'liked')) {
         window.dispatchEvent(new Event(RESET_SONG_LIST_SCROLL_EVENT))
@@ -114,7 +128,10 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
         previousViewRef.current = target
       }
       currentViewRef.current = target
-      setViewEnterDir(resolveEnterDirection(from, target))
+      // 历史返回走返回方向；前进视为进入目标视图，走主动点击方向
+      setViewEnterDir(
+        delta < 0 ? resolveReturnViewEnterDirection(target) : resolveViewEnterDirection(target)
+      )
       scheduleViewSwitch(target)
     },
     [cancelToNormal, scheduleViewSwitch]
@@ -141,9 +158,11 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
       return
     }
     if (entityNavRequest.type === 'playlist') {
-      handleViewChange('playlists')
+      handleViewChange('playlists', { detailExpected: true })
     } else {
-      handleViewChange('albums')
+      handleViewChange('albums', {
+        detailExpected: entityNavRequest.type === 'album' || entityNavRequest.type === 'artist',
+      })
     }
   }, [entityNavRequest, handleViewChange, consumeEntityNav])
 
@@ -172,7 +191,10 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
       pushViewHistory(target)
     }
     currentViewRef.current = target
-    setViewEnterDir(resolveEnterDirection(from, target))
+    // 点击进入设置走主动方向（从上到下）；再次点击设置退出，与退出歌词回各界面逻辑一致
+    setViewEnterDir(
+      from === 'settings' ? resolveExitEnterDirection(target) : resolveViewEnterDirection(target)
+    )
     scheduleViewSwitch(target)
   }, [cancelToNormal, pushViewHistory, scheduleViewSwitch])
 
@@ -180,6 +202,9 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
     // 先同步更新 ref 再排 transition：pending 期间连续点击也能按最新意图切换
     const next = !showLyricsRef.current
     showLyricsRef.current = next
+    if (!next) {
+      setViewEnterDir(resolveExitEnterDirection(currentViewRef.current))
+    }
     // #258：歌词页同样是懒加载视图，走 transition 保留旧画面直到 chunk/内容就绪，
     // 不再直接切出空白或 spinner；预热已在首屏后提前加载歌词 chunk。
     startViewTransition(() => setShowLyricsState(next))

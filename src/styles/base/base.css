@@ -495,10 +495,10 @@ html.platform-windows [data-mini-queue-panel] {
 .view-header.window-controls-safe {
   padding-right: 16px !important;
 }
-/* 专辑 / 歌单详情顶栏：搜索框高 36px 居中对齐 40px 返回键行（上下各多 2px），
-   底栏 padding-bottom 8px → 搜索框下边到顶栏底边 10px，右边距同为 10px。 */
+/* 专辑 / 歌手 / 歌单详情顶栏：搜索框与主视图顶栏同尺寸（40px 高、256px 宽），
+   顶部 padding 16px、右侧内边距 16px，和主视图顶栏的搜索框到上 / 右边缘距离完全一致。 */
 .view-subheader.window-controls-safe {
-  padding-right: 10px !important;
+  padding-right: 16px !important;
 }
 /* 搜索栏圆角 pill 在 Windows / macOS 上使用同一几何，右侧留白只跟随各自顶栏的垂直留白，
    视觉上让「搜索框右边到窗口右边的距离」≈「搜索框下边到顶栏底边的距离」。 */
@@ -538,7 +538,7 @@ html.platform-windows .view-header.window-controls-safe {
   padding-right: 6px !important;
 }
 html.platform-windows .view-subheader.window-controls-safe {
-  padding-right: 10px !important;
+  padding-right: 6px !important;
 }
 html.platform-windows .sidebar-shell {
   padding-top: 12px;

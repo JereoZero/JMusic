@@ -1,13 +1,23 @@
-import { Activity, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  Activity,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
 import { ViewActiveContext } from './viewActivity'
 import { VIEW_ENTER_ORDER } from './viewLoaders'
+import { playViewEnterMotion, type ViewEnterDirection } from '../utils/viewEnterMotion'
 import type { ViewType } from '../types'
 
 interface PersistentViewStackProps {
   currentView: ViewType
   showLyrics: boolean
-  viewEnterDir: 'left' | 'right'
+  viewEnterDir: ViewEnterDirection
   renderView: (view: ViewType) => ReactNode
   renderLyrics: () => ReactNode
 }
@@ -15,7 +25,8 @@ interface PersistentViewStackProps {
 interface PersistentViewProps {
   view: ViewType
   active: boolean
-  enterClass: string
+  enterDirection: ViewEnterDirection
+  animateOnMount: boolean
   renderView: (view: ViewType) => ReactNode
 }
 
@@ -24,13 +35,44 @@ interface PersistentViewProps {
  * 顶层切换只更新 Activity / Context 状态，不再给所有已访问视图生成新元素，
  * 从而避免隐藏视图和未变化视图跟着当前页切换一起重渲染。
  */
-function PersistentView({ view, active, enterClass, renderView }: PersistentViewProps) {
+function PersistentView({
+  view,
+  active,
+  enterDirection,
+  animateOnMount,
+  renderView,
+}: PersistentViewProps) {
   const content = useMemo(() => renderView(view), [renderView, view])
+  const stageRef = useRef<HTMLDivElement>(null)
+  const wasActiveRef = useRef(active)
+  const hasAnimatedRef = useRef(false)
+  const animationRef = useRef<Animation | null>(null)
+
+  useLayoutEffect(() => {
+    const wasActive = wasActiveRef.current
+    wasActiveRef.current = active
+
+    if (!active) {
+      animationRef.current?.cancel()
+      animationRef.current = null
+      return
+    }
+
+    const shouldAnimate = !wasActive || (animateOnMount && !hasAnimatedRef.current)
+    if (!shouldAnimate) return
+
+    const stage = stageRef.current
+    if (!stage) return
+    hasAnimatedRef.current = true
+    animationRef.current?.cancel()
+    animationRef.current = playViewEnterMotion(stage, enterDirection)
+  }, [active, enterDirection, animateOnMount])
+
   return (
     <ViewActiveContext.Provider value={active}>
       <Activity mode={active ? 'visible' : 'hidden'}>
         <ErrorBoundary fullScreen={false} title="页面加载出错">
-          <div className={`view-enter h-full ${enterClass}`}>
+          <div ref={stageRef} className="view-enter h-full">
             <Suspense fallback={null}>{content}</Suspense>
           </div>
         </ErrorBoundary>
@@ -40,17 +82,11 @@ function PersistentView({ view, active, enterClass, renderView }: PersistentView
 }
 
 /** 歌词层同理：覆盖期间父组件重渲染时复用同一个歌词元素，不重复挂载内容树。 */
-function PersistentLyrics({
-  enterClass,
-  renderLyrics,
-}: {
-  enterClass: string
-  renderLyrics: () => ReactNode
-}) {
+function PersistentLyrics({ renderLyrics }: { renderLyrics: () => ReactNode }) {
   const content = useMemo(() => renderLyrics(), [renderLyrics])
   return (
     <ErrorBoundary fullScreen={false} title="页面加载出错">
-      <div className={`view-enter h-full ${enterClass}`}>
+      <div className="view-enter h-full">
         <Suspense fallback={null}>{content}</Suspense>
       </div>
     </ErrorBoundary>
@@ -74,10 +110,15 @@ export default function PersistentViewStack({
   renderLyrics,
 }: PersistentViewStackProps) {
   const [visitedViews, setVisitedViews] = useState<ViewType[]>(() => [currentView])
+  const isInitialRenderRef = useRef(true)
 
   useEffect(() => {
     setVisitedViews((prev) => (prev.includes(currentView) ? prev : [...prev, currentView]))
   }, [currentView])
+
+  useLayoutEffect(() => {
+    isInitialRenderRef.current = false
+  }, [])
 
   // 已经切到新视图但 effect 尚未记录时，也在本次渲染立即挂载，避免出现空白帧。
   const orderedViews = useMemo(() => {
@@ -86,7 +127,7 @@ export default function PersistentViewStack({
     return VIEW_ENTER_ORDER.filter((view) => visited.has(view))
   }, [visitedViews, currentView])
 
-  const enterClass = viewEnterDir === 'left' ? 'view-enter-left' : 'view-enter-right'
+  const animateNewViewOnMount = !isInitialRenderRef.current
 
   return (
     <>
@@ -95,11 +136,12 @@ export default function PersistentViewStack({
           key={view}
           view={view}
           active={!showLyrics && view === currentView}
-          enterClass={enterClass}
+          enterDirection={viewEnterDir}
+          animateOnMount={animateNewViewOnMount}
           renderView={renderView}
         />
       ))}
-      {showLyrics && <PersistentLyrics enterClass={enterClass} renderLyrics={renderLyrics} />}
+      {showLyrics && <PersistentLyrics renderLyrics={renderLyrics} />}
     </>
   )
 }

@@ -99,14 +99,14 @@ describe('usePressFlash 按控件参数隔离（S4-13）', () => {
     expect(result.current.custom.flashClass('custom')).toBeUndefined()
   })
 
-  it('utilities.css 的脉冲动画与扩散半径通过 CSS 变量读取参数并保留 480ms/18px fallback', async () => {
+  it('utilities.css 不再为任何控件挂载扩散脉冲环，保留关键帧作为历史降级契约', async () => {
     const css = await readProjectFile('src/styles/base/utilities.css')
-    // 底栏按钮已移除扩散脉冲环；仅封面播放按钮保留外圈脉冲（a/b 两条）；「播放全部」改为内部图标反馈
-    expect(css.match(/var\(--press-flash-duration, 480ms\)/g)).toHaveLength(2)
+    // 底栏按钮、播放全部与详情大封面均已移除点击扩散脉冲环
+    expect(css.match(/var\(--press-flash-duration, 480ms\)/g) ?? []).toHaveLength(0)
     expect(css).toMatch(
       /\.pb-btn\.is-flash-a::after,[\s\S]*?\.pb-btn\.is-flash-b::after\s*\{[^}]*animation:\s*none/
     )
-    expect(css).not.toMatch(/animation:\s*pb-ring-[ab]\s+480ms/)
+    expect(css).not.toMatch(/animation:\s*pb-ring-[ab]\s+/)
     expect(css).not.toMatch(/\.play-all-pill\.is-flash-[ab]::after\s*\{[^}]*animation/s)
     expect(css).not.toMatch(/box-shadow:\s*0 0 0 18px/)
     expect(css).toMatch(
@@ -117,17 +117,19 @@ describe('usePressFlash 按控件参数隔离（S4-13）', () => {
     )
   })
 
-  it('现有调用点均接入 flashStyle，参数可落到各自控件', async () => {
+  it('现有调用点均接入 flashStyle，参数可落到各自控件；详情大封面改用无环反馈', async () => {
     const callers = [
       'src/components/PlayerBar.tsx',
       'src/components/player/PlaybackControls.tsx',
       'src/components/player/VolumeControl.tsx',
       'src/components/PlayAllButton.tsx',
-      'src/components/player/CoverPlayButton.tsx',
     ]
     for (const file of callers) {
       const source = await readProjectFile(file)
       expect(source, file).toContain('flashStyle')
     }
+    const coverPlayButton = await readProjectFile('src/components/player/CoverPlayButton.tsx')
+    expect(coverPlayButton).not.toContain('flashStyle')
+    expect(coverPlayButton).not.toContain('usePressFlash')
   })
 })
