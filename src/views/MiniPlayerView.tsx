@@ -74,8 +74,6 @@ interface MiniPlayerViewProps {
   contextMenuVariant?: MiniContextMenuVariant
   /** 右键菜单底部版本信息（Aura 包装层注入，标准/Pro 不传） */
   versionLabel?: string
-  /** 窗口右上角另有系统窗口三键（Windows Aura）：顶部内容整体下移，避免与三键重叠 */
-  reserveWindowControls?: boolean
 }
 
 /** 鼠标停留多久后在歌名 / 歌手下方追加「双击返回 · 滚轮调整进度条」提示 */
@@ -285,7 +283,6 @@ export default function MiniPlayerView({
   activationMode = 'exit',
   contextMenuVariant = 'standard',
   versionLabel,
-  reserveWindowControls = false,
 }: MiniPlayerViewProps) {
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -870,12 +867,7 @@ export default function MiniPlayerView({
                   'linear-gradient(180deg, rgba(0,0,0,0.43) 0%, rgba(0,0,0,0.36) 9%, rgba(0,0,0,0.24) 20%, rgba(0,0,0,0.13) 32%, rgba(0,0,0,0.065) 44%, rgba(0,0,0,0.04) 54%, rgba(0,0,0,0.075) 64%, rgba(0,0,0,0.17) 75%, rgba(0,0,0,0.31) 87%, rgba(0,0,0,0.46) 100%)',
               }}
             />
-            <div
-              className={cn(
-                'relative flex items-start gap-2 p-3',
-                reserveWindowControls && isWindows && 'pt-10'
-              )}
-            >
+            <div className="relative flex items-start gap-2 p-3">
               {/* macOS 左侧留出交通灯位置并右移一点，避免第三个系统键与歌名挤在一起；
                 Windows 下标题区不参与命中测试，让右侧缩放条 / 封面双击拖动始终可点，提示由窗口级 hover 驱动 */}
               <div

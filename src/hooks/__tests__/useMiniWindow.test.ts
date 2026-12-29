@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
     setMaxSize: vi.fn(),
     setSize: vi.fn(),
     setResizable: vi.fn(),
+    setMaximizable: vi.fn(),
     onResized: vi.fn(),
     outerPosition: vi.fn(),
     setPosition: vi.fn(),
@@ -51,6 +52,7 @@ describe('useMiniWindow', () => {
     mocks.win.setMaxSize.mockResolvedValue(undefined)
     mocks.win.setSize.mockResolvedValue(undefined)
     mocks.win.setResizable.mockResolvedValue(undefined)
+    mocks.win.setMaximizable.mockResolvedValue(undefined)
     mocks.win.onResized.mockResolvedValue(vi.fn())
     mocks.win.outerPosition.mockResolvedValue({ x: 2000, y: 300 })
     mocks.win.setPosition.mockResolvedValue(undefined)
@@ -130,6 +132,7 @@ describe('useMiniWindow', () => {
       height: MINI_MAX_WINDOW_SIZE + MINI_QUEUE_EXTENT,
     })
     expect(mocks.win.setResizable).toHaveBeenLastCalledWith(false)
+    expect(mocks.win.setMaximizable).toHaveBeenLastCalledWith(false)
   })
 
   it('进入 mini 缩窗前开启 Windows 透明表面，退出时先恢复表面再恢复窗口尺寸', async () => {
@@ -198,6 +201,7 @@ describe('useMiniWindow', () => {
     })
     expect(mocks.win.setMaxSize).toHaveBeenLastCalledWith(null)
     expect(mocks.win.setResizable).toHaveBeenLastCalledWith(true)
+    expect(mocks.win.setMaximizable).toHaveBeenLastCalledWith(true)
     expect(document.documentElement).not.toHaveClass('mini-mode')
   })
 

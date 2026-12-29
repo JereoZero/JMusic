@@ -16,7 +16,7 @@ export default function WindowControls({
   showMacTrafficPill?: boolean
   /** 让胶囊在侧栏展开时也保留 DOM，靠 opacity 过渡淡出，而不是瞬间卸载 */
   keepMacTrafficPillMounted?: boolean
-  /** Windows：覆盖最大化按钮的默认窗口切换行为（Aura Mini 用它进入全屏歌词） */
+  /** Windows：覆盖最大化按钮的默认窗口切换行为 */
   onWindowsMaximize?: () => void
 } = {}) {
   if (isMacOS) {

@@ -11,7 +11,7 @@ const BUTTON_CLASS =
  * Windows 去掉原生标题栏后，右上角的自绘窗口控制按钮（最小化 / 最大化还原 / 关闭）。
  * 固定悬浮在窗口右上角（贴近右上角，符合 Windows 标题栏直觉），
  * 各视图顶栏通过 `.window-controls-safe` + Windows 专用顶栏高度把内容行移到按钮下方；
- * 标准版 Mini 不渲染本组件；Aura Mini 挂载时通过 `onMaximize` 让最大化按钮进入全屏歌词。
+ * 标准版与 Aura 的 Mini 都不渲染本组件（Aura Mini 走自带展开键进入歌词），Aura 只在歌词态挂载。
  */
 export default function WindowsWindowControls({ onMaximize }: { onMaximize?: () => void } = {}) {
   const [maximized, setMaximized] = useState(false)

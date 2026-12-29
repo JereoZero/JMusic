@@ -14,7 +14,7 @@
         "maxWidth": 800,
         "maxHeight": 1072,
         "resizable": false,
-        "maximizable": true,
+        "maximizable": false,
         "fullscreen": false,
         "center": true,
         "decorations": false,

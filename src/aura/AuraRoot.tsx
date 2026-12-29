@@ -19,7 +19,6 @@ import { useAppLifecycle } from '../hooks/useAppLifecycle'
 import { useRetainedSongCover } from '../hooks/useSongCover'
 import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { isInteractiveHotkeyTarget } from '../utils/keyboard'
-import { isWindows } from '../utils/platform'
 import { usePlayerStore } from '../stores/playerStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { ensurePlayQueueHydrated } from '../stores/playQueueStore'
@@ -229,7 +228,6 @@ export default function AuraRoot() {
             activationMode={EDITION_PROFILE.capabilities.mini.activationMode}
             contextMenuVariant={EDITION_PROFILE.capabilities.mini.contextMenuVariant}
             versionLabel={EDITION_PROFILE.versionLabel}
-            reserveWindowControls={isWindows}
           />
         </div>
       ) : (
@@ -252,13 +250,10 @@ export default function AuraRoot() {
           <div className="pointer-events-none absolute inset-0 bg-black/35" />
         </div>
       )}
-      {/* Windows 无原生装饰框：Mini 与歌词都要显示自绘最小化 / 最大化 / 关闭；
-          macOS 用原生窗口装饰保留左上角交通灯，不渲染 DOM 胶囊（showMacTrafficPill=false）。
-          Aura 没有主界面，Mini 里点最大化直接进入全屏歌词，歌词里最大化交还系统。 */}
-      <WindowControls
-        showMacTrafficPill={false}
-        onWindowsMaximize={view === 'mini' ? enterLyrics : undefined}
-      />
+      {/* Windows 无原生装饰框：只在歌词态显示自绘最小化 / 最大化 / 关闭；
+          Mini 态保持纯专辑卡片，不渲染系统三键，进入歌词走 Mini 自带展开键。
+          macOS 用原生窗口装饰保留左上角交通灯（Mini 下绿键置灰），不渲染 DOM 胶囊。 */}
+      {view === 'lyrics' ? <WindowControls showMacTrafficPill={false} /> : null}
       <SongContextMenu />
       <PlaylistPickerPopover />
       <PlaylistDialogs />
