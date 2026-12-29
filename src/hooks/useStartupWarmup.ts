@@ -7,8 +7,13 @@ import { loadLyricSource } from '../utils/lyricsCache'
 import { parseLrc, cacheParsedLyrics } from '../utils/lyricsParser'
 import { preblurMiniControlCover } from '../utils/miniControlBlur'
 import { prefetchCovers } from '../hooks/useSongCover'
-import { prefetchAlbumCovers, type AlbumCoverTarget } from '../utils/albumCoverPrefetch'
+import {
+  customArtistCoverTarget,
+  prefetchAlbumCovers,
+  type AlbumCoverTarget,
+} from '../utils/albumCoverPrefetch'
 import { albumKeyOfSong } from '../utils/albums'
+import type { Artist } from '../utils/artists'
 import { buildLibraryIndex, sortAlbumsList, sortArtistsList } from '../utils/librarySelectors'
 import { sortSongs } from '../utils/songSort'
 import type { Song, ViewType } from '../types'
@@ -91,7 +96,8 @@ function uniqueAlbumTargets(targets: AlbumCoverTarget[]): AlbumCoverTarget[] {
 export function buildCoverWarmupTargets(
   songs: Song[],
   hiddenPaths?: Set<string>,
-  playCounts?: Map<string, number>
+  playCounts?: Map<string, number>,
+  artistCovers?: Record<string, string>
 ): CoverWarmupTargets {
   const visibleSongs =
     hiddenPaths && hiddenPaths.size > 0
@@ -144,22 +150,44 @@ export function buildCoverWarmupTargets(
     albumKey: albumKeyOfSong(artist.coverSong),
     path: artist.coverSong.path,
   }))
+  // 歌手自定义头像封面按原始歌曲路径 xlarge 缓存：必须与兜底专辑封面一起预热，
+  // 否则滚到该歌手时先显示默认封面、再跳成自定义封面。映射曲目不属于该歌手时忽略（与界面口径一致）。
+  const artistEntriesFor = (list: Artist[]): AlbumCoverTarget[] =>
+    list.flatMap((artist) => {
+      const base: AlbumCoverTarget = {
+        albumKey: albumKeyOfSong(artist.coverSong),
+        path: artist.coverSong.path,
+      }
+      const customPath = artistCovers?.[artist.key]
+      if (
+        !customPath ||
+        customPath === artist.coverSong.path ||
+        !artist.songs.some((song) => song.path === customPath)
+      ) {
+        return [base]
+      }
+      return [base, customArtistCoverTarget(artist, customPath)]
+    })
+  const topArtistEntries = artistEntriesFor(topArtists)
+  const restArtistEntries = artistEntriesFor(sortedArtists.slice(WARMUP_TIMING.coverMaxArtists))
 
   return {
     localPreviewTargets,
     localAllTargets,
     albumTargets: uniqueAlbumTargets(albumTargets),
     artistTargets: uniqueAlbumTargets(artistTargets),
-    // 首屏（默认歌手页）与前 24 张专辑先到；其余歌手回退封面、其余专辑依次渐进补齐
+    // 首屏（默认歌手页）与前 24 张专辑先到；歌手默认封面后紧跟各自自定义封面；
+    // 其余歌手回退封面、其余专辑依次渐进补齐
     gridAllTargets: uniqueAlbumTargets([
       ...albumTargets,
-      ...artistTargets,
+      ...topArtistEntries,
+      ...restArtistEntries,
       ...allArtistTargets,
       ...allAlbumTargets,
     ]),
     gridPreviewTargets: uniqueAlbumTargets([
       ...albumTargets.slice(0, GRID_HOVER_PREVIEW_COUNT),
-      ...artistTargets.slice(0, GRID_HOVER_PREVIEW_COUNT),
+      ...artistEntriesFor(topArtists.slice(0, GRID_HOVER_PREVIEW_COUNT)),
     ]),
   }
 }
@@ -193,21 +221,28 @@ export function useStartupWarmup() {
     songs: Song[]
     hiddenPaths: Set<string>
     playCounts: Map<string, number>
+    artistCovers: Record<string, string>
     targets: CoverWarmupTargets
   } | null>(null)
   const getCoverWarmupTargetsCached = useCallback(
-    (songs: Song[], hiddenPaths: Set<string>, playCounts: Map<string, number>) => {
+    (
+      songs: Song[],
+      hiddenPaths: Set<string>,
+      playCounts: Map<string, number>,
+      artistCovers: Record<string, string>
+    ) => {
       const cached = coverTargetsCacheRef.current
       if (
         cached &&
         cached.songs === songs &&
         cached.hiddenPaths === hiddenPaths &&
-        cached.playCounts === playCounts
+        cached.playCounts === playCounts &&
+        cached.artistCovers === artistCovers
       ) {
         return cached.targets
       }
-      const targets = buildCoverWarmupTargets(songs, hiddenPaths, playCounts)
-      coverTargetsCacheRef.current = { songs, hiddenPaths, playCounts, targets }
+      const targets = buildCoverWarmupTargets(songs, hiddenPaths, playCounts, artistCovers)
+      coverTargetsCacheRef.current = { songs, hiddenPaths, playCounts, artistCovers, targets }
       return targets
     },
     []
@@ -244,7 +279,8 @@ export function useStartupWarmup() {
       const targets = getCoverWarmupTargetsCached(
         songs,
         libraryState.hiddenPaths,
-        libraryState.playCounts
+        libraryState.playCounts,
+        libraryState.artistCovers
       )
 
       // 1) 默认本地列表首屏：112px 行内小图立即入队（同专辑共用代表路径）
@@ -395,7 +431,8 @@ export function useStartupWarmup() {
         const targets = getCoverWarmupTargetsCached(
           songs,
           libraryState.hiddenPaths,
-          libraryState.playCounts
+          libraryState.playCounts,
+          libraryState.artistCovers
         )
         if (targets.gridPreviewTargets.length > 0) {
           prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge' })
@@ -404,7 +441,8 @@ export function useStartupWarmup() {
         const targets = getCoverWarmupTargetsCached(
           songs,
           libraryState.hiddenPaths,
-          libraryState.playCounts
+          libraryState.playCounts,
+          libraryState.artistCovers
         )
         if (targets.localPreviewTargets.length > 0) {
           prefetchAlbumCovers(targets.localPreviewTargets)

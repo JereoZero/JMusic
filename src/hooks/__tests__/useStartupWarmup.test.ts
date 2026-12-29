@@ -173,6 +173,32 @@ describe('useStartupWarmup', () => {
     unmount()
   })
 
+  it('歌手自定义头像封面纳入预热目标，忽略不属于该歌手或与默认封面相同的路径', () => {
+    const songs: Song[] = [
+      { ...S1, id: 'a1', artist: '歌手 A', album: '专辑 A1', path: '/a/1.mp3' },
+      { ...S1, id: 'a2', artist: '歌手 A', album: '专辑 A2', path: '/a/2.mp3' },
+      { ...S1, id: 'b1', artist: '歌手 B', album: '专辑 B1', path: '/b/1.mp3' },
+    ]
+    const built = buildCoverWarmupTargets(songs, new Set(), new Map(), {
+      '歌手 a': '/a/2.mp3',
+      '歌手 b': '/a/1.mp3',
+    })
+    expect(built.gridAllTargets).toContainEqual({
+      albumKey: 'custom-artist:歌手 a',
+      path: '/a/2.mp3',
+      rawPath: true,
+    })
+    expect(built.gridPreviewTargets).toContainEqual({
+      albumKey: 'custom-artist:歌手 a',
+      path: '/a/2.mp3',
+      rawPath: true,
+    })
+    // /a/1.mp3 不属于歌手 B，不能用它覆盖歌手 B 的默认封面
+    expect(
+      built.gridAllTargets.some((target) => target.path === '/a/1.mp3' && target.rawPath)
+    ).toBe(false)
+  })
+
   it('歌单封面首屏后补齐超过首屏数量的其余 512px 封面', async () => {
     playlistStateMock.playlists = Array.from({ length: 40 }, (_, i) => ({
       id: `p${i}`,
