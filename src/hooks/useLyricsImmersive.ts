@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { useOperationLogStore } from '../stores/operationLogStore'
-import { IS_PRO_EDITION } from '../config/edition'
 import {
   isImmersiveLyricsStyle,
   normalizeImmersiveLyricsStyle,
@@ -26,13 +25,7 @@ function getImmersiveStyleLogLabel(style: ImmersiveLyricsStyle): string {
     case 'wild':
       return '狂野平面版'
     case 'apple-css':
-      return 'Apple 歌词 · CSS Mask 版 · 6-1 克制逐字'
-    case 'apple-css-611':
-      return 'Apple 歌词 · 6-1-1 平面倾斜扶正'
-    case 'apple-css-612':
-      return 'Apple 歌词 · 6-1-2 轻 3D 倾斜扶正'
-    case 'apple-css-2':
-      return IS_PRO_EDITION ? 'Apple 歌词 · 6-2 纯白优雅扫光' : 'Apple 歌词 · 6-2 强化逐字'
+      return 'Apple 歌词 · 6（轻 3D 后仰扶正）'
     case 'apple-token':
       return 'Apple 歌词 · 逐词 Token 版'
     case 'apple-token-71':

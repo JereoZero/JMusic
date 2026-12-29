@@ -109,7 +109,7 @@ describe.each([
     expect(exitBtn).toHaveAttribute('data-apple-pop', '1')
   })
 
-  it('底部四个工具按钮点击后写一次性微弹标记，松手后反馈可见', () => {
+  it('底部工具按钮：60 系列（样式 6）不渲染进度条下方工具区，70 系列（样式 7）保留并写一次性微弹标记', () => {
     render(
       <Component
         {...createProps({
@@ -127,6 +127,12 @@ describe.each([
         })}
       />
     )
+    if (styleNumber === 6) {
+      expect(document.querySelector('.lyrics-apple-utility')).toBeNull()
+      expect(screen.queryByRole('button', { name: '隐藏歌词' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '放大歌词' })).toBeNull()
+      return
+    }
     const hideBtn = screen.getByRole('button', { name: '隐藏歌词' })
     const fontBtn = screen.getByRole('button', { name: '放大歌词' })
     fireEvent.click(hideBtn)
@@ -285,7 +291,7 @@ describe('样式 6 逐字放大原型', () => {
     expect(inactiveBase).toHaveLength(0)
   })
 
-  it('6-1 与 6-2 两个变体共用逐字 DOM，根节点标记区分当前档位', () => {
+  it('样式 6 默认即 62B6 定稿变体，与 6-2 等历史变体共用逐字 DOM，根节点标记区分当前档位', () => {
     const { unmount } = render(
       <AppleCssLyrics
         {...createProps({
@@ -296,7 +302,7 @@ describe('样式 6 逐字放大原型', () => {
       />
     )
     expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
-    expect(document.querySelector('[data-apple-css-variant="6-1"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-apple-css-variant="6-1-2b6"]')).toBeInTheDocument()
     unmount()
 
     render(
@@ -317,7 +323,48 @@ describe('样式 6 逐字放大原型', () => {
     expect(document.querySelectorAll('.lyrics-apple-line-text-sweep')).toHaveLength(1)
   })
 
-  it('暂停时切换 6-1 / 6-2 以及同一句内 seek 都会立即重算当前句逐字状态', () => {
+  it('样式 6 定稿（62B6）：当前行字形只做 3D 后仰扶正与纵向 scaleY 微涌，不含横向 skew / 位移', () => {
+    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
+    try {
+      render(
+        <AppleCssLyrics
+          {...createProps({
+            styleNumber: 6,
+            lyricLines: [
+              { time: 0, text: '一二三四' },
+              { time: 10_000, text: '下一句' },
+            ],
+            lineIndex: 0,
+          })}
+        />
+      )
+      expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+      expect(document.querySelector('[data-apple-css-variant="6-1-2b6"]')).toBeInTheDocument()
+      const glyphs = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
+        )
+      )
+      expect(glyphs).toHaveLength(4)
+      expect(glyphs[0].style.transform).toContain('perspective(900px) rotateX(')
+      expect(glyphs[0].style.transform).not.toContain('skewX(')
+      expect(glyphs[0].style.transform).not.toContain('translate3d')
+      expect(glyphs[0].style.transform).not.toContain('translateX')
+      // 尚未扫到的末字保持 6.8° 后仰、scaleY 为 1（transform 省略 scale）
+      expect(glyphs[3].style.transform).toContain('rotateX(6.8deg)')
+      expect(glyphs[3].style.transform).not.toContain('scale(')
+      // 至少一个正在过光的字处于纵向微涌（scaleY 1.000–1.008 的轻微上涌）
+      const scales = glyphs
+        .map((glyph) => glyph.style.transform.match(/scale\([^,]+,\s*([\d.]+)\)/))
+        .filter((match): match is RegExpMatchArray => Boolean(match))
+        .map((match) => Number(match[1]))
+      expect(scales.some((value) => value > 1.0005 && value <= 1.0085)).toBe(true)
+    } finally {
+      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
+    }
+  })
+
+  it('暂停时切换 样式 6 定稿 / 6-2 历史变体以及同一句内 seek 都会立即重算当前句逐字状态', () => {
     usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
     try {
       const baseProps = createProps({

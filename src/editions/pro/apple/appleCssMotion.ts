@@ -155,7 +155,7 @@ export interface AppleTokenMotionState {
   rotateXDeg?: number
 }
 
-/** 6-1-1 / 6-1-2 倾斜扶正试验档参数：背景行持续倾斜，当前行倾斜度降低，光扫过时逐字带轻微过冲扶正 */
+/** 样式 6 定稿（62B6）的 3D 后仰扶正参数：背景行持续后仰，当前行由连续变形场从左到右逐字扶正 */
 export interface AppleTiltMotionProfile {
   kind: 'plane' | 'depth'
   /** 背景待唱行平面斜切角度（deg）；正值与负值方向由 transform-origin 与 skewX 定义 */
@@ -170,6 +170,26 @@ export interface AppleTiltMotionProfile {
   dampingRatio: number
   glowPeakEm: number
   glowAlpha: number
+  /** 连续变形场的横向过渡带宽（按字宽计，默认 3 个字）；越大左右粘连越强 */
+  bandChars?: number
+  /** 扫光边联动：在 3D 扶正之上，只让字顶随 114° 斜扫光边做纵向微涌，左右边界与基线不动 */
+  edgeWave?: AppleEdgeWaveProfile
+}
+
+/**
+ * 扫光边联动的字顶微涌参数（纯纵向形变）：
+ * 只改 glyph 的 scaleY（transform-origin 固定在字脚），scaleX、skew、横向位移全程为 0，
+ * 因此整行左右边界和基线保持稳定，动的只有文字上边缘。
+ */
+export interface AppleEdgeWaveProfile {
+  /** 扫光斜边角度（CSS linear-gradient 角度，与 114° 斜扫实光一致） */
+  sweepAngleDeg: number
+  /** 行高近似（em）：用于估算斜边从字底扫到字顶的穿越窗口 */
+  heightEm: number
+  /** 字顶微涌峰值（纵向缩放比例增量，0.008 = 峰值 scaleY 1.008） */
+  amplitude: number
+  /** 过峰值后的指数回落速度；越大收得越快 */
+  release: number
 }
 
 export const APPLE_CSS_TILT_PLANE_PROFILE: AppleTiltMotionProfile = {
@@ -192,6 +212,31 @@ export const APPLE_CSS_TILT_DEPTH_PROFILE: AppleTiltMotionProfile = {
   dampingRatio: 0.46,
   glowPeakEm: 0.95,
   glowAlpha: 0.18,
+}
+
+/**
+ * 样式 6 定稿（60 系列 62B6）：
+ * - 背景待唱行保持 6.8° 轻 3D 后仰；当前行未唱时保持同样后仰，光扫过后由连续变形场扶正；
+ * - 连续过渡带总宽 3 个字（小黏），左侧字先停稳、右侧字依次跟上，没有横向位移或缩放；
+ * - 扫光改为 114° 斜扫实光；光边扫过单字期间只把字顶微涌 0.8%（scaleY 1 → 1.008 → 指数回落），
+ *   字脚与左右边界保持不动，波峰沿字顶从左向右推进；不产生横向回弹或左右晃动。
+ */
+export const APPLE_CSS_TILT_DEPTH_PROFILE_FINAL: AppleTiltMotionProfile = {
+  kind: 'depth',
+  backgroundSkewDeg: 0,
+  backgroundRotateXDeg: 6.8,
+  activeTiltRatio: 1,
+  settleMs: 300,
+  dampingRatio: 0.64,
+  glowPeakEm: 1.0,
+  glowAlpha: 0.18,
+  bandChars: 3.0,
+  edgeWave: {
+    sweepAngleDeg: 114,
+    heightEm: 1.18,
+    amplitude: 0.008,
+    release: 1.2,
+  },
 }
 
 /**
@@ -660,10 +705,33 @@ export function appleUprightSettle(
 }
 
 /**
- * 6-1-1 / 6-1-2 逐字倾斜扶正：
- * - 当前行内每个字在光到达前保持「降低后的起始倾斜」；
- * - 光触到字左缘后按欠阻尼响应扶正，轻微反向过冲后归零，结束保持端正；
- * - 只改变倾斜角度、只带很轻的柔光，不拉伸、不上浮，保持字高与基线稳定。
+ * 扫光边上字顶微涌的纵向缩放增量（最终 scaleY = 1 + 返回值）：
+ * u=-1 光边刚碰到字的起始角，u=0 光边中心穿过字心，u=1 光边离开字尾角。
+ * 0→1 平滑起势，过峰值后按 release 指数回落并线性收尾，全程单调脉冲、绝不过冲。
+ */
+export function appleEdgeWaveScaleDelta(
+  u: number,
+  profile: Pick<AppleEdgeWaveProfile, 'amplitude' | 'release'>
+): number {
+  if (!Number.isFinite(u)) return 0
+  const amplitude = Math.max(0, profile.amplitude)
+  if (amplitude <= 0 || u <= -1 || u >= 3.2) return 0
+  const pulse =
+    u < 0
+      ? (() => {
+          const t = u + 1
+          return t * t * (3 - 2 * t)
+        })()
+      : Math.exp(-Math.max(0.1, profile.release) * u) * (u <= 2.2 ? 1 : 1 - (u - 2.2) / 1.0)
+  return amplitude * pulse
+}
+
+/**
+ * 6-1-1 / 6-1-2 倾斜扶正：
+ * - 旧档位：当前行内每个字在光到达前保持「降低后的起始倾斜」，光触到字左缘后按欠阻尼响应扶正；
+ * - 样式 6 定稿（带 edgeWave 的 depth 档，62B6）：整行像一块底部固定、左侧粘连的歌词布，
+ *   按字宽累计位置建立总宽 bandChars 个字的连续过渡带（3 字小黏），由左向右连续「抽」正；
+ *   只动顶部（3D 后仰扶正 + 字顶沿扫光边的纵向微涌），不做横向缩放或位移，避免每个字左右跳动。
  */
 export function computeAppleTiltMotion(
   glyphs: AppleSweepGlyph[],
@@ -673,9 +741,67 @@ export function computeAppleTiltMotion(
   if (!Number.isFinite(effectiveMs)) {
     return glyphs.map(() => ({ liftEm: 0, scale: 1, scaleY: 1, glow: 0 }))
   }
-  const msPerEm = estimateAppleMsPerEm(glyphs)
   const activeSkew = profile.backgroundSkewDeg * profile.activeTiltRatio
   const activeRotateX = profile.backgroundRotateXDeg * profile.activeTiltRatio
+  if (profile.edgeWave && glyphs.length > 0) {
+    // 样式 6 定稿连续变形场：按字宽累计位置计算带内局部进度，只做 3D 后仰扶正与字顶微涌。
+    const first = glyphs[0]
+    const last = glyphs[glyphs.length - 1]
+    const startMs = first.startMs
+    const endMs = Math.max(last.endMs, last.startMs + 1)
+    const spanMs = Math.max(1, endMs - startMs)
+    const weights = glyphs.map((glyph) => Math.max(0.2, appleTextUnitWeight(glyph.text)))
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0)
+    const bandWidth = Math.min(0.9, (profile.bandChars ?? 3.0) / Math.max(1, totalWeight))
+    const progress = clamp01((effectiveMs - startMs) / spanMs)
+    const front = progress * (1 + bandWidth)
+    const msPerEm = estimateAppleMsPerEm(glyphs)
+    const edgeWave = profile.edgeWave
+    let cursor = 0
+    return glyphs.map((glyph, index) => {
+      const weight = weights[index]
+      const center = (cursor + weight * 0.5) / totalWeight
+      cursor += weight
+      if (!glyph.text.trim()) {
+        return { liftEm: 0, scale: 1, scaleY: 1, glow: 0 }
+      }
+      const elapsedMs = effectiveMs - glyph.startMs
+      const lyrical = APPLE_LYRIC_TEXT_RE.test(glyph.text)
+      const phaseEm = Math.max(0, elapsedMs / msPerEm)
+      const glow =
+        lyrical && elapsedMs > 0 && profile.glowAlpha > 0
+          ? profile.glowAlpha *
+            appleWaveGlowEnvelope(phaseEm, profile.glowPeakEm) *
+            (glyph.emphasis ? 1.25 : 1)
+          : 0
+      const local = clamp01((front - center) / bandWidth)
+      const upright = local * local * (3 - 2 * local)
+      let waveScaleY = 1
+      if (profile.kind === 'depth' && lyrical) {
+        // 扫光边为斜边：它在字内从一侧字角扫到另一侧字角，并不是瞬间穿过字心。
+        // 横向穿越行程 = 字宽 + 行高 × |cos θ| / sin θ；这段窗口只驱动纵向 scaleY。
+        const span = Math.max(0, glyph.endMs - glyph.startMs)
+        const glyphEm = span > 0 && msPerEm > 0 ? span / msPerEm : weight
+        const centerMs = glyph.startMs + span * 0.5
+        const angleRad = (edgeWave.sweepAngleDeg * Math.PI) / 180
+        const sinA = Math.max(0.2, Math.abs(Math.sin(angleRad)))
+        const cosA = Math.abs(Math.cos(angleRad))
+        const halfWindowEm = Math.max(0.2, 0.5 * (glyphEm + edgeWave.heightEm * (cosA / sinA)))
+        const edgeEm = (effectiveMs - centerMs) / Math.max(1, msPerEm)
+        const delta = appleEdgeWaveScaleDelta(edgeEm / halfWindowEm, edgeWave)
+        if (delta !== 0) waveScaleY = Math.max(0.8, Math.min(1.2, 1 + delta))
+      }
+      return {
+        liftEm: 0,
+        scale: 1,
+        scaleY: waveScaleY,
+        glow,
+        skewDeg: undefined,
+        rotateXDeg: activeRotateX * (1 - upright),
+      }
+    })
+  }
+  const msPerEm = estimateAppleMsPerEm(glyphs)
   return glyphs.map((glyph) => {
     if (!glyph.text.trim()) {
       return { liftEm: 0, scale: 1, scaleY: 1, glow: 0 }
