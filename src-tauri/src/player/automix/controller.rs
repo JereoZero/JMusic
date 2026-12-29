@@ -9,24 +9,131 @@ use kira::{Decibels, Tween};
 use tauri::Emitter;
 use tracing::{info, warn};
 
-use super::super::gapless::PreparedNext;
+use super::super::gapless::{PreparedNext, PreparedNextIdentity, TakePreparedError};
 use super::super::state::{effective_decibels, PlaybackState};
 use super::*;
+
+/// 控制器执行阶段的失败分类：下一首身份变化不是曲目失败，只释放旧控制器，
+/// 保留新 prepared 供下一轮重新规划，不写入 failed_source_path。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TransitionAbort {
+    StalePrepared {
+        expected: PreparedNextIdentity,
+        actual: Option<PreparedNextIdentity>,
+    },
+    Failed(String),
+}
+
+impl TransitionAbort {
+    fn from_take_error(expected: &PreparedNextIdentity, err: TakePreparedError) -> Self {
+        match err {
+            TakePreparedError::Missing => Self::StalePrepared {
+                expected: expected.clone(),
+                actual: None,
+            },
+            TakePreparedError::IdentityMismatch { actual, .. } => Self::StalePrepared {
+                expected: expected.clone(),
+                actual: Some(actual),
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for TransitionAbort {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::StalePrepared { expected, actual } => write!(
+                f,
+                "prepared next track changed (expected {}, actual {})",
+                describe_prepared_identity(Some(expected)),
+                describe_prepared_identity(actual.as_ref())
+            ),
+            Self::Failed(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<String> for TransitionAbort {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+impl From<&str> for TransitionAbort {
+    fn from(message: &str) -> Self {
+        Self::Failed(message.to_string())
+    }
+}
+
+fn describe_prepared_identity(identity: Option<&PreparedNextIdentity>) -> String {
+    match identity {
+        Some(identity) => format!("{} => {}", identity.source_path, identity.playback_path),
+        None => "none".to_string(),
+    }
+}
+
+async fn validate_prepared_identity(
+    ctx: &AutoMixControllerContext,
+    expected: &PreparedNextIdentity,
+) -> Result<(), TransitionAbort> {
+    let g = ctx.gapless.lock().await;
+    if g.prepared_matches(expected) {
+        Ok(())
+    } else {
+        Err(TransitionAbort::StalePrepared {
+            expected: expected.clone(),
+            actual: g.prepared.as_ref().map(PreparedNext::identity),
+        })
+    }
+}
+
+/// 顺序交接/滤波淡出被下一首身份变化打断时，把旧曲音量恢复到正常基础值，
+/// 避免旧曲停在淡出中途的静音/低音量位置；随后由调用方复位过渡混音状态。
+async fn restore_current_track_volume(
+    ctx: &AutoMixControllerContext,
+    gain_a: f64,
+    duration: Duration,
+) {
+    let volume = ctx.state.read().await.volume;
+    let mut handle = ctx.handle.lock().await;
+    if let Some(h) = handle.as_mut() {
+        h.set_volume(
+            effective_decibels(volume, gain_a),
+            Tween {
+                duration,
+                ..Default::default()
+            },
+        );
+    }
+    ctx.automix.set_current_fade(1.0);
+    ctx.automix.set_current_extra_db(0.0);
+}
 
 pub(super) async fn run_controller(
     ctx: AutoMixControllerContext,
     generation: u64,
     mode: AutoMixMode,
-    source_path: String,
+    next_track: PreparedNextIdentity,
     _guard: TransitionGuard,
 ) {
-    let (current_playback_path, next_playback_path) = {
+    let (current_playback_path, actual_prepared, next_playback_path) = {
         let g = ctx.gapless.lock().await;
         (
             g.current_playback_path.clone(),
-            g.prepared.as_ref().map(|p| p.playback_path.clone()),
+            g.prepared.as_ref().map(PreparedNext::identity),
+            Some(next_track.playback_path.clone()),
         )
     };
+    if actual_prepared.as_ref() != Some(&next_track) {
+        info!(
+            "AutoMix {} release controller before planning: prepared next track changed (expected {}, actual {})",
+            mode.as_str(),
+            describe_prepared_identity(Some(&next_track)),
+            describe_prepared_identity(actual_prepared.as_ref())
+        );
+        ctx.automix.mark_failed(generation, None).await;
+        return;
+    }
 
     // 所有档位（含柔滑渐变）都先用轻量曲首/曲尾分析取得响度，供过渡期响度匹配。
     let (tail_loudness, head_loudness) = tokio::join!(
@@ -139,7 +246,7 @@ pub(super) async fn run_controller(
         ctx,
         generation,
         mode,
-        source_path,
+        next_track,
         plan,
         wait_beat,
         filter_entry_offset,
@@ -236,7 +343,7 @@ async fn finish_controller_wait(
     ctx: AutoMixControllerContext,
     generation: u64,
     mode: AutoMixMode,
-    source_path: String,
+    next_track: PreparedNextIdentity,
     plan: TransitionPlan,
     wait_beat: Option<BeatWait>,
     filter_entry_offset: f64,
@@ -244,12 +351,21 @@ async fn finish_controller_wait(
     loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
 ) {
+    let source_path = next_track.source_path.clone();
     let mut beat_target: Option<f64> = None;
     loop {
         if ctx.automix.generation() != generation {
             return;
         }
         if ctx.automix.mode() != mode {
+            ctx.automix.mark_failed(generation, None).await;
+            return;
+        }
+        if let Err(err) = validate_prepared_identity(&ctx, &next_track).await {
+            info!(
+                "AutoMix {} release controller while waiting: {err}",
+                mode.as_str()
+            );
             ctx.automix.mark_failed(generation, None).await;
             return;
         }
@@ -396,13 +512,15 @@ async fn finish_controller_wait(
     if plan.shape == TransitionShape::FilterHandoff {
         let Some(tuning) = filter_tuning else {
             warn!("AutoMix filter plan missing tuning; skip transition");
-            ctx.automix.mark_failed(generation, Some(source_path)).await;
+            ctx.automix
+                .mark_failed(generation, Some(next_track.source_path))
+                .await;
             return;
         };
-        if let Err(err) = run_filter_transition(
+        match run_filter_transition(
             &ctx,
             generation,
-            &source_path,
+            &next_track,
             filter_entry_offset,
             loudness,
             trailing_silence,
@@ -410,32 +528,56 @@ async fn finish_controller_wait(
         )
         .await
         {
-            warn!("AutoMix 滤波冲切启动失败（{err}）；交回普通播放兜底");
-            if ctx.automix.generation() == generation {
-                ctx.automix.reset_filter();
+            Ok(()) => {}
+            Err(err @ TransitionAbort::StalePrepared { .. }) => {
+                info!("AutoMix {} filter handoff released: {err}", mode.as_str());
+                ctx.automix.mark_failed(generation, None).await;
             }
-            ctx.automix.mark_failed(generation, Some(source_path)).await;
+            Err(TransitionAbort::Failed(err)) => {
+                warn!("AutoMix 滤波冲切启动失败（{err}）；交回普通播放兜底");
+                if ctx.automix.generation() == generation {
+                    ctx.automix.reset_filter();
+                }
+                ctx.automix
+                    .mark_failed(generation, Some(next_track.source_path))
+                    .await;
+            }
         }
         return;
     }
 
     if plan.shape == TransitionShape::SequentialHandoff {
-        if let Err(err) = run_smooth_handoff_transition(&ctx, generation, &source_path, plan).await
-        {
-            warn!("AutoMix 顺序交接启动失败（{err}）；交回普通播放兜底");
-            ctx.automix.mark_failed(generation, Some(source_path)).await;
+        match run_smooth_handoff_transition(&ctx, generation, &next_track, plan).await {
+            Ok(()) => {}
+            Err(err @ TransitionAbort::StalePrepared { .. }) => {
+                info!("AutoMix {} smooth handoff released: {err}", mode.as_str());
+                ctx.automix.mark_failed(generation, None).await;
+            }
+            Err(TransitionAbort::Failed(err)) => {
+                warn!("AutoMix 顺序交接启动失败（{err}）；交回普通播放兜底");
+                ctx.automix
+                    .mark_failed(generation, Some(next_track.source_path))
+                    .await;
+            }
         }
         return;
     }
 
-    if let Err(err) =
-        start_transition(&ctx, generation, &source_path, plan, false, schedule_probe).await
-    {
-        warn!("AutoMix 启动失败（{err}）；交回普通播放兜底");
-        if ctx.automix.generation() == generation {
-            ctx.automix.reset_filter();
+    match start_transition(&ctx, generation, &next_track, plan, false, schedule_probe).await {
+        Ok(()) => {}
+        Err(err @ TransitionAbort::StalePrepared { .. }) => {
+            info!("AutoMix {} transition released: {err}", mode.as_str());
+            ctx.automix.mark_failed(generation, None).await;
         }
-        ctx.automix.mark_failed(generation, Some(source_path)).await;
+        Err(TransitionAbort::Failed(err)) => {
+            warn!("AutoMix 启动失败（{err}）；交回普通播放兜底");
+            if ctx.automix.generation() == generation {
+                ctx.automix.reset_filter();
+            }
+            ctx.automix
+                .mark_failed(generation, Some(next_track.source_path))
+                .await;
+        }
     }
 }
 
@@ -455,14 +597,15 @@ async fn start_filter_overlap_entry(
     ctx: &AutoMixControllerContext,
     generation: u64,
     source_path: &str,
+    next_track: &PreparedNextIdentity,
     mode: AutoMixMode,
     entry_offset: f64,
     loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
-) -> Result<FilterOverlapEntry, String> {
+) -> Result<FilterOverlapEntry, TransitionAbort> {
     let _play_guard = ctx.play_lock.lock().await;
     if ctx.automix.generation() != generation {
-        return Err("transition superseded".to_string());
+        return Err("transition superseded".into());
     }
     let plan =
         TransitionPlan::from_spec(mode, mode.spec(), entry_offset, loudness, trailing_silence)
@@ -473,17 +616,16 @@ async fn start_filter_overlap_entry(
             );
     let mut handle_guard = ctx.handle.lock().await;
     let mut g = ctx.gapless.lock().await;
-    let Some(prepared) = g.prepared.take() else {
-        return Err("no prepared next track".to_string());
-    };
     let (app_state, duration) = {
         let st = ctx.state.read().await;
         (st.state, st.duration)
     };
     if app_state != PlaybackState::Playing {
-        g.prepared = Some(prepared);
-        return Err("player not playing".to_string());
+        return Err("player not playing".into());
     }
+    let prepared = g
+        .take_prepared_matching(next_track)
+        .map_err(|err| TransitionAbort::from_take_error(next_track, err))?;
     let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
     let gain_a = g.current_gain_db;
     let PreparedNext {
@@ -517,7 +659,7 @@ async fn start_filter_overlap_entry(
             duration: next_duration,
             gain_db: gain_b,
         });
-        return Err("no audio output manager".to_string());
+        return Err("no audio output manager".into());
     };
     let play_result = manager.play_on_other_deck(
         next_sound
@@ -529,14 +671,14 @@ async fn start_filter_overlap_entry(
         Err(e) => {
             drop(manager_guard);
             notify_prepare_failed(ctx, &next_source_path);
-            return Err(format!("play next failed: {e}"));
+            return Err(format!("play next failed: {e}").into());
         }
     };
     drop(manager_guard);
     let Some(outgoing_handle) = handle_guard.take() else {
         next_handle.stop(Tween::default());
         notify_prepare_failed(ctx, &next_source_path);
-        return Err("no current sound handle".to_string());
+        return Err("no current sound handle".into());
     };
     *handle_guard = Some(next_handle);
     g.apply_promoted_track(next_playback_path, gain_b);
@@ -608,22 +750,24 @@ async fn start_filter_overlap_entry(
 async fn run_filter_transition(
     ctx: &AutoMixControllerContext,
     generation: u64,
-    source_path: &str,
+    next_track: &PreparedNextIdentity,
     entry_offset: f64,
     loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
     tuning: FilterTuning,
-) -> Result<(), String> {
+) -> Result<(), TransitionAbort> {
+    let source_path = next_track.source_path.as_str();
     let mode = tuning.mode;
     if ctx.automix.generation() != generation {
-        return Err("transition superseded".to_string());
+        return Err("transition superseded".into());
     }
+    validate_prepared_identity(ctx, next_track).await?;
     let (app_state, position, duration) = {
         let st = ctx.state.read().await;
         (st.state, st.position, st.duration)
     };
     if app_state != PlaybackState::Playing {
-        return Err("player not playing".to_string());
+        return Err("player not playing".into());
     }
     let actual_position = {
         let handle = ctx.handle.lock().await;
@@ -672,14 +816,15 @@ async fn run_filter_transition(
     let mut last = Instant::now();
     loop {
         if ctx.automix.generation() != generation {
-            return Err("transition superseded".to_string());
+            return Err("transition superseded".into());
         }
         if ctx.automix.mode() != mode {
-            return Err("mode changed".to_string());
+            return Err("mode changed".into());
         }
+        validate_prepared_identity(ctx, next_track).await?;
         let state = ctx.state.read().await.state;
         if state == PlaybackState::Stopped {
-            return Err("player stopped".to_string());
+            return Err("player stopped".into());
         }
         if state == PlaybackState::Paused {
             last = Instant::now();
@@ -698,14 +843,15 @@ async fn run_filter_transition(
     }
 
     if ctx.automix.generation() != generation {
-        return Err("transition superseded".to_string());
+        return Err("transition superseded".into());
     }
     if ctx.automix.mode() != mode {
-        return Err("mode changed".to_string());
+        return Err("mode changed".into());
     }
     if ctx.state.read().await.state != PlaybackState::Playing {
-        return Err("player not playing".to_string());
+        return Err("player not playing".into());
     }
+    validate_prepared_identity(ctx, next_track).await?;
 
     // 滤波交接：旧曲在低通湿声中淡出；短重叠可用时，新曲在淡出结束前 overlap 秒
     // 保持原入场偏移不变提前进入，自身 Deck 干声 raised-cosine 淡入，旧曲 Deck 继续
@@ -726,14 +872,20 @@ async fn run_filter_transition(
     let mut overlap_error: Option<String> = None;
     loop {
         if ctx.automix.generation() != generation {
-            return Err("transition superseded".to_string());
+            return Err("transition superseded".into());
         }
         if ctx.automix.mode() != mode {
-            return Err("mode changed".to_string());
+            return Err("mode changed".into());
+        }
+        if overlap_entry.is_none() && !overlap_attempted {
+            if let Err(err) = validate_prepared_identity(ctx, next_track).await {
+                restore_current_track_volume(ctx, gain_a, TICK).await;
+                return Err(err);
+            }
         }
         let state = ctx.state.read().await.state;
         if state == PlaybackState::Stopped {
-            return Err("player stopped".to_string());
+            return Err("player stopped".into());
         }
         if state == PlaybackState::Paused {
             last = Instant::now();
@@ -752,6 +904,7 @@ async fn run_filter_transition(
                 ctx,
                 generation,
                 source_path,
+                next_track,
                 mode,
                 entry_offset,
                 loudness,
@@ -760,7 +913,11 @@ async fn run_filter_transition(
             .await
             {
                 Ok(entry) => overlap_entry = Some(entry),
-                Err(err) => {
+                Err(err @ TransitionAbort::StalePrepared { .. }) => {
+                    restore_current_track_volume(ctx, gain_a, TICK).await;
+                    return Err(err);
+                }
+                Err(TransitionAbort::Failed(err)) => {
                     warn!(
                         "AutoMix {} filter short overlap entry failed ({err}); keep filtered fade-out and fall back to dry entry",
                         mode.as_str()
@@ -818,13 +975,13 @@ async fn run_filter_transition(
     }
 
     if ctx.automix.generation() != generation {
-        return Err("transition superseded".to_string());
+        return Err("transition superseded".into());
     }
     if ctx.automix.mode() != mode {
-        return Err("mode changed".to_string());
+        return Err("mode changed".into());
     }
     if ctx.state.read().await.state != PlaybackState::Playing {
-        return Err("player not playing".to_string());
+        return Err("player not playing".into());
     }
 
     if let Some(entry) = overlap_entry {
@@ -888,7 +1045,13 @@ async fn run_filter_transition(
                 MIN_FILTER_HANDOFF_SECS,
                 entry_offset,
             );
-    start_transition(ctx, generation, source_path, plan, true, None).await
+    match start_transition(ctx, generation, next_track, plan, true, None).await {
+        Err(err @ TransitionAbort::StalePrepared { .. }) => {
+            restore_current_track_volume(ctx, gain_a, TICK).await;
+            Err(err)
+        }
+        other => other,
+    }
 }
 
 /// 1-1/1-2/1-3 平滑顺序交接：先让当前曲在全频下平滑收束到静音，再让下一首
@@ -897,22 +1060,24 @@ async fn run_filter_transition(
 async fn run_smooth_handoff_transition(
     ctx: &AutoMixControllerContext,
     generation: u64,
-    source_path: &str,
+    next_track: &PreparedNextIdentity,
     plan: TransitionPlan,
-) -> Result<(), String> {
+) -> Result<(), TransitionAbort> {
+    let source_path = next_track.source_path.as_str();
     let mode = plan.mode;
     let target_fade = mode
         .smooth_handoff_fade_secs()
-        .ok_or_else(|| "not a sequential smooth mode".to_string())?;
+        .ok_or("not a sequential smooth mode")?;
     if ctx.automix.generation() != generation {
-        return Err("transition superseded".to_string());
+        return Err("transition superseded".into());
     }
+    validate_prepared_identity(ctx, next_track).await?;
     let (app_state, position, duration) = {
         let st = ctx.state.read().await;
         (st.state, st.position, st.duration)
     };
     if app_state != PlaybackState::Playing {
-        return Err("player not playing".to_string());
+        return Err("player not playing".into());
     }
     let actual_position = {
         let handle = ctx.handle.lock().await;
@@ -934,14 +1099,18 @@ async fn run_smooth_handoff_transition(
     let mut last = Instant::now();
     loop {
         if ctx.automix.generation() != generation {
-            return Err("transition superseded".to_string());
+            return Err("transition superseded".into());
         }
         if ctx.automix.mode() != mode {
-            return Err("mode changed".to_string());
+            return Err("mode changed".into());
+        }
+        if let Err(err) = validate_prepared_identity(ctx, next_track).await {
+            restore_current_track_volume(ctx, gain_a, TICK).await;
+            return Err(err);
         }
         let state = ctx.state.read().await.state;
         if state == PlaybackState::Stopped {
-            return Err("player stopped".to_string());
+            return Err("player stopped".into());
         }
         if state == PlaybackState::Paused {
             last = Instant::now();
@@ -972,13 +1141,13 @@ async fn run_smooth_handoff_transition(
     }
 
     if ctx.automix.generation() != generation {
-        return Err("transition superseded".to_string());
+        return Err("transition superseded".into());
     }
     if ctx.automix.mode() != mode {
-        return Err("mode changed".to_string());
+        return Err("mode changed".into());
     }
     if ctx.state.read().await.state != PlaybackState::Playing {
-        return Err("player not playing".to_string());
+        return Err("player not playing".into());
     }
 
     let entry_plan = TransitionPlan::from_spec(
@@ -994,11 +1163,18 @@ async fn run_smooth_handoff_transition(
         plan.start_offset_b,
     );
     info!(
-        "AutoMix {} smooth entry: next track starts dry after old track faded (offset {:.2}s)",
+        "AutoMix {} smooth entry: next track starts dry after old track faded (offset {:.2}s, src {})",
         mode.as_str(),
-        plan.start_offset_b
+        plan.start_offset_b,
+        source_path
     );
-    start_transition(ctx, generation, source_path, entry_plan, true, None).await
+    match start_transition(ctx, generation, next_track, entry_plan, true, None).await {
+        Err(err @ TransitionAbort::StalePrepared { .. }) => {
+            restore_current_track_volume(ctx, gain_a, TICK).await;
+            Err(err)
+        }
+        other => other,
+    }
 }
 
 /// 下一首预解码已被 AutoMix 消费但无法起播时，通知前端重置 gapless 准备 key，
@@ -1014,28 +1190,28 @@ fn notify_prepare_failed(ctx: &AutoMixControllerContext, source_path: &str) {
 async fn start_transition(
     ctx: &AutoMixControllerContext,
     generation: u64,
-    source_path: &str,
+    next_track: &PreparedNextIdentity,
     plan: TransitionPlan,
     old_already_silent: bool,
     schedule_probe: Option<TransitionScheduleProbe>,
-) -> Result<(), String> {
+) -> Result<(), TransitionAbort> {
+    let source_path = next_track.source_path.as_str();
     let _play_guard = ctx.play_lock.lock().await;
     if ctx.automix.generation() != generation {
-        return Err("transition superseded".to_string());
+        return Err("transition superseded".into());
     }
     let mut handle_guard = ctx.handle.lock().await;
     let mut g = ctx.gapless.lock().await;
-    let Some(prepared) = g.prepared.take() else {
-        return Err("no prepared next track".to_string());
-    };
     let (app_state, duration) = {
         let st = ctx.state.read().await;
         (st.state, st.duration)
     };
     if app_state != PlaybackState::Playing {
-        g.prepared = Some(prepared);
-        return Err("player not playing".to_string());
+        return Err("player not playing".into());
     }
+    let prepared = g
+        .take_prepared_matching(next_track)
+        .map_err(|err| TransitionAbort::from_take_error(next_track, err))?;
     let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
     let remaining = duration
         .map(|d| d - position)
@@ -1091,7 +1267,7 @@ async fn start_transition(
             duration: next_duration,
             gain_db: gain_b,
         });
-        return Err("no audio output manager".to_string());
+        return Err("no audio output manager".into());
     };
     // 起播参数随 StreamingSoundData 一次性下发：从静音与目标位置/倍率开始，
     // 避免先以默认音量起播再补 set_volume/seek 造成的首帧漏音或时序抖动。
@@ -1132,7 +1308,7 @@ async fn start_transition(
         Err(e) => {
             drop(manager_guard);
             notify_prepare_failed(ctx, &next_source_path);
-            return Err(format!("play next failed: {e}"));
+            return Err(format!("play next failed: {e}").into());
         }
     };
     drop(manager_guard);
@@ -1149,7 +1325,7 @@ async fn start_transition(
     let Some(mut outgoing_handle) = handle_guard.take() else {
         next_handle.stop(Tween::default());
         notify_prepare_failed(ctx, &next_source_path);
-        return Err("no current sound handle".to_string());
+        return Err("no current sound handle".into());
     };
 
     // 提升下一首为当前曲目

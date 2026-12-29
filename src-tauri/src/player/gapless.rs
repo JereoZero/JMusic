@@ -14,6 +14,44 @@ pub(super) struct PreparedNext {
     pub(super) gain_db: f64,
 }
 
+/// 预取下一首的稳定身份：源路径与实际播放路径。
+/// AutoMix 控制器在规划阶段记录该身份，提升前与当前 prepared 比对，避免等待/淡出期间
+/// 下一首被新请求替换后，把旧曲的过渡计划套用到新曲上。
+#[cfg(any(feature = "pro-formats", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PreparedNextIdentity {
+    pub(super) source_path: String,
+    pub(super) playback_path: String,
+}
+
+#[cfg(any(feature = "pro-formats", test))]
+impl PreparedNextIdentity {
+    pub(super) fn new(source_path: impl Into<String>, playback_path: impl Into<String>) -> Self {
+        Self {
+            source_path: source_path.into(),
+            playback_path: playback_path.into(),
+        }
+    }
+}
+
+#[cfg(any(feature = "pro-formats", test))]
+impl PreparedNext {
+    pub(super) fn identity(&self) -> PreparedNextIdentity {
+        PreparedNextIdentity::new(self.source_path.clone(), self.playback_path.clone())
+    }
+}
+
+/// 按预期身份取走 prepared 时的结果；身份不符时原 prepared 保持不变。
+#[cfg(any(feature = "pro-formats", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum TakePreparedError {
+    Missing,
+    IdentityMismatch {
+        expected: PreparedNextIdentity,
+        actual: PreparedNextIdentity,
+    },
+}
+
 /// 已按剩余时长延迟启动的下一首（已交给 kira，当前曲目结束后会无缝接上）。
 pub(super) struct ScheduledNext {
     pub(super) source_path: String,
@@ -68,6 +106,29 @@ impl GaplessState {
         self.clear_pending(gapless_epoch);
         self.current_gain_db = gain_db;
         self.current_playback_path = playback_path;
+    }
+
+    /// 当前 prepared 是否仍与控制器启动时记录的身份一致。
+    #[cfg(any(feature = "pro-formats", test))]
+    pub(super) fn prepared_matches(&self, expected: &PreparedNextIdentity) -> bool {
+        self.prepared.as_ref().map(PreparedNext::identity).as_ref() == Some(expected)
+    }
+
+    /// 仅当 prepared 身份仍匹配时取走；不匹配时保留新 prepared 供后续重新规划。
+    #[cfg(any(feature = "pro-formats", test))]
+    pub(super) fn take_prepared_matching(
+        &mut self,
+        expected: &PreparedNextIdentity,
+    ) -> Result<PreparedNext, TakePreparedError> {
+        let actual = self.prepared.as_ref().map(PreparedNext::identity);
+        match actual {
+            None => Err(TakePreparedError::Missing),
+            Some(actual) if actual != *expected => Err(TakePreparedError::IdentityMismatch {
+                expected: expected.clone(),
+                actual,
+            }),
+            Some(_) => Ok(self.prepared.take().expect("checked prepared exists")),
+        }
     }
 
     /// gapless 已调度下一首提升为当前曲目：继承下一首自己的增益与路径，

@@ -564,11 +564,9 @@ impl AudioPlayer {
                         {
                             let prepared = {
                                 let g = gapless.lock().await;
-                                g.prepared
-                                    .as_ref()
-                                    .map(|p| (p.source_path.clone(), p.playback_path.clone()))
+                                g.prepared.as_ref().map(|p| p.identity())
                             };
-                            if let Some((prepared_source_path, _)) = prepared {
+                            if let Some(prepared) = prepared {
                                 let position = sound_handle.position();
                                 let duration = state.read().await.duration;
                                 let ctx = AutoMixControllerContext {
@@ -582,13 +580,9 @@ impl AudioPlayer {
                                     settlement: settlement.clone(),
                                     app_handle: app_handle.clone(),
                                 };
-                                let _ = automix::maybe_arm_and_spawn(
-                                    ctx,
-                                    position,
-                                    duration,
-                                    prepared_source_path,
-                                )
-                                .await;
+                                let _ =
+                                    automix::maybe_arm_and_spawn(ctx, position, duration, prepared)
+                                        .await;
                             }
                         }
 

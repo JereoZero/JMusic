@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::super::automix_analysis::{BeatGrid, TrackAnalysis};
+use super::super::gapless::PreparedNextIdentity;
 use super::controller::run_controller;
 use super::dsp::audible_remaining_secs;
 use super::shared::{AutoMixControllerContext, AutoMixShared, TransitionGuard};
@@ -152,7 +153,7 @@ pub async fn maybe_arm_and_spawn(
     ctx: AutoMixControllerContext,
     position: f64,
     duration: Option<f64>,
-    prepared_source_path: String,
+    prepared: PreparedNextIdentity,
 ) -> bool {
     let mode = ctx.automix.mode();
     if mode == AutoMixMode::Off {
@@ -178,12 +179,12 @@ pub async fn maybe_arm_and_spawn(
     if !(-0.2..=arm_window).contains(&audible_remaining) {
         return false;
     }
-    let Some(generation) = ctx.automix.try_arm(&prepared_source_path).await else {
+    let Some(generation) = ctx.automix.try_arm(&prepared.source_path).await else {
         return false;
     };
     let guard = TransitionGuard::new(Arc::clone(&ctx.automix), generation);
     tauri::async_runtime::spawn(async move {
-        run_controller(ctx, generation, mode, prepared_source_path, guard).await;
+        run_controller(ctx, generation, mode, prepared, guard).await;
     });
     true
 }

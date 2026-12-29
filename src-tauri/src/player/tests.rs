@@ -1,7 +1,10 @@
 use kira::Decibels;
 
 use super::coordination::{decide_device_switch_commit, DeviceSwitchCommitDecision};
-use super::gapless::{decide_gapless_prepare, GaplessPrepareAction, GaplessState, PreparedNext};
+use super::gapless::{
+    decide_gapless_prepare, GaplessPrepareAction, GaplessState, PreparedNext, PreparedNextIdentity,
+    TakePreparedError,
+};
 use super::intent::{decide_play_commit, PlayCommit, PlayIntent};
 use super::state::{
     amplitude_to_decibels, effective_volume, file_name_for_log, PlaybackState, PlayerState,
@@ -810,6 +813,73 @@ async fn device_switch_decode_failure_preserves_gapless_plan() {
     assert_eq!(g.current_gain_db, -2.5);
     assert_eq!(g.current_playback_path.as_deref(), Some("current.flac"));
     assert_eq!(epoch.load(Ordering::Acquire), 3);
+}
+
+fn prepared_next_with_identity(
+    wav_path: &std::path::Path,
+    source_path: &str,
+    playback_path: &str,
+) -> PreparedNext {
+    let decoder =
+        AudioDecoder::open(wav_path.to_str().expect("utf8 path")).expect("tiny wav decodes");
+    PreparedNext {
+        source_path: source_path.to_string(),
+        playback_path: playback_path.to_string(),
+        sound: StreamingSoundData::from_decoder(decoder),
+        duration: Some(0.01),
+        gain_db: 0.0,
+    }
+}
+
+#[test]
+fn prepared_identity_distinguishes_playback_path_for_same_source() {
+    let expected = PreparedNextIdentity::new("song.flac", "song.play.wav");
+    assert_ne!(
+        expected,
+        PreparedNextIdentity::new("song.flac", "song-old.play.wav")
+    );
+    assert_ne!(
+        expected,
+        PreparedNextIdentity::new("other.flac", "song.play.wav")
+    );
+}
+
+#[tokio::test]
+async fn prepared_identity_mismatch_keeps_replacement_for_replan() {
+    let wav = create_tiny_wav();
+    let mut g = test_gapless_with_path(Some("current.flac"));
+    let old = prepared_next_with_identity(wav.path(), "old-next.flac", "old-next.play.wav");
+    let old_identity = old.identity();
+    g.prepared = Some(old);
+    assert!(g.prepared_matches(&old_identity));
+
+    let replacement = prepared_next_with_identity(wav.path(), "new-next.flac", "new-next.play.wav");
+    let replacement_identity = replacement.identity();
+    g.prepared = Some(replacement);
+
+    assert!(!g.prepared_matches(&old_identity));
+    let err = g
+        .take_prepared_matching(&old_identity)
+        .err()
+        .expect("stale identity must not take");
+    assert_eq!(
+        err,
+        TakePreparedError::IdentityMismatch {
+            expected: old_identity,
+            actual: replacement_identity.clone(),
+        }
+    );
+    assert!(
+        g.prepared_matches(&replacement_identity),
+        "replacement must remain intact for next controller"
+    );
+    assert!(g.take_prepared_matching(&replacement_identity).is_ok());
+    assert!(g.prepared.is_none());
+    let err = g
+        .take_prepared_matching(&replacement_identity)
+        .err()
+        .expect("missing prepared");
+    assert_eq!(err, TakePreparedError::Missing);
 }
 
 // ===== S6-08：ReplayGain / gapless / 普播衔接与切换边界 =====
