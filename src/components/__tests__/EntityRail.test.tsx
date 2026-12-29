@@ -241,6 +241,30 @@ describe('EntityRail 二级菜单', () => {
     )
   })
 
+  it('可见窗口（含 overscan）变化时通知上层，供批量预取 rail 封面', () => {
+    const onVisibleItemsChange = vi.fn()
+    render(
+      <EntityRail
+        items={ITEMS}
+        selectedKey="k0"
+        getKey={(item) => item.key}
+        getLabel={(item) => item.label}
+        onSelect={() => {}}
+        onVisibleItemsChange={onVisibleItemsChange}
+        renderCover={() => <span />}
+        ariaLabel="测试二级菜单"
+        switchLabel="测试"
+      />
+    )
+    expect(onVisibleItemsChange).toHaveBeenCalled()
+    const calls = onVisibleItemsChange.mock.calls
+    const lastCall = calls[calls.length - 1]?.[0] as Array<{ key: string }> | undefined
+    const visibleKeys = lastCall?.map((item) => item.key) ?? []
+    expect(visibleKeys).toContain('k0')
+    expect(visibleKeys).toContain('k5')
+    expect(visibleKeys).not.toContain('k29')
+  })
+
   it('点击条目触发选中弹性反馈类，并调用切换回调', () => {
     const onSelect = vi.fn()
     render(

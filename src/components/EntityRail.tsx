@@ -60,6 +60,8 @@ export interface EntityRailProps<T> {
   onSelect: (item: T) => void
   /** 条目右键菜单（专辑 / 歌手 / 歌单），与主列表卡片菜单一致 */
   onItemContextMenu?: (item: T, e: ReactMouseEvent) => void
+  /** 可见窗口（含上下 overscan）变化时通知，供上层批量预取 rail 封面 */
+  onVisibleItemsChange?: (items: T[]) => void
   renderCover: (item: T, active: boolean) => ReactNode
   /** 顶部搜索框关键词：同时用于过滤二级菜单条目（支持中文 / 拼音 / 首字母） */
   query?: string
@@ -88,6 +90,7 @@ export default function EntityRail<T>({
   getLabel,
   onSelect,
   onItemContextMenu,
+  onVisibleItemsChange,
   renderCover,
   query = '',
   ariaLabel,
@@ -546,6 +549,13 @@ export default function EntityRail<T>({
     }
   })
   visibleRef.current = visibleEntries.map(({ key, top, height }) => ({ key, top, height }))
+
+  // 在子项 passive effect 发起单张封面请求前先登记批量预取：子项会直接采用批量 promise，
+  // 把侧栏当前可见 + overscan 条目合并成一次 IPC，而不是逐项排队。
+  useLayoutEffect(() => {
+    if (!onVisibleItemsChange || start >= end) return
+    onVisibleItemsChange(filteredItems.slice(start, end))
+  }, [start, end, filteredItems, onVisibleItemsChange])
 
   return (
     <nav

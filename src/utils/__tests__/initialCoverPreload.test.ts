@@ -35,14 +35,14 @@ describe('preloadColdRevealCovers', () => {
     prefetchAlbumCovers.mockResolvedValue(undefined)
   })
 
-  it('先同步专辑代表路径，再并发预取网格 xlarge 与本地列表 small 封面', async () => {
+  it('先同步专辑代表路径，再并发预取专辑/歌手网格 xlarge 与本地列表 small 封面', async () => {
     const songs = [song('a1', 'Album A'), song('b1', 'Album B'), song('a2', 'Album A')]
     const hiddenPaths = new Set<string>()
 
     await preloadColdRevealCovers(songs, hiddenPaths)
 
     expect(syncAlbumCoverPaths).toHaveBeenCalledWith(songs, hiddenPaths)
-    expect(prefetchAlbumCovers).toHaveBeenCalledTimes(2)
+    expect(prefetchAlbumCovers).toHaveBeenCalledTimes(3)
 
     const [gridTargets, gridOptions] = prefetchAlbumCovers.mock.calls[0]
     expect(gridOptions).toEqual({ size: 'xlarge', fallback: true })
@@ -52,12 +52,29 @@ describe('preloadColdRevealCovers', () => {
       { albumKey: expect.any(String), path: '/music/b1.mp3' },
     ])
 
-    const [localTargets, localOptions] = prefetchAlbumCovers.mock.calls[1]
+    const [artistTargets, artistOptions] = prefetchAlbumCovers.mock.calls[1]
+    expect(artistOptions).toEqual({ size: 'xlarge', fallback: true })
+    // 专辑页默认歌手页签：同一位歌手的兜底封面取首曲所属专辑代表路径
+    expect(artistTargets).toEqual([{ albumKey: expect.any(String), path: '/music/a1.mp3' }])
+
+    const [localTargets, localOptions] = prefetchAlbumCovers.mock.calls[2]
     expect(localOptions).toEqual({ size: 'small', fallback: true })
     // 本地列表按可见歌曲顺序，同专辑只保留第一首
     expect(localTargets.map((t: { path: string }) => t.path)).toEqual([
       '/music/a1.mp3',
       '/music/b1.mp3',
+    ])
+  })
+
+  it('已有歌手自定义封面时，冷启动也按 raw 路径覆盖并去重兜底', async () => {
+    const songs = [song('a1', 'Album A'), song('b1', 'Album B')]
+
+    await preloadColdRevealCovers(songs, new Set(), { artist: '/music/b1.mp3' })
+
+    const [artistTargets] = prefetchAlbumCovers.mock.calls[1]
+    expect(artistTargets).toEqual([
+      { albumKey: expect.any(String), path: '/music/a1.mp3' },
+      { albumKey: 'custom-artist:artist', path: '/music/b1.mp3', rawPath: true },
     ])
   })
 
@@ -73,7 +90,9 @@ describe('preloadColdRevealCovers', () => {
       '/music/a2.mp3',
       '/music/b1.mp3',
     ])
-    const [localTargets] = prefetchAlbumCovers.mock.calls[1]
+    const [artistTargets] = prefetchAlbumCovers.mock.calls[1]
+    expect(artistTargets.map((t: { path: string }) => t.path)).toEqual(['/music/b1.mp3'])
+    const [localTargets] = prefetchAlbumCovers.mock.calls[2]
     expect(localTargets.map((t: { path: string }) => t.path)).toEqual([
       '/music/b1.mp3',
       '/music/a2.mp3',
@@ -98,8 +117,10 @@ describe('preloadColdRevealCovers', () => {
     await preloadColdRevealCovers(manySongs, new Set())
 
     const [gridTargets] = prefetchAlbumCovers.mock.calls[0]
-    const [localTargets] = prefetchAlbumCovers.mock.calls[1]
+    const [artistTargets] = prefetchAlbumCovers.mock.calls[1]
+    const [localTargets] = prefetchAlbumCovers.mock.calls[2]
     expect(gridTargets).toHaveLength(COLD_REVEAL_GRID_ALBUM_LIMIT)
+    expect(artistTargets).toHaveLength(1)
     expect(localTargets).toHaveLength(COLD_REVEAL_LOCAL_SONG_LIMIT)
   })
 })

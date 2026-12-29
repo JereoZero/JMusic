@@ -1,11 +1,13 @@
 import type { Song } from '../types'
 import { prefetchAlbumCovers } from './albumCoverPrefetch'
-import { syncAlbumCoverPaths } from './albumCoverCache'
-import { albumKeyOfSong, groupSongsByAlbum } from './albums'
-import { sortAlbumsList } from './librarySelectors'
+import { syncAlbumCoverPaths, type AlbumCoverTarget } from './albumCoverCache'
+import { albumKeyOfSong } from './albums'
+import { buildLibraryIndex, sortAlbumsList, sortArtistsList } from './librarySelectors'
 
-/** 冷启动首屏前等待预取完成的专辑网格上限：覆盖首屏 + 预取行及常见中小曲库 */
+/** 冷启动首屏前等待预取完成的专辑/歌手网格上限：覆盖首屏 + 预取行及常见中小曲库 */
 export const COLD_REVEAL_GRID_ALBUM_LIMIT = 96
+/** 冷启动首屏前等待预取完成的歌手网格上限（与专辑网格上限一致） */
+export const COLD_REVEAL_GRID_ARTIST_LIMIT = COLD_REVEAL_GRID_ALBUM_LIMIT
 /** 冷启动首屏前等待预取完成的本地列表歌曲上限（按专辑收敛） */
 export const COLD_REVEAL_LOCAL_SONG_LIMIT = 200
 
@@ -20,7 +22,8 @@ export const COLD_REVEAL_LOCAL_SONG_LIMIT = 200
  */
 export async function preloadColdRevealCovers(
   songs: readonly Song[],
-  hiddenPaths: ReadonlySet<string>
+  hiddenPaths: ReadonlySet<string>,
+  artistCovers?: Readonly<Record<string, string>>
 ): Promise<void> {
   const visibleSongs = songs.filter((song) => song.path && !hiddenPaths.has(song.path))
   if (visibleSongs.length === 0) return
@@ -29,16 +32,33 @@ export async function preloadColdRevealCovers(
   // 同一个代表路径的缓存键（与 setState 订阅后的同步结果一致）。
   syncAlbumCoverPaths(visibleSongs, hiddenPaths)
 
-  const gridAlbums = sortAlbumsList(groupSongsByAlbum([...visibleSongs]), 'count').slice(
-    0,
-    COLD_REVEAL_GRID_ALBUM_LIMIT
-  )
-  const gridTargets = gridAlbums.map((album) => ({
+  const { albums, artists } = buildLibraryIndex([...visibleSongs])
+  const gridAlbums = sortAlbumsList(albums, 'count').slice(0, COLD_REVEAL_GRID_ALBUM_LIMIT)
+  const gridTargets: AlbumCoverTarget[] = gridAlbums.map((album) => ({
     albumKey: album.key,
     path: album.coverSong.path,
   }))
 
-  const localTargets: Array<{ albumKey: string; path: string }> = []
+  // 专辑页默认落在「歌手」页签：按同一默认排序覆盖前 96 位歌手（兜底专辑封面 +
+  // 已有歌曲的歌手自定义封面 raw 路径）。与专辑目标重复的路径由 prefetchAlbumCovers 去重。
+  const gridArtists = sortArtistsList(artists, 'count').slice(0, COLD_REVEAL_GRID_ARTIST_LIMIT)
+  const artistTargets: AlbumCoverTarget[] = []
+  for (const artist of gridArtists) {
+    artistTargets.push({
+      albumKey: albumKeyOfSong(artist.coverSong),
+      path: artist.coverSong.path,
+    })
+    const customPath = artistCovers?.[artist.key]
+    if (customPath && artist.songs.some((song) => song.path === customPath)) {
+      artistTargets.push({
+        albumKey: `custom-artist:${artist.key}`,
+        path: customPath,
+        rawPath: true,
+      })
+    }
+  }
+
+  const localTargets: AlbumCoverTarget[] = []
   const seenAlbums = new Set<string>()
   for (const song of visibleSongs.slice(0, COLD_REVEAL_LOCAL_SONG_LIMIT)) {
     const albumKey = albumKeyOfSong(song)
@@ -50,6 +70,9 @@ export async function preloadColdRevealCovers(
   const jobs: Array<Promise<void>> = []
   if (gridTargets.length > 0) {
     jobs.push(prefetchAlbumCovers(gridTargets, { size: 'xlarge', fallback: true }))
+  }
+  if (artistTargets.length > 0) {
+    jobs.push(prefetchAlbumCovers(artistTargets, { size: 'xlarge', fallback: true }))
   }
   if (localTargets.length > 0) {
     jobs.push(prefetchAlbumCovers(localTargets, { size: 'small', fallback: true }))

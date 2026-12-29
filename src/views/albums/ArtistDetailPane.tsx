@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import EntityRail from '../../components/EntityRail'
 import EntityDetail from '../../components/albums/EntityDetail'
 import {
@@ -7,6 +7,8 @@ import {
   ARTIST_FALLBACK_ICON,
 } from '../../components/albums/albumShared'
 import { formatDuration } from '../../utils/format'
+import { artistCoverPrefetchTargets, prefetchAlbumCovers } from '../../utils/albumCoverPrefetch'
+import { prefetchArtistAvatars } from '../../hooks/useArtistAvatar'
 import type { Artist } from '../../utils/artists'
 
 interface ArtistDetailPaneProps {
@@ -16,6 +18,7 @@ interface ArtistDetailPaneProps {
   onSelectRailArtist: (artist: Artist) => void
   renderArtistRailCover: (artist: Artist, active: boolean) => ReactNode
   selectedArtistCoverSongPath?: string
+  customCoverSongOf: (artist: Artist) => string | undefined
   onOpenArtistContextMenu: (artist: Artist, e: React.MouseEvent) => void
   railSearchQuery: string
   likedPaths: Set<string>
@@ -44,6 +47,7 @@ export function ArtistDetailPane({
   onSelectRailArtist,
   renderArtistRailCover,
   selectedArtistCoverSongPath,
+  customCoverSongOf,
   onOpenArtistContextMenu,
   railSearchQuery,
   likedPaths,
@@ -63,6 +67,23 @@ export function ArtistDetailPane({
   onOpenArtistAlbums,
   artistContextMenuNode,
 }: ArtistDetailPaneProps) {
+  // 左侧歌手二级菜单：可见窗口批量预取 256px rail 兜底封面 / 自定义封面，并把窗口内头像提队。
+  const handleRailVisibleChange = useCallback(
+    (items: Artist[]) => {
+      if (items.length === 0) return
+      prefetchAlbumCovers(artistCoverPrefetchTargets(items, customCoverSongOf), {
+        replacePending: true,
+        size: 'rail',
+        fallback: true,
+      })
+      prefetchArtistAvatars(
+        items.map((artist) => artist.name),
+        { prioritize: true }
+      )
+    },
+    [customCoverSongOf]
+  )
+
   return (
     <>
       <div className="h-full flex min-h-0">
@@ -75,6 +96,7 @@ export function ArtistDetailPane({
           playingKeys={currentArtistKeys}
           onSelect={onSelectRailArtist}
           onItemContextMenu={onOpenArtistContextMenu}
+          onVisibleItemsChange={handleRailVisibleChange}
           renderCover={renderArtistRailCover}
           ariaLabel="歌手二级菜单"
           switchLabel="歌手"

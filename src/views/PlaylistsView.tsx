@@ -37,6 +37,23 @@ import { handleError } from '../utils/errorHandler'
 import type { PlaylistSummary } from '../types'
 import { searchByLabel } from '../utils/searchService'
 
+/** 歌单网格首次出现前的骨架：等首屏封面批量预取落定后再出卡片，避免首帧占位图。 */
+function PlaylistGridSkeleton() {
+  return (
+    <div className="flex-1 overflow-hidden px-6 py-5">
+      <div className="grid gap-x-4 gap-y-6" style={{ gridTemplateColumns: GRID_COLUMNS }}>
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i}>
+            <div className="skeleton aspect-square w-full rounded-[16px]" />
+            <div className="skeleton h-3 w-3/4 rounded mt-3" />
+            <div className="skeleton h-2.5 w-1/2 rounded mt-2" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function PlaylistsView() {
   const [searchInput, setSearchInput] = usePersistedSearch('playlists')
   const searchQuery = useDebouncedValue(searchInput, 300)
@@ -55,6 +72,10 @@ export default function PlaylistsView() {
   const currentSong = usePlayerStore((s) => s.currentSong)
 
   const gridRef = useRef<VirtualCoverGridHandle>(null)
+  // 首次展示歌单网格前等首屏 xlarge 封面预取落定，避免挂载首帧先闪占位图 / 立即拖动缺图。
+  // 之后搜索、重排等变化仍由 VirtualCoverGrid 的可见窗口预取接管，不重复阻塞。
+  const [initialCoversReady, setInitialCoversReady] = useState(false)
+  const initialCoverCheckRef = useRef(false)
 
   const filteredPlaylists = useMemo(() => {
     void pinyinVersion
@@ -128,10 +149,41 @@ export default function PlaylistsView() {
         .slice(startIndex, endIndex)
         .map((playlist) => playlist.cover_path)
         .filter((path): path is string => Boolean(path))
-      if (paths.length > 0) prefetchCovers(paths, { replacePending: true, size: 'xlarge' })
+      if (paths.length > 0) {
+        prefetchCovers(paths, { replacePending: true, size: 'xlarge', fallback: true })
+      }
     },
     [filteredPlaylists]
   )
+
+  useEffect(() => {
+    if (!hasLoaded || initialCoverCheckRef.current) return
+    initialCoverCheckRef.current = true
+    const previewPaths = filteredPlaylists
+      .slice(0, 30)
+      .map((playlist) => playlist.cover_path)
+      .filter((path): path is string => Boolean(path))
+    if (previewPaths.length === 0) {
+      setInitialCoversReady(true)
+      return
+    }
+    const task = prefetchCovers(previewPaths, { size: 'xlarge', fallback: true })
+    if (task && typeof task.then === 'function') {
+      void task.finally(() => setInitialCoversReady(true))
+    } else {
+      setInitialCoversReady(true)
+    }
+  }, [hasLoaded, filteredPlaylists])
+
+  // 歌单详情左侧二级菜单：可见窗口批量预取 256px 侧栏封面，避免逐项单请求排队。
+  const handleRailPlaylistVisibleChange = useCallback((items: PlaylistSummary[]) => {
+    const paths = items
+      .map((playlist) => playlist.cover_path)
+      .filter((path): path is string => Boolean(path))
+    if (paths.length > 0) {
+      prefetchCovers(paths, { replacePending: true, size: 'rail', fallback: true })
+    }
+  }, [])
 
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
@@ -242,6 +294,7 @@ export default function PlaylistsView() {
         playingKeys={playingPlaylistKeys}
         onSelect={openPlaylist}
         onItemContextMenu={openDetailPlaylistMenu}
+        onVisibleItemsChange={handleRailPlaylistVisibleChange}
         renderCover={renderPlaylistRailCover}
         ariaLabel="歌单二级菜单"
         switchLabel="歌单"
@@ -304,17 +357,7 @@ export default function PlaylistsView() {
 
       {playlists.length === 0 ? (
         isLoading ? (
-          <div className="flex-1 overflow-hidden px-6 py-5">
-            <div className="grid gap-x-4 gap-y-6" style={{ gridTemplateColumns: GRID_COLUMNS }}>
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i}>
-                  <div className="skeleton aspect-square w-full rounded-[16px]" />
-                  <div className="skeleton h-3 w-3/4 rounded mt-3" />
-                  <div className="skeleton h-2.5 w-1/2 rounded mt-2" />
-                </div>
-              ))}
-            </div>
-          </div>
+          <PlaylistGridSkeleton />
         ) : (
           <PlaylistsEmptyState
             title="暂无歌单"
@@ -329,6 +372,8 @@ export default function PlaylistsView() {
           description="换个关键词试试"
           icon={<ListMusic size={24} />}
         />
+      ) : !initialCoversReady ? (
+        <PlaylistGridSkeleton />
       ) : (
         <div className="relative flex-1 min-h-0 flex flex-col">
           <VirtualCoverGrid

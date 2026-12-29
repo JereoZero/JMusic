@@ -122,7 +122,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       // 冷启动第一次展示曲库：先把首屏可见窗口的封面取回缓存再暴露歌曲，
       // 避免网格/列表首帧先出占位图，必须等停下或下一帧才补齐。
       if (isColdReveal && songs.length > 0) {
-        await preloadColdRevealCovers(songs, get().hiddenPaths)
+        await preloadColdRevealCovers(songs, get().hiddenPaths, get().artistCovers)
         if (opId !== fetchOpId) return
       }
       set({ songs })
@@ -180,7 +180,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         if (invalidatedPaths && invalidatedPaths.size > 0) {
           invalidateCoverStoreCacheForPaths(invalidatedPaths)
         }
-        await preloadColdRevealCovers(songs, get().hiddenPaths)
+        await preloadColdRevealCovers(songs, get().hiddenPaths, get().artistCovers)
         if (opId !== fetchOpId) return
         set({ songs })
       } else {
