@@ -1314,4 +1314,43 @@ mod tests {
             dff_metadata.duration
         );
     }
+
+    /// P1 封面回归：Ogg Vorbis / Ogg Opus 的 `METADATA_BLOCK_PICTURE`，以及
+    /// DSF / DFF 的 ID3v2 文本标签与 APIC 封面，标准版与 Pro 共用元数据入口。
+    #[test]
+    fn base_format_embedded_cover_reads_vorbis_opus_dsf_dff() {
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        for (name, track) in [
+            ("tag_vorbis_cover.oga", 3u32),
+            ("tag_opus_cover.ogg", 3u32),
+            ("tag_dsf_id3.dsf", 9u32),
+            ("tag_dff_id3.dff", 10u32),
+        ] {
+            let metadata =
+                MetadataExtractor::extract_blocking(fixture_dir.join(name).to_str().unwrap())
+                    .unwrap_or_else(|error| {
+                        panic!("cover metadata extraction failed for {name}: {error}")
+                    });
+            assert_eq!(metadata.title.as_deref(), Some("测试标题"), "{name}");
+            assert_eq!(metadata.artist.as_deref(), Some("测试歌手"), "{name}");
+            assert_eq!(metadata.album.as_deref(), Some("测试专辑"), "{name}");
+            assert_eq!(
+                metadata.album_artist.as_deref(),
+                Some("测试专辑歌手"),
+                "{name}"
+            );
+            assert_eq!(metadata.track_number, Some(track), "{name}");
+            assert!(
+                metadata.duration > 0.0,
+                "{name} duration should be positive, got {}",
+                metadata.duration
+            );
+            let cover = metadata
+                .cover
+                .unwrap_or_else(|| panic!("{name} missing embedded cover"));
+            let image = image::load_from_memory(&cover)
+                .unwrap_or_else(|error| panic!("decode {name} cover: {error}"));
+            assert_eq!((image.width(), image.height()), (32, 32), "{name}");
+        }
+    }
 }

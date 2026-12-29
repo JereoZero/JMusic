@@ -377,3 +377,23 @@ ffmpeg -hide_banner -loglevel error -y `
 
 - 当前边界：RF64 中的 `id3 ` 标签块/内嵌封面尚未解析；单文件数据长度超过 u32 的 RF64/BW64 在标准版不承诺打开（虚拟源明确返回 `None`，避免静默截断），Pro 继续使用 FFmpeg 兜底。
 - 回归断言：`wav_rf64::tests::inspects_tagged_rf64_fixture`、`wav_rf64::tests::rejects_non_rf64_and_missing_ds64`、`metadata::tests::rf64_wav_metadata_reads_ds64_duration_and_info_tags`、`dsd_decoder::tests::rf64_wav_decodes_identically_to_riff_fixture`；既有 WAV 元数据/解码/seek 测试保持通过。
+
+## 19. 基础格式 P1 封面/标签回归夹具：Vorbis / Opus / DSF / DFF（2026-12-29）
+
+- 用途：锁定共享元数据入口对 Ogg Vorbis / Ogg Opus 的 `METADATA_BLOCK_PICTURE` 封面，以及 DSF / DFF 的 ID3v2 文本标签与 APIC 封面的读取。此前仓库夹具只有 Vorbis/Opus 文本标签和临时 `.dsd` 内容探测，没有真实封面与 DSF/DFF 标签样本。本批只新增夹具与回归测试，未改生产代码。
+- 生成/来源：
+  - `tag_vorbis_cover.oga`：由 `tag_vorbis.oga` 复制，用 mutagen 1.48.1 写入 `METADATA_BLOCK_PICTURE`（FLAC picture block：type=3 Cover (front)、mime=`image/png`、32×32、`cover_32.png` 图片字节，base64 后作为 Vorbis comment 字段）。
+  - `tag_opus_cover.ogg`：由 `tag_opus_ogg.ogg` 复制，同样方式写入 `METADATA_BLOCK_PICTURE`。
+  - `tag_dsf_id3.dsf` / `tag_dff_id3.dff`：沿用 `metadata.rs` 现有最小 DSF/DFF 字节结构生成最小容器，再用 mutagen 1.48.1 写入 ID3v2（TIT2=测试标题、TPE1=测试歌手、TALB=测试专辑、TPE2=测试专辑歌手、TRCK=9/12 或 10/12）与 APIC（`image/png` 32×32、type=3、desc=Cov、`cover_32.png` 图片字节）。
+  - 全部为合成最小样本/合成音，无第三方素材；DSF/DFF 仅用于元数据回归，不用于解码时长校验。
+- 夹具清单（项目元数据入口与 FFprobe 9.1 实测）：
+
+| 文件 | 字节 | 容器/扩展名 | 标签/封面 | SHA-256 |
+|---|---:|---|---|---|
+| `tag_vorbis_cover.oga` | 7807 | Ogg Vorbis 22050Hz mono 0.2s | 原有中文标签 + `METADATA_BLOCK_PICTURE` 32×32 PNG 封面 | `698b08bbd24d63f93611489ca0a59a9ea3f85cfd32cedebe928449df62198628` |
+| `tag_opus_cover.ogg` | 6028 | Ogg Opus 48000Hz mono 0.2s（`.ogg` 扩展名） | 原有中文标签 + `METADATA_BLOCK_PICTURE` 32×32 PNG 封面 | `853efea7d14afa580e2aff15a116e7e1228c7d28a625ab037b5d1df5ba110cc8` |
+| `tag_dsf_id3.dsf` | 11549 | DSF DSD64 2ch（1 block） | ID3v2 中文标题/歌手/专辑/专辑歌手/轨号 9 + APIC 32×32 PNG 封面 | `d0ef89e58eb0096d2bf761e899a1c01a0741774356ff67215ee9ad61542a8a2d` |
+| `tag_dff_id3.dff` | 3904 | DSDIFF DSD64 2ch（每声道 256B） | ID3v2 中文标题/歌手/专辑/专辑歌手/轨号 10 + APIC 32×32 PNG 封面 | `5789138462a9527e5155b52b7c88e2381dd05f98641a5f68feb14c685b33f112` |
+
+- 回归断言：`metadata::tests::base_format_embedded_cover_reads_vorbis_opus_dsf_dff`（四个夹具均断言标题/歌手/专辑/专辑歌手/轨号、时长 > 0、封面可解码为 32×32）。标准版与 Pro 共用同一元数据入口，双版全量测试均覆盖。
+- 实测结果：Vorbis/Opus 沿用原 Ogg 文本标签并读出 32×32 PNG 封面；DSF/DFF 读出 ID3v2 文本标签与 APIC 封面。FFprobe 9.1 可显示 Vorbis/Opus/DSF 的 PNG 封面流；FFprobe 9.1 对 DFF 不显示标签/封面流，但 mutagen 1.48.1 与项目 lofty 入口均确认 ID3v2 与 APIC 存在。说明：本次仅验证元数据读取，不包含封面写回/修复功能（修复写回归 JfixMusic），也不覆盖 `COVERART` 旧字段。
