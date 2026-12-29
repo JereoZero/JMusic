@@ -233,12 +233,24 @@ export default function AuraRoot() {
           />
         </div>
       ) : (
-        // 歌词首帧展开 / 缩回 Mini 期间的过渡幕布：撑住窗口尺寸变化，不露透明桌面或白底
+        // 歌词首帧展开 / 缩回 Mini 期间的过渡幕布：用当前歌曲封面模糊铺满，撑住窗口尺寸变化，
+        // 不露透明桌面、白底，也不要在窗口放大/缩小过程中先黑一下
         <div
           data-aura-transition-curtain
-          className="fixed inset-0 z-[9999]"
+          className="fixed inset-0 z-[9999] overflow-hidden"
           style={{ background: AURA_CURTAIN_BG }}
-        />
+        >
+          {startupCover ? (
+            <img
+              src={startupCover}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="pointer-events-none h-full w-full scale-110 object-cover opacity-80 blur-2xl"
+            />
+          ) : null}
+          <div className="pointer-events-none absolute inset-0 bg-black/35" />
+        </div>
       )}
       {/* Windows 无原生装饰框：Mini 与歌词都要显示自绘最小化 / 最大化 / 关闭；
           macOS 用原生窗口装饰保留左上角交通灯，不渲染 DOM 胶囊（showMacTrafficPill=false）。

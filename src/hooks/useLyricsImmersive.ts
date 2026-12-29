@@ -52,8 +52,10 @@ export function useLyricsImmersive({
   // 沉浸全屏歌词：独立内部状态，只影响本视图渲染方式，不改动 App 的侧栏 / 底栏状态
   const [isImmersive, setIsImmersive] = useState(initialImmersive)
   const [immersiveLeaving, setImmersiveLeaving] = useState(false)
-  // 沉浸样式之间切换时屏蔽根节点的入场透明度动画，避免旧根卸载后主界面从透明中闪出来
-  const [suppressImmersiveEnter, setSuppressImmersiveEnter] = useState(false)
+  // 沉浸样式之间切换时屏蔽根节点的入场透明度动画，避免旧根卸载后主界面从透明中闪出来。
+  // Aura 进入歌词即沉浸：窗口刚从 Mini 放大而来，底下没有主界面可透出，首帧直接不透明，
+  // 否则 180ms 的 opacity:0→1 入场会在放大后的窗口里先黑一下。
+  const [suppressImmersiveEnter, setSuppressImmersiveEnter] = useState(initialImmersive)
   // 放大歌词界面风格：与标准版共用同一份持久化偏好
   const [immersiveStyle, setImmersiveStyle] =
     useState<ImmersiveLyricsStyle>(readImmersiveLyricsStyle)
