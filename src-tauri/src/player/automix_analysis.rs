@@ -771,7 +771,7 @@ fn estimate_downbeat(
         counts[slot] += 1;
         k += 1;
     }
-    if counts.iter().sum::<usize>() < 12 || counts.iter().any(|&count| count == 0) {
+    if counts.iter().sum::<usize>() < 12 || counts.contains(&0) {
         return (0, 0.0);
     }
     let means: [f64; BEATS_PER_BAR] = std::array::from_fn(|i| sums[i] / counts[i] as f64);
@@ -1045,6 +1045,7 @@ fn analyze_bands(
 /// 两首曲目在 ±6% 内匹配速度时的 B 播放倍率；超出范围返回 None。
 /// 同时允许八度等价表示（如 80 与 160 这类被规范区间边界分到两端的同一速度）：
 /// 只返回 ±6% 内的实际播放倍率，绝不会把 B 降成半速/升成双倍速。
+#[allow(dead_code)]
 pub fn match_tempo_rate(a_bpm: f64, b_bpm: f64) -> Option<f64> {
     if !a_bpm.is_finite() || !b_bpm.is_finite() || a_bpm <= 0.0 || b_bpm <= 0.0 {
         return None;
@@ -1302,7 +1303,7 @@ mod tests {
         while t < secs {
             let idx = (t * rate).round() as usize;
             if idx < n {
-                let accent = if beat % 4 == 0 { 1.0 } else { 0.35 };
+                let accent = if beat.is_multiple_of(4) { 1.0 } else { 0.35 };
                 env[idx] = accent;
                 if idx + 1 < n {
                     env[idx + 1] = accent * 0.4;
