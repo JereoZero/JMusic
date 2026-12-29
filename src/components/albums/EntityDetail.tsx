@@ -290,6 +290,7 @@ function EntityDetail({
                       <button
                         type="button"
                         onClick={() => onArtistClick(artistKeyOfName(name))}
+                        data-detail-swap-link=""
                         aria-label={`查看歌手 ${name}`}
                         className="rounded-md text-zinc-400 underline-offset-4 transition-colors duration-200 hover:text-white hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/50 cursor-pointer"
                       >

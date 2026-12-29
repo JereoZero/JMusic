@@ -170,9 +170,19 @@ export default function EntityRail<T>({
 
   useEffect(() => {
     return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current)
-      if (selectPulseTimerRef.current) clearTimeout(selectPulseTimerRef.current)
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current)
+        // StrictMode 开发期会 mount → cleanup → mount；不置空会让第二次 startScaleLoop 误判已有调度而直接返回
+        rafRef.current = null
+      }
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
+      if (selectPulseTimerRef.current) {
+        clearTimeout(selectPulseTimerRef.current)
+        selectPulseTimerRef.current = null
+      }
     }
   }, [])
 
