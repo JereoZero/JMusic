@@ -10,9 +10,9 @@
 //!   - 顺序交接（1-1 标准 2.4s、1-2 短叠 1.4s、1-3 自然 0.7s）：全频平滑淡出到静音后干声微淡入；
 //!   - 滤波交接（3-1 标准、3-2 快切、3-3 轻量长扫、4-2 短扫切）：低通扫频并在低通中淡出后干声进入。
 //! - 连续混音（Continuous）：不允许静默断层。
-//!   - 1-4 长融（12s）、2-1/2-2 拍点叠合、2-3/2-4 乐句/小节叠合、4-1 强拍直切（0.3s）；
+//!   - 1-4 长融（12s 拍点/乐句对齐）、2-1/2-2 拍点叠合、2-3/2-4 乐句/小节叠合、4-1 强拍直切（0.3s）；
 //!   - 拍点叠合按两首曲目不变速下的相位漂移上限（1/4 拍）自动收紧重叠时长；不可对齐时
-//!     按“乐句→短拍点→曲尾极短等功率交叠”逐级兜底，绝不回退为顺序静默交接；
+//!     按“长融/乐句→短拍点→曲尾极短等功率交叠”逐级兜底，绝不回退为顺序静默交接；
 //!   - 等功率双轨叠合期间只对旧曲所在 Deck 的 1–4 kHz 人声频段做轻量衰减（不静音、不动低频）。
 //!
 //! 所有档位共用尾静音对齐、前导静音跳过、响度匹配、过渡期前瞻限幅与结构化规划日志。
@@ -55,7 +55,8 @@ pub enum AutoMixMode {
     SmoothShort,
     /// 1-3 自然收尾：平顺收束方向，0.7 秒全频自然收尾后下一首干声进入。
     SmoothNatural,
-    /// 1-4 长融：连续混音方向，约 12 秒等功率长叠合。
+    /// 1-4 长融：连续混音方向，拍点/乐句对齐的约 12 秒等功率长叠合；
+    /// 曲速相位漂移超限时按安全窗口收紧，仍无法对齐则降级到强拍快接或曲尾微切。
     SmoothLong,
     /// 2-1 贴拍融合：拍点对齐切入、约 8 秒重叠，不变速以保持原曲音高。
     Beat,
@@ -246,11 +247,11 @@ impl AutoMixMode {
             Self::SmoothLong => ModeSpec {
                 direction: TransitionDirection::Continuous,
                 shape: TransitionShape::EqualPowerCrossfade,
-                alignment: TransitionAlignment::Tail,
+                alignment: TransitionAlignment::LongBlend,
                 overlap_target: SMOOTH_LONG_OVERLAP_SECS,
                 min_overlap: MIN_SMOOTH_OVERLAP_SECS,
                 sequential_fade_secs: None,
-                arm_window_secs: SMOOTH_LONG_OVERLAP_SECS,
+                arm_window_secs: SMOOTH_LONG_ARM_WINDOW_SECS,
             },
             Self::Beat => ModeSpec {
                 direction: TransitionDirection::Continuous,
@@ -375,6 +376,8 @@ impl TransitionShape {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TransitionAlignment {
     Tail,
+    /// 1-4 长融：曲尾目标重叠点附近的小节/拍点起融，下一首从乐句/拍点进入。
+    LongBlend,
     Beat,
     Phrase,
     Downbeat,
@@ -399,7 +402,8 @@ impl ModeSpec {
     pub(crate) fn uses_current_beat_grid(self) -> bool {
         matches!(
             self.alignment,
-            TransitionAlignment::Beat
+            TransitionAlignment::LongBlend
+                | TransitionAlignment::Beat
                 | TransitionAlignment::Phrase
                 | TransitionAlignment::Downbeat
                 | TransitionAlignment::CutBeat
@@ -416,6 +420,12 @@ pub const SMOOTH_SHORT_OVERLAP_SECS: f64 = 4.0;
 pub const SMOOTH_NATURAL_OVERLAP_SECS: f64 = 1.5;
 /// 1-4 长融的目标重叠时长（秒）。
 pub const SMOOTH_LONG_OVERLAP_SECS: f64 = 12.0;
+/// 1-4 长融需提前覆盖一个 70 BPM 小节周期（约 3.4s）来找曲尾目标点附近的小节/拍点，
+/// 再加少量分析与调度余量，避免临近曲尾才启动而错过最后一个合适边界。
+const SMOOTH_LONG_ARM_WINDOW_SECS: f64 = 16.0;
+/// 1-4 长融在曲速差导致相位漂移超限时，仍保留为长融的最小相位安全重叠；
+/// 低于该窗口则降级到 2-2 强拍快接，而不是把 1-4 无声地变成 1 秒短叠。
+const SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS: f64 = 3.0;
 /// 1-1/1-2/1-3 采用“先收束、后进入”的顺序交接：旧曲先平滑淡出到静音，下一首再从曲首进入，
 /// 不再做长时间全频等功率重叠，避免两首歌人声与前奏互叠并保留原曲结束感。
 const SMOOTH_STANDARD_HANDOFF_SECS: f64 = 2.4;
@@ -1686,6 +1696,11 @@ enum BeatWait {
         grid: BeatGrid,
         stride: usize,
     },
+    /// 1-4 长融：在可听曲尾前约目标重叠时长处找最近的小节强拍（无可靠强拍时退到普通拍点），
+    /// 让长叠合从音乐边界起融，而不是在任意采样点开始。
+    LongBlend {
+        grid: BeatGrid,
+    },
     CutBeat(BeatGrid),
     /// 4-2 短扫切：倒推曲尾拍点，提前总交接时长开始低通短扫。
     CutSweep(BeatGrid),
@@ -1729,6 +1744,50 @@ pub(crate) fn phrase_boundary_target(
         grid.phrase_start_at_or_before(deadline)?
     };
     Some(boundary.max(position))
+}
+
+/// 1-4 长融的开始时刻：在可听曲尾前 `target_overlap` 附近选择最近的小节强拍
+/// （强拍不可靠时退到普通拍点）；优先选不晚于理想起融点的边界，保留完整长融且不切尾。
+/// 若理想点已错过，则在最小重叠截止前取下一个可用边界；没有可用边界返回 None。
+pub(crate) fn long_blend_start_target(
+    grid: &BeatGrid,
+    position: f64,
+    audible_remaining: f64,
+    target_overlap: f64,
+    min_overlap: f64,
+) -> Option<f64> {
+    if !grid.is_reliable()
+        || !position.is_finite()
+        || !audible_remaining.is_finite()
+        || !target_overlap.is_finite()
+        || !min_overlap.is_finite()
+    {
+        return None;
+    }
+    let deadline = position + audible_remaining - min_overlap.max(0.02);
+    if deadline < position - 1e-6 {
+        return None;
+    }
+    let ideal = (position + audible_remaining - target_overlap.max(0.02)).max(position);
+    let use_downbeat = grid.has_reliable_downbeat();
+    let before = if use_downbeat {
+        grid.downbeat_at_or_before(ideal)
+    } else {
+        grid.beat_at_or_before(ideal)
+    };
+    if let Some(before) = before {
+        if before >= position - 1e-6 && before <= deadline + 1e-6 {
+            return Some(before.max(position));
+        }
+    }
+    let after = if use_downbeat {
+        grid.downbeat_at_or_after(position.max(ideal))
+    } else {
+        grid.beat_at_or_after(position.max(ideal))
+    };
+    after
+        .filter(|&target| target <= deadline + 1e-6)
+        .map(|target| target.max(position))
 }
 
 /// 4-2 短扫切的开始时刻：取第一个不早于“当前位置 + 总交接时长”且不晚于“可听曲尾前 0.08s”的拍点
@@ -1801,6 +1860,86 @@ pub(crate) fn plan_beat_aligned_entry(
         start_offset,
         beat_aligned,
     })
+}
+
+/// 1-4 长融规划：优先执行拍点/乐句对齐的 12 秒长叠合，并按两首曲目的相位漂移上限
+/// 收紧安全重叠；若只能保留低于长融下限的安全窗口，则沿连续混音降级链退到
+/// 2-2 强拍快接或曲尾极短等功率交叠，始终不出现静默断层。
+fn plan_smooth_long_transition(
+    spec: ModeSpec,
+    wait_grid: Option<BeatGrid>,
+    next_analysis: Option<&TrackAnalysis>,
+    head_entry_offset: f64,
+    loudness: Option<TransitionLoudness>,
+    trailing_silence: f64,
+) -> (TransitionPlan, Option<BeatWait>) {
+    let mut plan = TransitionPlan::from_spec(
+        AutoMixMode::SmoothLong,
+        spec,
+        head_entry_offset,
+        loudness,
+        trailing_silence,
+    );
+    let Some(grid) = wait_grid.filter(BeatGrid::is_reliable) else {
+        plan.fallback_reason = Some("beat_unavailable");
+        return (plan, None);
+    };
+    let Some(next) = next_analysis.filter(|analysis| analysis.is_reliable()) else {
+        plan.fallback_reason = Some("beat_unavailable");
+        return (plan, None);
+    };
+    let long_entry = if grid.has_reliable_downbeat() {
+        next.phrase_entry_offset().0
+    } else {
+        next.beat_entry_offset()
+    };
+    if let Some(overlap) = tempo_compatible_overlap_secs(
+        grid.bpm,
+        next.bpm,
+        spec.overlap_target,
+        SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS,
+    ) {
+        let capped = overlap + 0.05 < spec.overlap_target;
+        plan = plan.with_overlap(overlap, spec.min_overlap, long_entry);
+        if capped {
+            plan.fallback_reason = Some("tempo_capped_long_blend");
+        }
+        return (plan, Some(BeatWait::LongBlend { grid }));
+    }
+    let quick_spec = AutoMixMode::BeatQuick.spec();
+    if let Some(overlap) = tempo_compatible_overlap_secs(
+        grid.bpm,
+        next.bpm,
+        quick_spec.overlap_target,
+        quick_spec.min_overlap,
+    ) {
+        let quick_entry = next.beat_entry_offset();
+        let mut quick_plan = TransitionPlan::from_spec(
+            AutoMixMode::BeatQuick,
+            quick_spec,
+            quick_entry,
+            loudness,
+            trailing_silence,
+        )
+        .with_overlap(overlap, quick_spec.min_overlap, quick_entry);
+        quick_plan.fallback_reason = Some("tempo_fallback_to_beat_quick");
+        return (
+            quick_plan,
+            Some(BeatWait::Beat {
+                grid,
+                min_overlap: quick_spec.min_overlap,
+            }),
+        );
+    }
+    (
+        TransitionPlan::continuous_tail_cut(
+            head_entry_offset,
+            loudness,
+            trailing_silence,
+            "tempo_incompatible",
+        ),
+        None,
+    )
 }
 
 async fn run_controller(
@@ -1908,6 +2047,22 @@ async fn run_controller(
             .filter(|b| b.is_reliable())
             .map(|b| b.bpm);
         match mode {
+            AutoMixMode::SmoothLong => {
+                let wait_grid = current_analysis
+                    .as_deref()
+                    .and_then(|analysis| select_wait_grid(analysis, tail_grid))
+                    .map(|(grid, _)| grid);
+                let (long_plan, long_wait) = plan_smooth_long_transition(
+                    spec,
+                    wait_grid,
+                    next_analysis.as_deref(),
+                    head_entry_offset,
+                    loudness,
+                    trailing_silence,
+                );
+                plan = long_plan;
+                wait_beat = long_wait;
+            }
             AutoMixMode::Beat | AutoMixMode::BeatQuick => {
                 let entry = plan_beat_aligned_entry(
                     current_analysis.as_deref(),
@@ -2210,6 +2365,17 @@ fn log_transition_plan(
             "phrase stride={stride} grid {:.1}BPM downbeat {} conf {:.2}",
             grid.bpm, grid.downbeat_index, grid.downbeat_confidence
         ),
+        Some(BeatWait::LongBlend { grid }) => {
+            let boundary = if grid.has_reliable_downbeat() {
+                "downbeat"
+            } else {
+                "beat"
+            };
+            format!(
+                "long_blend {boundary} grid {:.1}BPM downbeat {} conf {:.2}",
+                grid.bpm, grid.downbeat_index, grid.downbeat_confidence
+            )
+        }
         Some(BeatWait::CutBeat(grid)) => format!(
             "cut_beat grid {:.1}BPM conf {:.2}",
             grid.bpm, grid.confidence
@@ -2313,6 +2479,25 @@ async fn finish_controller_wait(
                         plan.min_overlap,
                     );
                     if beat_target.is_none() && audible_remaining <= plan.overlap_target {
+                        break;
+                    }
+                }
+                if let Some(target) = beat_target {
+                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                        break;
+                    }
+                }
+            }
+            Some(BeatWait::LongBlend { grid }) => {
+                if beat_target.is_none() {
+                    beat_target = long_blend_start_target(
+                        grid,
+                        position,
+                        audible_remaining,
+                        plan.overlap_target,
+                        plan.min_overlap,
+                    );
+                    if beat_target.is_none() && audible_remaining <= plan.overlap_target + 0.01 {
                         break;
                     }
                 }
@@ -3527,6 +3712,7 @@ mod tests {
     #[test]
     fn analysis_paths_match_mode_requirements() {
         for mode in [
+            AutoMixMode::SmoothLong,
             AutoMixMode::Beat,
             AutoMixMode::BeatQuick,
             AutoMixMode::BeatPhrase,
@@ -3557,7 +3743,6 @@ mod tests {
             AutoMixMode::Smooth,
             AutoMixMode::SmoothShort,
             AutoMixMode::SmoothNatural,
-            AutoMixMode::SmoothLong,
             AutoMixMode::Off,
         ] {
             assert!(analysis_paths_for_mode(mode, Some("/a.mp3"), "/b.mp3").is_empty());
@@ -3705,11 +3890,12 @@ mod tests {
         );
         assert_close(
             AutoMixMode::SmoothLong.arm_window_secs(),
-            12.0,
+            SMOOTH_LONG_ARM_WINDOW_SECS,
             1e-9,
             "long",
         );
-        assert!(!AutoMixMode::SmoothLong.needs_next_beat_analysis());
+        assert!(AutoMixMode::SmoothLong.uses_current_beat_grid());
+        assert!(AutoMixMode::SmoothLong.needs_next_beat_analysis());
         assert_close(
             AutoMixMode::FilterFast.arm_window_secs(),
             2.4,
@@ -4018,6 +4204,10 @@ mod tests {
             analysis_paths_for_mode(AutoMixMode::FilterFast, Some("a.flac"), "b.flac"),
             vec!["b.flac".to_string()]
         );
+        assert_eq!(
+            analysis_paths_for_mode(AutoMixMode::SmoothLong, Some("a.flac"), "b.flac"),
+            vec!["a.flac".to_string(), "b.flac".to_string()]
+        );
         assert!(
             analysis_paths_for_mode(AutoMixMode::SmoothNatural, Some("a.flac"), "b.flac")
                 .is_empty()
@@ -4072,6 +4262,130 @@ mod tests {
             ..current.clone()
         };
         assert!(plan_beat_aligned_entry(Some(&weak_current), None, Some(&next), 0.0).is_none());
+    }
+
+    #[test]
+    fn long_blend_start_target_prefers_musical_boundary_near_target() {
+        let grid = BeatGrid {
+            bpm: 120.0,
+            beat_phase: 0.0,
+            confidence: 0.5,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        // 120 BPM、强拍每 2s 一次：剩余 20s、目标 12s 时理想起融点为 position+8s；
+        // 8.0s 恰为小节强拍（position=0, remaining=20 -> 8s）。
+        let target = long_blend_start_target(&grid, 0.0, 20.0, 12.0, 1.0).expect("target");
+        assert_close(target, 8.0, 1e-9, "exact bar boundary");
+        // 进入 16s 提前窗口后，position=4.5、剩余 15.5s，理想点 8.0s 本身是强拍，
+        // 起融后仍保留完整 12s 长融（过渡在可听曲尾前约 1s 完成）。
+        let target = long_blend_start_target(&grid, 4.5, 15.5, 12.0, 1.0).expect("window target");
+        assert_close(target, 8.0, 1e-9, "ideal in window");
+        // 已错过理想点（剩余 9s < 目标 12s）：取截止前下一个强拍（position=13.2 -> 14.0）。
+        let target = long_blend_start_target(&grid, 13.2, 9.0, 12.0, 1.0).expect("next bar");
+        assert_close(target, 14.0, 1e-9, "late next downbeat");
+        // 剩余不足最小重叠：无法形成有效过渡。
+        assert!(long_blend_start_target(&grid, 0.0, 0.5, 12.0, 1.0).is_none());
+        // 无可靠强拍时退到普通拍点边界（每 0.5s 一拍）。
+        let beat_only = BeatGrid {
+            downbeat_confidence: 0.0,
+            ..grid
+        };
+        let target =
+            long_blend_start_target(&beat_only, 0.0, 20.0, 12.0, 1.0).expect("beat target");
+        assert_close(target, 8.0, 1e-9, "beat boundary");
+        // 网格不可靠则不等待。
+        let weak = BeatGrid {
+            confidence: 0.0,
+            ..grid
+        };
+        assert!(long_blend_start_target(&weak, 0.0, 20.0, 12.0, 1.0).is_none());
+    }
+
+    #[test]
+    fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
+        let spec = AutoMixMode::SmoothLong.spec();
+        let grid = BeatGrid {
+            bpm: 120.0,
+            beat_phase: 0.0,
+            confidence: 0.5,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+        let make_next = |bpm: f64| TrackAnalysis {
+            bpm,
+            confidence: 0.5,
+            beat_phase: 0.25,
+            first_audible: 0.5,
+            strong_entry: 0.5,
+            downbeat_index: 0,
+            downbeat_confidence: 0.5,
+        };
+
+        // 同速：完整 12s 乐句对齐长融，不降级。
+        let same = make_next(120.0);
+        let (plan, wait) =
+            plan_smooth_long_transition(spec, Some(grid), Some(&same), 0.5, None, 0.0);
+        assert_eq!(plan.mode, AutoMixMode::SmoothLong);
+        assert_eq!(plan.direction, TransitionDirection::Continuous);
+        assert_eq!(plan.fallback_reason, None);
+        assert_close(
+            plan.overlap_target,
+            SMOOTH_LONG_OVERLAP_SECS,
+            1e-9,
+            "full long",
+        );
+        assert_close(
+            plan.start_offset_b,
+            same.phrase_entry_offset().0,
+            1e-9,
+            "phrase entry",
+        );
+        assert!(matches!(wait, Some(BeatWait::LongBlend { .. })));
+
+        // 2.5% 曲速差：12s 超出 1/4 拍漂移上限，自动收紧为相位安全长融（约 5s）。
+        let close = make_next(123.0);
+        let (plan, wait) =
+            plan_smooth_long_transition(spec, Some(grid), Some(&close), 0.5, None, 0.0);
+        assert_eq!(plan.mode, AutoMixMode::SmoothLong);
+        assert_eq!(plan.fallback_reason, Some("tempo_capped_long_blend"));
+        assert!(plan.overlap_target >= SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS);
+        assert!(plan.overlap_target < SMOOTH_LONG_OVERLAP_SECS);
+        assert!(matches!(wait, Some(BeatWait::LongBlend { .. })));
+
+        // 5% 曲速差：长融安全窗口不足 3s，降级到 2-2 强拍快接。
+        let quick = make_next(126.0);
+        let (plan, wait) =
+            plan_smooth_long_transition(spec, Some(grid), Some(&quick), 0.5, None, 0.0);
+        assert_eq!(plan.mode, AutoMixMode::BeatQuick);
+        assert_eq!(plan.direction, TransitionDirection::Continuous);
+        assert_eq!(plan.shape, TransitionShape::EqualPowerCrossfade);
+        assert_eq!(plan.fallback_reason, Some("tempo_fallback_to_beat_quick"));
+        assert!(plan.overlap_target >= 2.0 && plan.overlap_target < 3.0);
+        assert!(matches!(wait, Some(BeatWait::Beat { .. })));
+
+        // 20% 曲速差：连 2s 拍点叠合都不安全，退到曲尾 0.3s 连续微切，绝不静默断层。
+        let far = make_next(150.0);
+        let (plan, wait) =
+            plan_smooth_long_transition(spec, Some(grid), Some(&far), 0.5, None, 0.0);
+        assert_eq!(plan.mode, AutoMixMode::CutBeat);
+        assert_eq!(plan.direction, TransitionDirection::Continuous);
+        assert_eq!(plan.fallback_reason, Some("tempo_incompatible"));
+        assert_close(plan.overlap_target, CUT_BEAT_OVERLAP_SECS, 1e-9, "tail cut");
+        assert!(wait.is_none());
+
+        // 无可靠拍点（如慢歌/纯氛围）：保留 12s 连续长融，从首个可听点进入并标记原因。
+        let (plan, wait) = plan_smooth_long_transition(spec, None, Some(&same), 0.5, None, 0.0);
+        assert_eq!(plan.mode, AutoMixMode::SmoothLong);
+        assert_eq!(plan.fallback_reason, Some("beat_unavailable"));
+        assert_close(
+            plan.overlap_target,
+            SMOOTH_LONG_OVERLAP_SECS,
+            1e-9,
+            "blind long",
+        );
+        assert_close(plan.start_offset_b, 0.5, 1e-9, "first audible");
+        assert!(wait.is_none());
     }
 
     #[test]

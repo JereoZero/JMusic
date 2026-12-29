@@ -87,7 +87,7 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     await waitFor(() => expect(mockSetAutoMixMode).toHaveBeenCalledWith('smooth_long'))
     await waitFor(() => expect(usePlayerStore.getState().automixMode).toBe('smooth_long'))
     expect(screen.getByText('柔滑 · 1-4 长融')).toBeInTheDocument()
-    expect(screen.getByText(/约 12 秒等功率长交叉/)).toBeInTheDocument()
+    expect(screen.getByText(/拍点\/乐句对齐的约 12 秒等功率长融/)).toBeInTheDocument()
   })
 
   it('切换到节拍/滤波/切点家族时选中默认档位并刷新细分按钮', async () => {
