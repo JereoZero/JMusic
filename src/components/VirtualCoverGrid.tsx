@@ -13,6 +13,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { cn } from '../utils/cn'
 import { animateElasticScroll } from '../utils/elasticScroll'
 import { useViewActive } from '../app/viewActivity'
+import { GRID_NEIGHBOR_MOTION, computeGridNeighborStrength } from '../utils/gridNeighborHover'
 
 /** 卡片封面下方文字区的固定占位高度（两行标题 + 一行副标题 + 间距），保证虚拟行等高 */
 // 封面下方文字区高度：需容纳 10px 间距 + 两行标题（36px）+ 曲目数/副标题下沿，
@@ -90,6 +91,103 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     const scrollRef = useRef<HTMLDivElement>(null)
     const [viewport, setViewport] = useState({ width: 0, height: 0 })
     const viewActive = useViewActive()
+
+    // 网格近邻 hover：直接用 rAF 写卡片封面的内联 scale / translate / filter / box-shadow，
+    // 不经过 React 状态，指针在网格上滑动时不会触发卡片重渲染或布局重排。
+    const neighborPointerRef = useRef({ x: 0, y: 0 })
+    const neighborRafRef = useRef<number | null>(null)
+    const neighborStyledRef = useRef<Set<HTMLElement>>(new Set())
+    const reorderActiveRef = useRef(Boolean(reorderPreview))
+    reorderActiveRef.current = Boolean(reorderPreview)
+
+    const clearNeighborCoverStyle = (el: HTMLElement) => {
+      el.style.removeProperty('scale')
+      el.style.removeProperty('translate')
+      el.style.removeProperty('filter')
+      el.style.removeProperty('box-shadow')
+    }
+
+    const resetNeighborHover = useCallback(() => {
+      if (neighborRafRef.current !== null) {
+        cancelAnimationFrame(neighborRafRef.current)
+        neighborRafRef.current = null
+      }
+      neighborStyledRef.current.forEach(clearNeighborCoverStyle)
+      neighborStyledRef.current.clear()
+    }, [])
+
+    const applyNeighborHover = useCallback(() => {
+      const scroller = scrollRef.current
+      if (!scroller || reorderActiveRef.current) return
+      const motion = GRID_NEIGHBOR_MOTION
+      const pointer = neighborPointerRef.current
+      const styled = neighborStyledRef.current
+      const covers = scroller.querySelectorAll<HTMLElement>('.grid-neighbor-cover')
+      const seen = new Set<HTMLElement>()
+      covers.forEach((el) => {
+        const rect = el.getBoundingClientRect()
+        if (rect.width <= 0 || rect.height <= 0) return
+        const dx = pointer.x - (rect.left + rect.width / 2)
+        const dy = pointer.y - (rect.top + rect.height / 2)
+        const strength = computeGridNeighborStrength(
+          Math.hypot(dx, dy),
+          Math.max(rect.width, rect.height),
+          motion.radius
+        )
+        if (strength === 0) {
+          if (styled.has(el)) {
+            clearNeighborCoverStyle(el)
+            styled.delete(el)
+          }
+          return
+        }
+        seen.add(el)
+        styled.add(el)
+        el.style.scale = (1 + (motion.peakScale - 1) * strength).toFixed(4)
+        el.style.translate = `0 ${(-motion.liftPx * strength).toFixed(2)}px`
+        el.style.filter =
+          motion.brightness > 0
+            ? `brightness(${(1 + motion.brightness * strength).toFixed(3)})`
+            : ''
+        el.style.boxShadow = `0 ${(12 + 8 * strength).toFixed(1)}px ${(28 + 12 * strength).toFixed(1)}px -18px rgba(0, 0, 0, ${(0.85 - 0.05 * strength).toFixed(2)})`
+      })
+      styled.forEach((el) => {
+        if (seen.has(el)) return
+        clearNeighborCoverStyle(el)
+        styled.delete(el)
+      })
+    }, [])
+
+    const handleGridPointerMove = useCallback(
+      (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.pointerType === 'touch') return
+        if (reorderActiveRef.current) return
+        if (document.documentElement.classList.contains('low-performance')) return
+        if (
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ) {
+          return
+        }
+        neighborPointerRef.current = { x: event.clientX, y: event.clientY }
+        if (neighborRafRef.current !== null) return
+        neighborRafRef.current = requestAnimationFrame(() => {
+          neighborRafRef.current = null
+          applyNeighborHover()
+        })
+      },
+      [applyNeighborHover]
+    )
+
+    useEffect(() => {
+      if (reorderPreview) resetNeighborHover()
+    }, [reorderPreview, resetNeighborHover])
+
+    useEffect(() => {
+      if (!viewActive) resetNeighborHover()
+    }, [viewActive, resetNeighborHover])
+
+    useEffect(() => resetNeighborHover, [resetNeighborHover])
 
     useLayoutEffect(() => {
       const el = scrollRef.current
@@ -296,6 +394,9 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         role="list"
         aria-label={ariaLabel}
         data-virtual-cover-grid
+        onPointerMove={handleGridPointerMove}
+        onPointerLeave={resetNeighborHover}
+        onScroll={resetNeighborHover}
         className={cn(
           'flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
           className

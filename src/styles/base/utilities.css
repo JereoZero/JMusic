@@ -34,6 +34,18 @@
   transition-duration: var(--dock-enter-duration);
 }
 
+/* 网格近邻 hover：由 VirtualCoverGrid 按指针距离直接写内联 scale / translate / filter / box-shadow。
+   内联值优先级高于 :hover 单卡缩放；过渡保持短而连续，避免多卡跟随指针时拖尾。 */
+.grid-neighbor-cover {
+  transition:
+    scale 160ms var(--md-ease-gravity),
+    translate 160ms var(--md-ease-gravity),
+    filter 180ms ease,
+    box-shadow 220ms var(--md-ease-gravity),
+    border-color 220ms ease;
+  will-change: scale, translate;
+}
+
 .dock-hover-scale:not(:disabled):active,
 .group:active .dock-hover-group-scale,
 .group\/logo:active .dock-hover-group-scale {
