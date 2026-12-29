@@ -33,7 +33,11 @@ import {
 import { writeStorageString } from '../utils/storage'
 import { buildFlatLyricsPalette } from '../utils/lyricsPalette'
 import { calmLyricsAccent, calmLyricsSecondaryAccent } from '../utils/lyricsAccent'
-import { type ImmersiveLyricsStyle, getImmersiveLyricsStyleNumber } from '../utils/lyricsStyle'
+import {
+  type ImmersiveLyricsStyle,
+  IMMERSIVE_STYLE_OPTIONS,
+  getImmersiveLyricsStyleNumber,
+} from '../utils/lyricsStyle'
 import { DEFAULT_COLOR_TRANSITION_MS } from '../hooks/useSmoothedColor'
 import LyricsWindowsImmersive from '../components/player/LyricsWindowsImmersive'
 import LyricsFlatImmersive from '../components/player/LyricsFlatImmersive'
@@ -392,7 +396,8 @@ export default function LyricsView({
       e.preventDefault()
       e.stopPropagation()
       const MENU_W = 236
-      const MENU_H = isImmersiveRef.current ? 204 : 176
+      const MENU_H =
+        (isImmersiveRef.current ? 204 : 176) + (IMMERSIVE_STYLE_OPTIONS.length > 2 ? 40 : 0)
       setFontMenu({
         x: Math.max(8, Math.min(e.clientX, window.innerWidth - MENU_W - 8)),
         y: Math.max(8, Math.min(e.clientY, window.innerHeight - MENU_H - 8)),

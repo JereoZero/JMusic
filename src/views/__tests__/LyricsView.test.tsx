@@ -409,6 +409,31 @@ describe('LyricsView', () => {
     localStorage.removeItem('jlocal:lyrics-font-size')
   })
 
+  it('普通歌词页右键菜单与全屏歌词共用同一 B3 布局', async () => {
+    render(<LyricsView onClose={() => {}} />)
+    const secondLine = await screen.findByText('这是第二句歌词')
+    fireEvent.contextMenu(secondLine.closest('[data-line-index]') as HTMLElement)
+    const dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+    expect(dialog).toHaveClass('w-[228px]', 'rounded-[16px]')
+    expect(dialog.querySelector('[role="menuitem"]')?.textContent).toContain('进入全屏歌词')
+    const styleGroup = dialog.querySelector(
+      '[role="group"][aria-label="切换歌词样式"]'
+    ) as HTMLElement
+    expect(styleGroup).toBeInTheDocument()
+    expect(styleGroup.querySelectorAll('[role="menuitemradio"]')).toHaveLength(
+      IS_PRO_EDITION ? 9 : 2
+    )
+    if (IS_PRO_EDITION) {
+      expect(styleGroup).toHaveClass('flex-wrap')
+    } else {
+      expect(styleGroup).not.toHaveClass('flex-wrap')
+    }
+    expect(screen.getByRole('button', { name: '减小歌词字号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '增大歌词字号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /歌词提前/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /歌词延后/ })).toBeInTheDocument()
+  })
+
   it('普通歌词右上角全屏按钮与上、右边界保持等距', async () => {
     render(<LyricsView onClose={() => {}} />)
     await screen.findByText('这是第一句歌词')
@@ -842,6 +867,12 @@ describe('LyricsView', () => {
       ) as HTMLElement
       expect(styleGroup).toHaveClass('flex', 'items-center', 'gap-0.5')
       expect(styleGroup).not.toHaveClass('grid-cols-2')
+      if (IS_PRO_EDITION) {
+        expect(styleGroup).toHaveClass('flex-wrap')
+        expect(styleButtons.every((btn) => btn.classList.contains('flex-1'))).toBe(true)
+      } else {
+        expect(styleGroup).not.toHaveClass('flex-wrap')
+      }
       expect(dialog.textContent).toContain('歌词样式')
       expect(dialog.textContent).not.toContain('开发中')
       expect(styleButtons.map((btn) => btn.getAttribute('aria-label'))).toEqual(
