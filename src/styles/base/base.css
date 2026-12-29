@@ -701,10 +701,6 @@ html.mini-mode body {
 }
 
 /* Mini 窗口缩放：悬停热区不显示缩放光标，只有按住拖动（hook 写入 data-mini-resize-cursor）时才切换 */
-html[data-mini-resize-cursor='e'],
-html[data-mini-resize-cursor='e'] * {
-  cursor: ew-resize !important;
-}
 html[data-mini-resize-cursor='se'],
 html[data-mini-resize-cursor='se'] * {
   cursor: nwse-resize !important;
