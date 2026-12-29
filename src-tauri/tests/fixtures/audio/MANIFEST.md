@@ -286,7 +286,7 @@ ffmpeg -hide_banner -loglevel error `
 
 | 文件 | 字节 | 属性（FFprobe 9.1 实测） | 项目解码输出 | SHA-256 |
 |---|---:|---|---|---|
-| `vorbis_2s.ogg` | 13468 | Vorbis 44100Hz 2ch，ffprobe 2.000s | 声明/完整解码 88640 帧（2.00998s；含 Vorbis 尾部 440 帧，属审计中 Vorbis 多 440 帧的 P2 项，本次 seek 对齐以完整解码为基准） | `1f637b70d27ad120ddb6a3bcfc128e43784a018ad4024358a12cb41fe013b9b2` |
+| `vorbis_2s.ogg` | 13468 | Vorbis 44100Hz 2ch，ffprobe 2.000s | 声明/完整解码 88200 帧（2.000s；第 15 节已按末页 granule 裁剪编码器尾部 440 帧 padding） | `1f637b70d27ad120ddb6a3bcfc128e43784a018ad4024358a12cb41fe013b9b2` |
 
 - 其余 seek 回归沿用现有夹具：`mp3_gapless_vbr.mp3`、`mp3_vbr_noxing.mp3`、`m4a_aac_gapless.m4a`、`hi_rate_aac_96.m4a`、`aac.m4a`、`vorbis.oga`、`tone1_5.opus`、`stereo.opus`、`multi_channel_51.opus`。
 - 回归断言：`dsd_decoder::tests::{mp3,vorbis,aac,opus}_seek_matches_full_decode_after_*_preroll`，在 0%、12.5%、50%、95%、末帧位置 seek 后，与完整解码同位置输出比较前 4096 帧 RMS（MP3/Vorbis/AAC 阈值 1e-4，Opus 阈值 2e-3）。
@@ -339,3 +339,27 @@ ffmpeg -hide_banner -loglevel error `
 | `tag_aiff_text.aiff` | 8914 | AIFF PCM s16be 22050Hz mono 0.200000s（含 NAME/AUTH 文本块） | 4410 / 4410 帧，完整解码后空块无报错 | `6048a7cb9dbe3d1f4c0f1e318d74905355d4cccb1be4ea864853d088c94ee4cd` |
 
 - 回归断言：`aiff_scan::tests::reads_comm_sample_frames_from_aiff_fixtures`、`aiff_scan::tests::rejects_non_aiff_and_truncated_headers`、`dsd_decoder::tests::aiff_duration_matches_comm_chunk_and_ends_cleanly`（完整解码 + 到 EOF 无报错 + seek 到末尾的累计帧数等于 COMM 帧数），以及既有 `dsd_decoder::tests::symphonia_decodes_aiff_fixture`。
+
+## 17. 基础格式 P2 ADTS AAC 时长口径回归（2026-12-29）
+
+- 用途：回归裸 ADTS AAC（`.aac`）元数据时长与解码器输出帧数不一致的问题。审计中 2s 的 `base_aac.aac` 旧行为：lofty 元数据时长 2.105s，实际 88 个 ADTS 帧 × 1024 = 90112 帧、44100Hz 解码 2.043356s；截断的 `trunc_aac.aac` 旧行为：lofty 元数据 0.096s，实际只解码 3 个完整帧 = 3072 帧 = 0.069660s。
+- 根因（高置信度，FFprobe/FFmpeg 9.1 实测 + 夹具字节扫描 + Symphonia `symphonia-codec-aac/src/adts.rs` 源码）：裸 ADTS 流没有容器级的 priming/padding 元数据（M4A 的 gapless 由 MP4 edit list 给出，不能套用到裸流）；lofty 的 AAC 属性按时长/码率估算，Symphonia `AdtsReader::approximate_frame_count` 对可 seek 文件只采样 4 个位置的平均帧长来估算 `n_frames`，并在读到末尾后抛 EOF。FFprobe 对 raw ADTS 的 format duration 同样按码率估算（2.086458s），不是帧级精确值；按 ADTS 包计数为 88 包，每包 1024/44100s，末包时间戳 2.020136s 加一帧为 2.043356s。
+- 口径决策：裸 ADTS AAC 以「完整 ADTS 帧数 × 每帧 1024 × (raw_data_block 数) / ADTS 头部采样率」为唯一时长口径，与 Symphonia/FFmpeg 对裸 ADTS 的实际解码输出帧数一致；不做固定 1024 帧 priming 裁剪（裸流没有权威的编码延迟字段，FFmpeg 对同一裸流也输出 88×1024 帧；M4A 才按 edit list 裁剪）。截断的末尾帧不计入，已解析的完整帧仍然有效。
+- 实现：新增共享纯 Rust `src-tauri/src/adts_scan.rs`（`scan_adts_path`、`adts_duration_seconds`）：校验 ADTS syncword/layer/sample rate index、CRC 存在时 7/9 字节头部长度、帧长、raw_data_block 数；跳过开头 ID3v2，按帧长顺序跳过载荷只读头部（不读整首音频），末尾不完整帧/非 ADTS 尾部标签/中途采样率变化处停止；`metadata.rs` 对 `.aac` 扩展名用扫描结果覆盖 lofty 时长；`DsdDecoder` 对 AAC 轨道且扫描结果为 `Some`（M4A 魔数不是 ADTS，返回 `None`）时用 `total_samples` 覆盖 Symphonia 估算 `n_frames`，并启用 `symphonia_end_cap` 在完整帧输出后返回空块，避免尾部 EOF 报错。标准版与 Pro 共用该扫描器、元数据入口和解码器。
+- 夹具清单（FFmpeg 9.1-essentials 生成）：
+  - `adts_2s.aac` 生成命令（输出路径替换为入库夹具路径；编码器会写自身版本字符串，SHA-256 以入库文件为准）：
+
+```powershell
+ffmpeg -hide_banner -loglevel error -y `
+  -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t)|0.25*sin(2*PI*660*t):s=44100:d=2:c=stereo" `
+  -c:a aac -b:a 160k -map_metadata -1 -fflags +bitexact -flags:a +bitexact adts_2s.aac
+```
+
+  - `trunc_adts.aac` 为 `adts_2s.aac` 的前 1500 字节（3 个完整帧后第 4 帧截断，等价复现 `trunc_aac.aac` 审计行为）。
+
+| 文件 | 字节 | 属性（FFprobe 9.1 / ADTS 帧扫描实测） | 修复后项目输出 | SHA-256 |
+|---|---:|---|---|---|
+| `adts_2s.aac` | 41321 | AAC-LC 44100Hz 2ch；FFprobe 88 包、format duration 2.086458s（码率估算）；ADTS 扫描 88 完整帧、无 CRC、每帧 1024 采样 | 声明/完整解码 90112 帧 = 2.043356s；完整解码后空块无报错 | `0e0ff2d38146f0fa7e2f68c60561c98be4e18fccb2aa36cbc985c90f9828ce52` |
+| `trunc_adts.aac` | 1500 | 前 3 个完整帧 + 第 4 帧头部残缺；扫描 3 完整帧 = 3072 采样 | 声明/完整解码 3072 帧 = 0.069660s；完整解码后空块无报错；元数据 0.069660s | `d59ba331c786b67a717bbed91b959cf47eccc08a3fff3ff8d9ec5c5395331f52` |
+
+- 回归断言：`adts_scan::tests::parses_adts_headers_with_and_without_crc`、`adts_scan::tests::skips_incomplete_trailing_frame_and_leading_id3v2`、`adts_scan::tests::scans_adts_fixture_with_exact_frame_count`、`metadata::tests::adts_aac_metadata_duration_matches_complete_frames`、`dsd_decoder::tests::adts_duration_matches_complete_frames_and_ends_cleanly`，以及 `dsd_decoder::tests::aac_seek_matches_full_decode_after_mdct_preroll`（已加入 `adts_2s.aac`）。

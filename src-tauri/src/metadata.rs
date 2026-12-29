@@ -111,6 +111,13 @@ impl MetadataExtractor {
             if let Some(exact) = crate::mp3_scan::mp3_duration_seconds(path) {
                 duration = exact;
             }
+        } else if extension == "aac" {
+            // 裸 ADTS AAC 没有容器级时长/priming 元数据：lofty 按字节/码率估算（2s 文件报
+            // 2.105s），Symphonia 只采样 4 个点的平均帧长估算 n_frames；按完整 ADTS 帧扫描
+            // 得到与解码器一致的 帧数×1024/sample_rate 时长。截断帧不计入。
+            if let Some(exact) = crate::adts_scan::adts_duration_seconds(path) {
+                duration = exact;
+            }
         } else if matches!(extension.as_str(), "m4a" | "alac") {
             // AAC M4A 以 edit list 的播放段（扣除 priming/尾部填充）为准；lofty 读到的是
             // mdhd 原始时长（2.000s 的 AAC 会报 2.043s）。ALAC 的 edit list 起点为 0 且
@@ -987,6 +994,32 @@ mod tests {
             (gapless.duration - 2.0).abs() < 1e-6,
             "gapless MP3 duration {} != 2.0",
             gapless.duration
+        );
+    }
+
+    #[test]
+    fn adts_aac_metadata_duration_matches_complete_frames() {
+        let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio");
+        let metadata =
+            MetadataExtractor::extract_blocking(fixture_dir.join("adts_2s.aac").to_str().unwrap())
+                .expect("ADTS AAC metadata");
+        let expected = 88.0 * 1024.0 / 44_100.0;
+        assert!(
+            (metadata.duration - expected).abs() < 1e-6,
+            "ADTS duration {} != {expected}",
+            metadata.duration
+        );
+
+        // 截断的 ADTS 只统计 3 个完整帧（末尾不完整帧不计入），与解码器输出 3072 帧一致。
+        let truncated = MetadataExtractor::extract_blocking(
+            fixture_dir.join("trunc_adts.aac").to_str().unwrap(),
+        )
+        .expect("truncated ADTS AAC metadata");
+        let expected_truncated = 3.0 * 1024.0 / 44_100.0;
+        assert!(
+            (truncated.duration - expected_truncated).abs() < 1e-6,
+            "truncated ADTS duration {} != {expected_truncated}",
+            truncated.duration
         );
     }
 

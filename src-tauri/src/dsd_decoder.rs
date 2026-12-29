@@ -301,6 +301,11 @@ impl DsdDecoder {
             track.codec_params.extra_data.as_deref(),
         );
         let aiff_frames = crate::aiff_scan::scan_aiff_sample_frames(std::path::Path::new(path));
+        // 裸 ADTS AAC：Symphonia 的 n_frames 是 4 点平均帧长估算，lofty 时长也按码率估算；
+        // 只在内容确实是 ADTS 帧时启用（M4A/M4B 会返回 None），与 metadata.rs 共用同一扫描器。
+        let adts_scan = (track.codec_params.codec == CODEC_TYPE_AAC)
+            .then(|| crate::adts_scan::scan_adts_path(std::path::Path::new(path)))
+            .flatten();
         let input_frames = if track.codec_params.codec == CODEC_TYPE_MP3 {
             // 没有 Xing/Info/VBRI 的 MP3 由 Symphonia 用开头 16 帧估算总帧数，VBR 文件会
             // 严重偏小；用真实 MPEG 帧扫描结果覆盖。带信息头的文件继续信任 Symphonia
@@ -324,6 +329,10 @@ impl DsdDecoder {
             // （含 8 字节 offset/blockSize）当作纯音频长度，导致 n_frames 偏大并在真实
             // 末尾之后继续读取出错。输出同样由 symphonia_end_cap 按此处帧数截断收尾。
             frames
+        } else if let Some(scan) = adts_scan {
+            // ADTS 每帧固定输出 1024 × raw_data_block 个采样；按完整帧数计算的采样数
+            // 与解码器输出一致（末尾不完整帧被忽略），并覆盖 Symphonia 的估算 n_frames。
+            scan.total_samples
         } else {
             track
                 .codec_params
@@ -470,7 +479,9 @@ impl DsdDecoder {
             .map_err(|_| DsdDecoderError::FrameIndexOverflow)?;
         let symphonia_end_cap = if !is_dsd
             && !is_opus
-            && (track.codec_params.codec == CODEC_TYPE_VORBIS || aiff_frames.is_some())
+            && (track.codec_params.codec == CODEC_TYPE_VORBIS
+                || aiff_frames.is_some()
+                || adts_scan.is_some())
         {
             Some(num_frames)
         } else {
@@ -1031,8 +1042,45 @@ mod tests {
     }
 
     #[test]
+    fn adts_duration_matches_complete_frames_and_ends_cleanly() {
+        for (fixture, expected_frames) in [
+            ("adts_2s.aac", 88usize * 1024),
+            ("trunc_adts.aac", 3 * 1024),
+        ] {
+            let path = fixture_path(fixture);
+            let mut decoder = DsdDecoder::new(&path).expect("open ADTS fixture");
+            assert_eq!(decoder.sample_rate(), 44_100, "{fixture} sample rate");
+            assert_eq!(
+                decoder.num_frames(),
+                expected_frames,
+                "{fixture} declared frames"
+            );
+
+            let mut decoded = 0usize;
+            while decoded < expected_frames {
+                let chunk = decoder.decode().expect("decode ADTS fixture");
+                assert!(
+                    !chunk.is_empty(),
+                    "{fixture} ended before all complete frames: {decoded} < {expected_frames}"
+                );
+                decoded += chunk.len();
+            }
+            assert_eq!(decoded, expected_frames, "{fixture} decoded frames");
+            assert!(
+                decoder.decode().expect("decode past ADTS end").is_empty(),
+                "{fixture} should end cleanly without reading EOF"
+            );
+        }
+    }
+
+    #[test]
     fn aac_seek_matches_full_decode_after_mdct_preroll() {
-        for fixture in ["m4a_aac_gapless.m4a", "hi_rate_aac_96.m4a", "aac.m4a"] {
+        for fixture in [
+            "m4a_aac_gapless.m4a",
+            "hi_rate_aac_96.m4a",
+            "aac.m4a",
+            "adts_2s.aac",
+        ] {
             assert_seek_matches_full_decode(
                 &fixture_path(fixture),
                 &[0.0, 0.125, 0.5, 0.95, 1.0],
