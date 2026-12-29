@@ -538,7 +538,8 @@ describe('LyricsView', () => {
     expect(document.querySelector('[data-lyrics-mode="normal"]')).not.toBeInTheDocument()
   })
 
-  it('Aura 模式读取标准版样式偏好，右键菜单可切换样式且「返回主界面」回到小窗', async () => {
+  // Pro 版把 apple-css 归一化为 6-1-1，本用例只覆盖标准/Aura 的 6-1 偏好。
+  it.runIf(!IS_PRO_EDITION)('Aura 模式读取标准版样式偏好，右键菜单可切换样式且「返回主界面」回到小窗', async () => {
     localStorage.setItem('jlocal:lyrics-immersive-style', 'apple-css')
     const onClose = vi.fn()
     try {
