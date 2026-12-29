@@ -630,7 +630,7 @@ function LyricsPane({
                           : 'transition-[color,transform,background-color] duration-300 ease-[cubic-bezier(0.2,0,0,1)]',
                         immersive
                           ? isCurrent
-                            ? 'lg-lyric-capsule text-white font-semibold border scale-[1.06]'
+                            ? 'lg-lyric-capsule text-white font-semibold border scale-[1.05]'
                             : isPast
                               ? 'text-white/[0.42] border border-transparent group-hover:border-white/[0.05]'
                               : 'text-white/[0.7] group-hover:bg-white/[0.045] border border-transparent'
@@ -644,10 +644,11 @@ function LyricsPane({
                         immersive && isCurrent
                           ? {
                               backgroundColor: accent16,
-                              backgroundImage: `radial-gradient(120% 150% at 8% 0%, rgba(255,255,255,0.3) 0%, rgba(255,255,255,0.06) 34%, transparent 58%), linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.055) 42%, rgba(255,255,255,0.1) 100%)`,
-                              borderColor: 'rgba(255,255,255,0.34)',
-                              boxShadow: `0 24px 54px -28px rgba(0,0,0,0.72), 0 0 50px -14px ${accentGlow}, inset 0 1.5px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.14)`,
-                              textShadow: `0 2px 20px rgba(0,0,0,0.3), 0 0 30px ${accentGlow}`,
+                              backgroundImage:
+                                'linear-gradient(180deg, rgba(255,255,255,0.11) 0%, rgba(255,255,255,0.035) 48%, rgba(255,255,255,0.06) 100%)',
+                              borderColor: 'rgba(255,255,255,0.2)',
+                              boxShadow: `0 12px 30px -24px rgba(0,0,0,0.55), 0 0 22px -16px ${accentGlow}, inset 0 1px 0 rgba(255,255,255,0.26)`,
+                              textShadow: `0 1px 10px rgba(0,0,0,0.2), 0 0 18px ${accentGlow}`,
                             }
                           : undefined
                       }
