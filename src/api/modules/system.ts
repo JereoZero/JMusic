@@ -27,6 +27,29 @@ export async function getAudioFormatCapabilities(): Promise<AudioFormatCapabilit
   return invokeApi<AudioFormatCapabilities>('get_audio_format_capabilities')
 }
 
+export interface ProFormatSwitchItem {
+  format: string
+  enabled: boolean
+}
+
+export interface ProFormatSwitchesResponse {
+  pro_formats: boolean
+  switches: ProFormatSwitchItem[]
+}
+
+/** 读取 Pro 扩展格式运行时开关（标准版返回 pro_formats=false 与空列表） */
+export async function getProFormatSwitches(): Promise<ProFormatSwitchesResponse> {
+  return invokeApi<ProFormatSwitchesResponse>('get_pro_format_switches')
+}
+
+/** 修改单个 Pro 扩展格式开关；后端持久化成功后返回完整开关状态 */
+export async function setProFormatSwitch(
+  formatId: string,
+  enabled: boolean
+): Promise<ProFormatSwitchesResponse> {
+  return invokeWriteApi<ProFormatSwitchesResponse>('set_pro_format_switch', { formatId, enabled })
+}
+
 export interface OutputDeviceInfo {
   id: string
   name: string

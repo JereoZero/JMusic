@@ -9,6 +9,7 @@ import Tooltip from '../Tooltip'
 import StandardHiddenFeatureSwitches, {
   HiddenFeatureSwitchRow,
 } from './StandardHiddenFeatureSwitches'
+import ProFormatSwitches from './ProFormatSwitches'
 import { SettingCard, SettingRow } from './index'
 import { IS_PRO_EDITION } from '../../config/edition'
 
@@ -79,7 +80,7 @@ export default function SettingsDebugTab({
               </h3>
               <p className="text-[11px] leading-relaxed text-zinc-400">
                 {
-                  '默认关闭。此开关只是显示/隐藏下方开发者选项的门，不改变内部子开关的当前状态与生效；关闭后平面主题、原生材质、液态玻璃主题等仍按子开关原状态工作。'
+                  '默认关闭。此开关只是显示/隐藏下方开发者选项的门，不改变内部子开关的当前状态与生效；关闭后平面主题、原生材质、液态玻璃主题与 Pro 扩展格式等仍按子开关原状态工作。'
                 }
               </p>
             </div>
@@ -169,6 +170,9 @@ export default function SettingsDebugTab({
                   />
                 )}
               </div>
+              {IS_PRO_EDITION && (
+                <ProFormatSwitches advancedSwitch={advancedSwitch} primaryColor={primaryColor} />
+              )}
             </div>
           )}
         </div>

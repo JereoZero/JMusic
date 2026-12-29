@@ -14,27 +14,51 @@ pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] = &[
 /// 需要外部转码处理的历史不支持格式列表（批量转码工具使用）。
 ///
 /// 注意：播放/曲库扫描是否支持应以 `is_library_audio_extension` 为准；
-/// Pro 构建会把 WMA / APE / TAK / MPC / WavPack / TTA 纳入正常曲库格式，不再自动隐藏。
-pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "tak", "mpc", "wv", "wvc", "tta"];
+/// Pro 构建会在运行时开关开启时把 WMA / APE / TAK / MPC / WavPack / TTA / MKA
+/// 与 AC-3 / E-AC-3 / DTS / DTS-HD 裸流纳入正常曲库格式，关闭开关或标准版仍按
+/// 不支持格式占位处理。
+pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &[
+    "wma", "ape", "tak", "mpc", "wv", "wvc", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
+];
 
 /// 不支持格式占位记录的固定字段值（扫描写入与升级迁移识别共用）。
 pub const UNSUPPORTED_PLACEHOLDER_ARTIST: &str = "无法播放";
 pub const UNSUPPORTED_PLACEHOLDER_ALBUM: &str = "不支持的格式";
 
-/// Pro 构建（`pro-formats`）额外纳入曲库扫描与播放的格式。
+/// 受 Pro 运行时开关控制的全部扩展名（含标准版永远关闭的 Pro 专属格式）。
 ///
+/// 与编译期 `pro-formats` 特性无关；用于入口校验与解码前的显式拒绝，避免
+/// Symphonia 等内建能力在开关关闭时绕过白名单。
+pub const PRO_GATED_AUDIO_EXTENSIONS: &[&str] = &[
+    "wma", "ape", "tak", "mpc", "wv", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
+];
+
+pub fn is_pro_gated_audio_extension(ext: &str) -> bool {
+    PRO_GATED_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
+}
+
+/// Pro 构建（`pro-formats`）可提供的额外曲库/播放格式全集。
+///
+/// 实际是否启用还要经过 `format_switches` 运行时开关（旧格式默认开，MKA 与裸流默认关）。
 /// 标准构建不编译 FFmpeg 后端，也不能在曲库/入口接受这些文件，仍按不支持处理。
 #[cfg(feature = "pro-formats")]
-pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &["wma", "ape", "tak", "mpc", "wv", "tta"];
+pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = PRO_GATED_AUDIO_EXTENSIONS;
 
 #[cfg(not(feature = "pro-formats"))]
 pub const PRO_LIBRARY_AUDIO_EXTENSIONS: &[&str] = &[];
+
+/// 该扩展名属于 Pro 扩展格式且当前运行时开关已开启。
+pub fn is_pro_library_extension_enabled(ext: &str) -> bool {
+    let ext_lower = ext.to_lowercase();
+    PRO_LIBRARY_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
+        && crate::format_switches::is_enabled(&ext_lower)
+}
 
 /// 当前构建下曲库扫描与正常歌曲处理认可的音频扩展名（不含加密格式）。
 pub fn is_library_audio_extension(ext: &str) -> bool {
     let ext_lower = ext.to_lowercase();
     let ext = ext_lower.as_str();
-    NORMAL_AUDIO_EXTENSIONS.contains(&ext) || PRO_LIBRARY_AUDIO_EXTENSIONS.contains(&ext)
+    NORMAL_AUDIO_EXTENSIONS.contains(&ext) || is_pro_library_extension_enabled(ext)
 }
 
 /// 当前构建下仍按「不支持格式」处理（转换器计数/转码、占位记录）的扩展名。
@@ -59,9 +83,14 @@ pub fn is_playable_extension(ext: &str) -> bool {
 pub fn supported_playback_extensions() -> Vec<&'static str> {
     NORMAL_AUDIO_EXTENSIONS
         .iter()
-        .chain(PRO_LIBRARY_AUDIO_EXTENSIONS.iter())
-        .chain(ENCRYPTED_AUDIO_EXTENSIONS.iter())
         .copied()
+        .chain(
+            PRO_LIBRARY_AUDIO_EXTENSIONS
+                .iter()
+                .copied()
+                .filter(|ext| is_pro_library_extension_enabled(ext)),
+        )
+        .chain(ENCRYPTED_AUDIO_EXTENSIONS.iter().copied())
         .collect()
 }
 
@@ -92,6 +121,7 @@ mod tests {
 
     #[test]
     fn library_and_playback_extensions_are_checked_separately() {
+        let _guard = crate::format_switches::test_support::lock_default();
         assert!(is_library_audio_extension("FLAC"));
         assert!(is_library_audio_extension("OGA"));
         assert!(is_playable_extension("flac"));
@@ -106,6 +136,7 @@ mod tests {
 
     #[test]
     fn pro_formats_are_library_supported_only_with_feature() {
+        let _guard = crate::format_switches::test_support::lock_default();
         for ext in [
             "wma", "ape", "tak", "mpc", "wv", "tta", "WMA", "APE", "TAK", "MPC",
         ] {
@@ -125,6 +156,7 @@ mod tests {
 
     #[test]
     fn unsupported_conversion_extensions_follow_build_capabilities() {
+        let _guard = crate::format_switches::test_support::lock_default();
         assert_eq!(
             is_unsupported_audio_extension("wma"),
             !cfg!(feature = "pro-formats"),
@@ -161,6 +193,7 @@ mod tests {
 
     #[test]
     fn supported_playback_extensions_match_build_capabilities() {
+        let _guard = crate::format_switches::test_support::lock_default();
         let supported = supported_playback_extensions();
         assert!(supported.contains(&"oga"));
         assert!(supported.contains(&"opus"));
@@ -172,6 +205,62 @@ mod tests {
                 "{ext} capability should follow pro-formats feature"
             );
         }
+        assert!(!supported.contains(&"mka"));
+        for ext in ["ac3", "eac3", "dts", "dtshd"] {
+            assert!(!supported.contains(&ext), "{ext} is gated off by default");
+        }
         assert!(!supported.contains(&"wvc"));
+    }
+
+    #[test]
+    fn mka_defaults_unsupported_and_follows_runtime_switch_only_in_pro() {
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            assert!(!is_library_audio_extension("mka"));
+            assert!(!is_playable_extension("MKA"));
+            assert!(is_unsupported_audio_extension("mka"));
+        }
+        #[cfg(feature = "pro-formats")]
+        {
+            let _guard = crate::format_switches::test_support::lock_with(|switches| {
+                switches.mka = true;
+            });
+            assert!(is_library_audio_extension("mka"));
+            assert!(is_playable_extension("MKA"));
+            assert!(!is_unsupported_audio_extension("mka"));
+            assert!(supported_playback_extensions().contains(&"mka"));
+        }
+    }
+
+    #[test]
+    fn raw_stream_formats_default_unsupported_and_follow_runtime_switches_only_in_pro() {
+        {
+            let _guard = crate::format_switches::test_support::lock_default();
+            for ext in ["ac3", "eac3", "dts", "dtshd"] {
+                assert!(!is_library_audio_extension(ext), "{ext}");
+                assert!(!is_playable_extension(&ext.to_uppercase()), "{ext}");
+                assert!(is_unsupported_audio_extension(ext), "{ext}");
+                assert!(is_pro_gated_audio_extension(ext), "{ext}");
+            }
+            assert!(!is_pro_gated_audio_extension("thd"));
+        }
+        #[cfg(feature = "pro-formats")]
+        {
+            let _guard = crate::format_switches::test_support::lock_with(|switches| {
+                switches.ac3 = true;
+                switches.eac3 = true;
+                switches.dts = true;
+                switches.dtshd = true;
+            });
+            for ext in ["ac3", "eac3", "dts", "dtshd"] {
+                assert!(is_library_audio_extension(ext), "{ext}");
+                assert!(is_playable_extension(&ext.to_uppercase()), "{ext}");
+                assert!(!is_unsupported_audio_extension(ext), "{ext}");
+                assert!(
+                    supported_playback_extensions().contains(&ext),
+                    "{ext} capability"
+                );
+            }
+        }
     }
 }

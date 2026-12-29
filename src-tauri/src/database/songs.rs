@@ -29,6 +29,24 @@ fn upsert_conflict_clause(is_placeholder: bool) -> &'static str {
     }
 }
 
+/// 与 [`upsert_conflict_clause`] 的占位保护相反：用于「某个格式在运行时被关闭/降级」
+/// 这种确定性变更，允许把已有正常歌曲明确改写为「不支持格式」占位并清掉旧元数据。
+///
+/// 仅由扫描编排在确认该扩展名当前不受支持、且库内记录还不是占位时调用；
+/// 瞬时解析失败仍走保护策略，避免误伤正常标签。
+fn upsert_override_placeholder_conflict_clause() -> &'static str {
+    " ON CONFLICT(path) DO UPDATE SET \
+     title = excluded.title, \
+     artist = excluded.artist, \
+     album = excluded.album, \
+     album_artist = excluded.album_artist, \
+     duration = excluded.duration, \
+     cover = excluded.cover, \
+     file_mtime = COALESCE(excluded.file_mtime, songs.file_mtime), \
+     file_size = COALESCE(excluded.file_size, songs.file_size), \
+     track_number = excluded.track_number"
+}
+
 impl Database {
     /// 获取所有歌曲（不含封面）
     pub async fn get_songs(&self) -> Result<Vec<Song>, DatabaseError> {
@@ -334,6 +352,26 @@ impl Database {
     /// 原样返回给前端展示「发现/更新 N 首」，若按值接收就必须 `mem::take` 搬空
     /// Vec（前端会看到 0 首）或整体 clone（Song 含 base64 封面，可达 MB 级）。
     pub async fn upsert_songs(&self, songs: &[Song]) -> Result<(usize, usize), DatabaseError> {
+        self.upsert_songs_with_placeholder_policy(songs, false)
+            .await
+    }
+
+    /// 把已有歌曲明确改写为「不支持格式」占位（供运行时关闭某格式后重扫降级使用）。
+    ///
+    /// 与 [`Self::upsert_songs`] 的占位保护不同：占位记录会覆盖旧标题/歌手/专辑/时长，
+    /// 并清空封面与曲目号；调用方必须只在格式确实不再受支持时传入这些路径。
+    pub async fn upsert_songs_as_unsupported_placeholders(
+        &self,
+        songs: &[Song],
+    ) -> Result<(usize, usize), DatabaseError> {
+        self.upsert_songs_with_placeholder_policy(songs, true).await
+    }
+
+    async fn upsert_songs_with_placeholder_policy(
+        &self,
+        songs: &[Song],
+        overwrite_existing_placeholders: bool,
+    ) -> Result<(usize, usize), DatabaseError> {
         if songs.is_empty() {
             return Ok((0, 0));
         }
@@ -377,7 +415,11 @@ impl Database {
                         .push_bind(song.file_size)
                         .push_bind(song.track_number);
                 });
-                query_builder.push(upsert_conflict_clause(is_placeholder));
+                query_builder.push(if is_placeholder && overwrite_existing_placeholders {
+                    upsert_override_placeholder_conflict_clause()
+                } else {
+                    upsert_conflict_clause(is_placeholder)
+                });
 
                 match query_builder.build().execute(&mut *tx).await {
                     Ok(result) => chunk_count += result.rows_affected() as usize,
@@ -407,7 +449,11 @@ impl Database {
                 let sql = format!(
                     r#"INSERT INTO songs (id, title, artist, album, album_artist, duration, path, cover, file_mtime, file_size, track_number)
                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11){}"#,
-                    upsert_conflict_clause(song.is_placeholder)
+                    if song.is_placeholder && overwrite_existing_placeholders {
+                        upsert_override_placeholder_conflict_clause()
+                    } else {
+                        upsert_conflict_clause(song.is_placeholder)
+                    }
                 );
                 match sqlx::query(sqlx::AssertSqlSafe(sql))
                     .bind(&song.id)
@@ -566,6 +612,42 @@ mod tests {
         assert_eq!(songs[0].artist, "TestArtist", "占位记录不得覆盖正确歌手");
         assert_eq!(songs[0].album, "TestAlbum", "占位记录不得覆盖正确专辑");
         assert_eq!(songs[0].duration, 180.0, "占位记录不得把时长清零");
+    }
+
+    #[tokio::test]
+    async fn test_upsert_unsupported_placeholder_overrides_existing_song() {
+        let (db, _tmp) = setup_db().await;
+        let mut song = make_song("/music/a.mka", "Real MKA");
+        song.artist = "Real Artist".to_string();
+        song.album = "Real Album".to_string();
+        song.album_artist = Some("Real AlbumArtist".to_string());
+        song.track_number = Some(3);
+        song.cover = Some("cover-token".to_string());
+        db.upsert_songs(&[song]).await.unwrap();
+
+        let mut placeholder = make_song("/music/a.mka", "a [MKA格式]");
+        placeholder.artist = crate::constants::UNSUPPORTED_PLACEHOLDER_ARTIST.to_string();
+        placeholder.album = crate::constants::UNSUPPORTED_PLACEHOLDER_ALBUM.to_string();
+        placeholder.album_artist = None;
+        placeholder.track_number = None;
+        placeholder.duration = 0.0;
+        placeholder.cover = None;
+        placeholder.is_placeholder = true;
+        let (success, errors) = db
+            .upsert_songs_as_unsupported_placeholders(&[placeholder])
+            .await
+            .unwrap();
+        assert_eq!((success, errors), (1, 0));
+
+        let songs = db.get_songs().await.unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].title, "a [MKA格式]");
+        assert_eq!(songs[0].artist, "无法播放");
+        assert_eq!(songs[0].album, "不支持的格式");
+        assert_eq!(songs[0].duration, 0.0);
+        assert_eq!(songs[0].album_artist, None);
+        assert_eq!(songs[0].track_number, None);
+        assert_eq!(db.get_song_cover("/music/a.mka").await.unwrap(), None);
     }
 
     #[tokio::test]
