@@ -449,7 +449,7 @@ export function useStartupWarmup() {
           libraryState.artistCovers
         )
         if (targets.gridPreviewTargets.length > 0) {
-          prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge' })
+          prefetchAlbumCovers(targets.gridPreviewTargets, { size: 'xlarge', fallback: true })
         }
       } else if (view === 'local') {
         const targets = getCoverWarmupTargetsCached(
@@ -459,11 +459,11 @@ export function useStartupWarmup() {
           libraryState.artistCovers
         )
         if (targets.localPreviewTargets.length > 0) {
-          prefetchAlbumCovers(targets.localPreviewTargets)
+          prefetchAlbumCovers(targets.localPreviewTargets, { fallback: true })
         }
       } else if (view === 'playlists') {
         const coverPaths = playlistPreviewPaths(usePlaylistStore.getState().playlists)
-        if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge' })
+        if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge', fallback: true })
       }
     },
     [getCoverWarmupTargetsCached]

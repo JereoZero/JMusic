@@ -662,6 +662,31 @@ fn create_thumbnails_for_cover_tokens(
         .collect()
 }
 
+/// 不同封面的文件夹回退共用一个小型线程池：构建一次、跨请求复用，避免每个预热批次都新建线程；
+/// 线程数限制在 4 路：比纯串行显著缩短全库就绪窗口，同时为 16 核机器上的 UI/渲染留出余量。
+fn cover_fallback_pool() -> Option<&'static rayon::ThreadPool> {
+    const FALLBACK_MAX_THREADS: usize = 4;
+    static POOL: std::sync::LazyLock<Option<rayon::ThreadPool>> = std::sync::LazyLock::new(|| {
+        let worker_threads = std::thread::available_parallelism()
+            .map(|n| n.get().min(FALLBACK_MAX_THREADS))
+            .unwrap_or(2);
+        match rayon::ThreadPoolBuilder::new()
+            .num_threads(worker_threads)
+            .build()
+        {
+            Ok(pool) => Some(pool),
+            Err(err) => {
+                tracing::warn!(
+                    "Failed to build bounded cover fallback pool ({}), falling back to sequential",
+                    err
+                );
+                None
+            }
+        }
+    });
+    POOL.as_ref()
+}
+
 /// 为批量接口中仍无封面的路径补文件夹/内嵌与同专辑封面回退，并按指定尺寸生成缩略图。
 /// 返回新建缩略图 map；持久化写入沿用批量接口的预算与引用登记逻辑。
 async fn fill_missing_covers_with_fallback(
@@ -685,8 +710,45 @@ async fn fill_missing_covers_with_fallback(
         // 按封面内容分组：同目录 cover.jpg（或重复内嵌封面）只解码/缩放/编码一次，
         // 多个路径通过 create_thumbnails_for_paths 共享结果，避免后台预热 80 张封面串行十几秒。
         // 提取/处理按小批切分，避免一次性暂存 100 张内嵌封面 base64 造成后台内存尖峰；
-        // 不同封面之间保持顺序处理，避免后台预热在多线程上同时解码/缩放挤出前台帧预算。
+        // 不同封面（如每张专辑各自文件夹一张 cover.jpg）用独立的有界线程池并行解码/缩放/编码，
+        // 线程数限制在 4 路：比纯串行显著缩短全库就绪窗口，又把 CPU 竞争控制在多核机器可承受范围。
         const FALLBACK_GROUP_CHUNK_SIZE: usize = 24;
+        use rayon::prelude::*;
+        let fallback_pool = cover_fallback_pool();
+        let process_group = |(shared, cover): (bool, String),
+                             paths: Vec<String>|
+         -> (HashMap<String, String>, Vec<(String, String)>) {
+            let mut path_tokens: Vec<(String, String)> = Vec::new();
+            // S8-15：先缩略图成功，再保存封面并产出 token；坏封面不写盘/不写库。
+            let Ok(bytes) = STANDARD.decode(&cover) else {
+                return (HashMap::new(), path_tokens);
+            };
+            let path_thumbs = crate::thumbnail::create_thumbnails_for_paths(&bytes, &paths, size);
+            if path_thumbs.is_empty() {
+                return (HashMap::new(), path_tokens);
+            }
+            let successful_paths: Vec<String> = paths
+                .into_iter()
+                .filter(|path| path_thumbs.contains_key(path))
+                .collect();
+            if shared {
+                if let Ok(token) = crate::cover_store::save_shared_cover_from_bytes_for_songs(
+                    &successful_paths,
+                    &bytes,
+                ) {
+                    for path in &successful_paths {
+                        path_tokens.push((path.clone(), token.clone()));
+                    }
+                }
+            } else {
+                for path in &successful_paths {
+                    if let Ok(token) = crate::cover_store::save_cover_for_song(path, &bytes) {
+                        path_tokens.push((path.clone(), token));
+                    }
+                }
+            }
+            (path_thumbs, path_tokens)
+        };
         for chunk in folder_missing.chunks(FALLBACK_GROUP_CHUNK_SIZE) {
             let mut grouped: HashMap<(bool, String), Vec<String>> = HashMap::new();
             for path in chunk {
@@ -699,37 +761,22 @@ async fn fill_missing_covers_with_fallback(
                         .push(path.clone());
                 }
             }
-            for ((shared, cover), paths) in grouped {
-                // S8-15：先缩略图成功，再保存封面并产出 token；坏封面不写盘/不写库。
-                let Ok(bytes) = STANDARD.decode(&cover) else {
-                    continue;
-                };
-                let path_thumbs =
-                    crate::thumbnail::create_thumbnails_for_paths(&bytes, &paths, size);
-                if path_thumbs.is_empty() {
-                    continue;
-                }
-                let successful_paths: Vec<String> = paths
+            let groups: Vec<_> = grouped.into_iter().collect();
+            let results: Vec<_> = match fallback_pool {
+                Some(pool) => pool.install(|| {
+                    groups
+                        .into_par_iter()
+                        .map(|((shared, cover), paths)| process_group((shared, cover), paths))
+                        .collect()
+                }),
+                None => groups
                     .into_iter()
-                    .filter(|path| path_thumbs.contains_key(path))
-                    .collect();
-                if shared {
-                    if let Ok(token) = crate::cover_store::save_shared_cover_from_bytes_for_songs(
-                        &successful_paths,
-                        &bytes,
-                    ) {
-                        for path in &successful_paths {
-                            all_tokens.push((path.clone(), token.clone()));
-                        }
-                    }
-                } else {
-                    for path in &successful_paths {
-                        if let Ok(token) = crate::cover_store::save_cover_for_song(path, &bytes) {
-                            all_tokens.push((path.clone(), token));
-                        }
-                    }
-                }
+                    .map(|((shared, cover), paths)| process_group((shared, cover), paths))
+                    .collect(),
+            };
+            for (path_thumbs, path_tokens) in results {
                 all_thumbs.extend(path_thumbs);
+                all_tokens.extend(path_tokens);
             }
         }
         (all_thumbs, all_tokens)
@@ -1193,6 +1240,22 @@ mod tests {
         );
         assert_eq!(known_thumbnail_size(0), None);
         assert_eq!(known_thumbnail_size(999), None);
+    }
+
+    #[test]
+    fn cover_fallback_pool_is_bounded_and_reused() {
+        let Some(first) = cover_fallback_pool() else {
+            panic!("fallback pool should build on this platform");
+        };
+        let second = cover_fallback_pool().expect("fallback pool should stay available");
+        assert!(
+            std::ptr::eq(first, second),
+            "fallback pool should be reused"
+        );
+        assert!(
+            (1..=4).contains(&first.current_num_threads()),
+            "fallback pool should stay within 1-4 worker threads"
+        );
     }
 
     fn make_cover_test_song(path: &str, artist: &str, album: &str, cover: Option<&str>) -> Song {

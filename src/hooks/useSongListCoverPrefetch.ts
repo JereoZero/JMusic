@@ -16,6 +16,7 @@ interface VirtualRow {
  */
 export function useSongListCoverPrefetch(items: VirtualRow[], songs: Song[]): void {
   const lastKeyRef = useRef('')
+  const hasPrefetchedRef = useRef(false)
   useLayoutEffect(() => {
     // items 已含虚拟列表上下 overscan；再向前后各扩几行（尤其向下多预取约 16 行 ≈ 16 行 ≈ 900px），
     // 正常滚动时下一屏封面在滑入前就已批量取回并写入缓存，不会等行挂载后再请求。
@@ -41,6 +42,13 @@ export function useSongListCoverPrefetch(items: VirtualRow[], songs: Song[]): vo
     const key = canonicalPaths.join('\n')
     if (!key || key === lastKeyRef.current) return
     lastKeyRef.current = key
-    prefetchAlbumCovers(targets, { replacePending: true })
+    // 首次挂载交给后台低优先级预热（避免冷切时前台抢 CPU）；
+    // 之后随滚动变化的可见窗口才启用文件夹 fallback 前台补齐。
+    const includeFallback = hasPrefetchedRef.current
+    hasPrefetchedRef.current = true
+    prefetchAlbumCovers(targets, {
+      replacePending: true,
+      ...(includeFallback ? { fallback: true } : {}),
+    })
   }, [items, songs])
 }
