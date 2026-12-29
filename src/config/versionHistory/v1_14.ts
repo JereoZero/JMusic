@@ -2,6 +2,17 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_14: VersionEntry[] = [
   {
+    version: 'v1.14.7',
+    date: '2026-12-29',
+    changes: [
+      '界面与动效：主视图切换加入方向性入场动效；专辑、歌手、歌单列表与二级详情共享封面过渡并精确定位返回位置；详情大封面交互更克制；macOS 原生 Mini 与主窗弹性切换并记住窗口位置',
+      'Windows Mini 与歌词：Mini 悬停与歌词暗幕收敛为贴边渐变；各歌词页右键菜单与字号按钮统一，菜单高度自适应避免底部裁切',
+      'Aura (Beta)：整理独立入口与版次能力，全屏歌词复用标准版样式与右键菜单；补齐 Mini 右键、操作提示与歌单浮层，修复右键失效、进入歌词黑闪和拖动圆角丢失；Windows 歌词态显示窗口三键，Mini 保持纯专辑卡片',
+      'Pro AutoMix：新增 3/4、6/8 拍号与 2/4/8 小节乐句自适应；滤波交接改为双 Deck 独立低通与短重叠入场，并加入 K 加权响度匹配、干声入场预增益与整库后台预热分析',
+      '基础格式与封面：支持 RF64/BW64 WAV 及内嵌标签/封面、内容探测元数据、有损格式 seek 预卷与 Vorbis/AIFF/ADTS 精确收尾、Xing MP3 首帧快速扫描；封面前后台请求分槽并恢复失效预热',
+    ],
+  },
+  {
     version: 'v1.14.6',
     date: '2026-12-29',
     changes: [
@@ -74,6 +85,17 @@ export const VERSION_HISTORY_V1_14: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_14: VersionEntry[] = [
+  {
+    version: 'v1.14.7',
+    date: '2026-12-29',
+    changes: [
+      'UI & motion: directional enter animations for main view switches; shared cover transitions between album/artist/playlist grids and detail pages with accurate return positioning; calmer detail cover interactions; elastic macOS native Mini ↔ main window transitions with restored window position',
+      'Windows Mini & lyrics: Mini hover and lyrics scrims tuned to edge-only gradients; unified lyrics context menus and font-size buttons across lyric pages, with viewport-aware menu height',
+      'Aura (Beta): dedicated entry and edition capability cleanup; full-screen lyrics reuse standard styles and context menu; completed Mini context menu, toasts and playlist popover; fixed right-click failure, lyrics enter black flash and rounded-corner loss while dragging; Windows lyrics shows window controls while Mini stays a pure album card',
+      'Pro AutoMix: 3/4 and 6/8 meter detection with adaptive 2/4/8-bar phrases; per-deck low-pass filter handoff with short overlap entry, K-weighted loudness matching, dry-entry gain ramp and background library prewarm analysis',
+      'Base formats & covers: RF64/BW64 WAV with embedded tags and artwork, content-based metadata probing, lossy seek preroll, precise Vorbis/AIFF/ADTS endings and fast Xing/Info MP3 scanning; split foreground/background cover requests and restored invalidation warmup',
+    ],
+  },
   {
     version: 'v1.14.6',
     date: '2026-12-29',

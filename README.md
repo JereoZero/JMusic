@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.6** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.14.7** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,14 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.14.7 (2026-12-29)
+
+- UI & motion: directional enter animations for main view switches; album/artist/playlist grids and detail pages share cover transitions and restore the current item on return; calmer detail cover interactions; elastic macOS native Mini ↔ main window transitions remember window position.
+- Windows Mini & lyrics: Mini hover and lyrics scrims tuned to edge-only gradients; lyrics context menus and font-size buttons are unified across lyric pages, with menu height clamped to the viewport.
+- Aura (Beta): dedicated entry and edition capability cleanup; full-screen lyrics reuse Standard styles and context menus; Mini context menu, toasts and playlist popover completed; fixed right-click failure, lyrics enter black flash and rounded-corner loss while dragging; Windows lyrics shows window controls while Mini remains a pure album card.
+- Pro AutoMix: 3/4 and 6/8 meter detection with adaptive 2/4/8-bar phrases; per-deck low-pass filter handoff with short overlap entry, K-weighted loudness matching, dry-entry gain ramp, background library prewarm analysis and expanded offline evaluation.
+- Base formats & covers: RF64/BW64 WAV with embedded tags and artwork, content-based metadata probing, lossy seek preroll, precise Vorbis/AIFF/ADTS endings and fast Xing/Info MP3 scanning; split foreground/background cover requests, restored invalidation warmup and faster initial folder-cover fallback.
 
 ### v1.14.6 (2026-12-29)
 
