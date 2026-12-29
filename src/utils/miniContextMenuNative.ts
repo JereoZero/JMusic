@@ -12,6 +12,7 @@ import { translateUiText } from '../i18n/translations'
 import { openMiniFallbackMenu, type MiniSongMenuOptions } from './miniContextMenuShared'
 import { anchorFromPoint } from './anchor'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from './songActions'
+import { switchMiniPlaylist, selectMiniMusicFolder } from './miniMenuActions'
 import type { PlaylistSummary, Song } from '../types'
 
 type NativeMenuEntry = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem
@@ -27,7 +28,8 @@ let nativeMenuShowing = false
 /**
  * macOS / Linux 的 mini 歌曲右键菜单：使用系统原生菜单（Tauri Menu.popup），
  * 显式传入右键时的窗口内逻辑坐标（异步构造菜单期间鼠标移动也不会飘走），
- * 菜单可超出 mini 窗口边界，「加入歌单」为原生子菜单；创建失败时退回窗口内的 SongContextMenu。
+ * 菜单可超出 mini 窗口边界，「切换歌单 / 加入歌单 / 设置」为原生子菜单；
+ * 创建失败时退回窗口内的 SongContextMenu。
  */
 export async function showMiniSongMenuNative(
   song: Song | null,
@@ -46,15 +48,7 @@ async function buildAndShowMiniSongMenuNative(
   song: Song | null,
   options: MiniSongMenuOptions
 ): Promise<void> {
-  const {
-    x,
-    y,
-    onBackToMain,
-    onMinimize,
-    onCreatePlaylist,
-    variant = 'standard',
-    versionLabel,
-  } = options
+  const { x, y, onBackToMain, onMinimize, onCreatePlaylist, variant = 'standard' } = options
   const compact = variant === 'compact'
 
   try {
@@ -96,120 +90,70 @@ async function buildAndShowMiniSongMenuNative(
 
     items.push(await PredefinedMenuItem.new({ item: 'Separator' }))
 
-    if (song) {
-      const path = song.path
-      // macOS / Linux 原生菜单的子菜单：列表长时可滚动，且不受 mini 窗口边界限制。
-      await usePlaylistStore
-        .getState()
-        .fetchPlaylists()
-        .catch(() => {})
+    await usePlaylistStore
+      .getState()
+      .fetchPlaylists()
+      .catch(() => {})
+    const playlists = usePlaylistStore.getState().playlists
 
-      const playlistItems: NativeMenuEntry[] = []
-      const likedAction = () => {
-        useSongMenuStore.getState().close()
-        if (useLibraryStore.getState().likedPaths.has(path)) {
-          toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
-          return
-        }
-        void setSongsLiked([path], true, { silent: true })
-          .then(() => {
-            toast.success('已添加到「我喜欢」')
-          })
-          .catch((err: unknown) => {
-            toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
-          })
-      }
-      // 精简菜单把收藏按第一歌单呈现：已收藏时打勾并禁用，避免重复添加。
-      const liked = useLibraryStore.getState().likedPaths.has(path)
-      playlistItems.push(
-        compact
-          ? await CheckMenuItem.new({
-              id: 'mini-add-liked',
-              text: nativeLabel('我喜欢'),
-              checked: liked,
-              enabled: !liked,
-              action: likedAction,
-            })
-          : await MenuItem.new({
-              id: 'mini-add-liked',
-              text: nativeLabel('我喜欢'),
-              action: likedAction,
-            })
-      )
-      playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
-
-      const playlists = usePlaylistStore.getState().playlists
-      if (playlists.length === 0) {
-        playlistItems.push(
-          await MenuItem.new({
-            id: 'mini-no-playlists',
-            text: nativeLabel('还没有歌单'),
-            enabled: false,
-          })
-        )
-      }
-      for (const playlist of playlists) {
-        playlistItems.push(
-          await MenuItem.new({
-            id: `mini-add-playlist-${playlist.id}`,
-            text: playlist.name,
-            action: () => {
-              useSongMenuStore.getState().close()
-              void addSongToPlaylist(path, playlist)
-            },
-          })
-        )
-      }
-
-      playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
-      playlistItems.push(
-        await MenuItem.new({
-          id: 'mini-new-playlist',
-          text: nativeLabel('新建歌单…'),
-          action: () => {
-            useSongMenuStore.getState().close()
-            if (onCreatePlaylist) {
-              onCreatePlaylist()
-            } else {
-              // 新建表单本身很窄可容纳；只在 mini 里避开狭小的歌单选择列表
-              openAddSongsDialog([path], anchorFromPoint(x, y), true)
-            }
-          },
-        })
-      )
-
+    if (compact) {
       items.push(
         await Submenu.new({
-          id: 'add-to-playlist',
-          text: nativeLabel('加入歌单'),
-          items: playlistItems,
+          id: 'switch-playlist',
+          text: nativeLabel('切换歌单'),
+          items: await buildSwitchPlaylistItems(playlists),
         })
       )
-    }
 
-    // 精简菜单不提供最小化与返回主界面；标准版按调用方传入的动作追加。
-    if (onMinimize && !compact) {
-      await addItem('minimize-window', nativeLabel('最小化'), () => {
-        onMinimize()
-      })
-    }
+      if (song) {
+        items.push(
+          await Submenu.new({
+            id: 'add-to-playlist',
+            text: nativeLabel('加入歌单'),
+            items: await buildCompactAddPlaylistItems(song, playlists, x, y, onCreatePlaylist),
+          })
+        )
+      }
 
-    if (onBackToMain && !compact) {
-      await addItem('back-to-main', nativeLabel('返回主界面'), () => {
-        onBackToMain()
-      })
-    }
-
-    // 菜单底部版本信息由调用方注入（Aura 包装层传入），共享菜单不直接引用 Aura 模块
-    if (compact && versionLabel) {
       items.push(await PredefinedMenuItem.new({ item: 'Separator' }))
       items.push(
-        await MenuItem.new({
-          id: 'mini-version-info',
-          text: versionLabel,
-          enabled: false,
+        await Submenu.new({
+          id: 'mini-settings',
+          text: nativeLabel('设置'),
+          items: [
+            await MenuItem.new({
+              id: 'mini-select-folder',
+              text: nativeLabel('选择文件夹'),
+              action: () => {
+                useSongMenuStore.getState().close()
+                void selectMiniMusicFolder()
+              },
+            }),
+          ],
         })
       )
+    } else {
+      if (song) {
+        items.push(
+          await Submenu.new({
+            id: 'add-to-playlist',
+            text: nativeLabel('加入歌单'),
+            items: await buildStandardAddPlaylistItems(song, playlists, x, y, onCreatePlaylist),
+          })
+        )
+      }
+
+      if (onMinimize) {
+        await addItem('minimize-window', nativeLabel('最小化'), () => {
+          onMinimize()
+        })
+      }
+
+      if (onBackToMain) {
+        await addItem('back-to-main', nativeLabel('返回主界面'), () => {
+          onBackToMain()
+        })
+      }
     }
 
     const menu = await Menu.new({ items })
@@ -224,6 +168,201 @@ async function buildAndShowMiniSongMenuNative(
     console.error('[mini] 原生右键菜单创建失败，退回窗口内菜单:', err)
     openMiniFallbackMenu(song, options)
   }
+}
+
+async function buildSwitchPlaylistItems(playlists: PlaylistSummary[]): Promise<NativeMenuEntry[]> {
+  const entries: NativeMenuEntry[] = [
+    await MenuItem.new({
+      id: 'mini-switch-liked',
+      text: nativeLabel('我喜欢'),
+      action: () => {
+        useSongMenuStore.getState().close()
+        void switchMiniPlaylist({ kind: 'liked' })
+      },
+    }),
+    await MenuItem.new({
+      id: 'mini-switch-local',
+      text: nativeLabel('本地'),
+      action: () => {
+        useSongMenuStore.getState().close()
+        void switchMiniPlaylist({ kind: 'local' })
+      },
+    }),
+    await PredefinedMenuItem.new({ item: 'Separator' }),
+  ]
+
+  if (playlists.length === 0) {
+    entries.push(
+      await MenuItem.new({
+        id: 'mini-switch-no-playlists',
+        text: nativeLabel('还没有歌单'),
+        enabled: false,
+      })
+    )
+  }
+  for (const playlist of playlists) {
+    entries.push(
+      await MenuItem.new({
+        id: `mini-switch-playlist-${playlist.id}`,
+        text: playlist.name,
+        action: () => {
+          useSongMenuStore.getState().close()
+          void switchMiniPlaylist({
+            kind: 'playlist',
+            playlistId: playlist.id,
+            playlistName: playlist.name,
+          })
+        },
+      })
+    )
+  }
+  return entries
+}
+
+async function buildCompactAddPlaylistItems(
+  song: Song,
+  playlists: PlaylistSummary[],
+  x: number,
+  y: number,
+  onCreatePlaylist?: () => void
+): Promise<NativeMenuEntry[]> {
+  const path = song.path
+  const playlistItems: NativeMenuEntry[] = []
+  const liked = useLibraryStore.getState().likedPaths.has(path)
+  const likedAction = () => {
+    useSongMenuStore.getState().close()
+    void setSongsLiked([path], true, { silent: true })
+      .then(() => {
+        toast.success('已添加到「我喜欢」')
+      })
+      .catch((err: unknown) => {
+        toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
+      })
+  }
+
+  // Aura 把收藏按第一歌单呈现：已收藏时打勾并禁用，避免重复添加。
+  playlistItems.push(
+    await CheckMenuItem.new({
+      id: 'mini-add-liked',
+      text: nativeLabel('我喜欢'),
+      checked: liked,
+      enabled: !liked,
+      action: likedAction,
+    })
+  )
+  playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
+
+  if (playlists.length === 0) {
+    playlistItems.push(
+      await MenuItem.new({
+        id: 'mini-no-playlists',
+        text: nativeLabel('还没有歌单'),
+        enabled: false,
+      })
+    )
+  }
+  for (const playlist of playlists) {
+    playlistItems.push(
+      await MenuItem.new({
+        id: `mini-add-playlist-${playlist.id}`,
+        text: playlist.name,
+        action: () => {
+          useSongMenuStore.getState().close()
+          void addSongToPlaylist(path, playlist)
+        },
+      })
+    )
+  }
+
+  playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
+  playlistItems.push(
+    await MenuItem.new({
+      id: 'mini-new-playlist',
+      text: nativeLabel('新建歌单…'),
+      action: () => {
+        useSongMenuStore.getState().close()
+        if (onCreatePlaylist) {
+          onCreatePlaylist()
+        } else {
+          // 新建表单本身很窄可容纳；只在 mini 里避开狭小的歌单选择列表
+          openAddSongsDialog([path], anchorFromPoint(x, y), true)
+        }
+      },
+    })
+  )
+  return playlistItems
+}
+
+async function buildStandardAddPlaylistItems(
+  song: Song,
+  playlists: PlaylistSummary[],
+  x: number,
+  y: number,
+  onCreatePlaylist?: () => void
+): Promise<NativeMenuEntry[]> {
+  const path = song.path
+  const playlistItems: NativeMenuEntry[] = []
+  const likedAction = () => {
+    useSongMenuStore.getState().close()
+    if (useLibraryStore.getState().likedPaths.has(path)) {
+      toast('这些歌曲已在「我喜欢」中', { duration: 1800 })
+      return
+    }
+    void setSongsLiked([path], true, { silent: true })
+      .then(() => {
+        toast.success('已添加到「我喜欢」')
+      })
+      .catch((err: unknown) => {
+        toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
+      })
+  }
+  playlistItems.push(
+    await MenuItem.new({
+      id: 'mini-add-liked',
+      text: nativeLabel('我喜欢'),
+      action: likedAction,
+    })
+  )
+  playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
+
+  if (playlists.length === 0) {
+    playlistItems.push(
+      await MenuItem.new({
+        id: 'mini-no-playlists',
+        text: nativeLabel('还没有歌单'),
+        enabled: false,
+      })
+    )
+  }
+  for (const playlist of playlists) {
+    playlistItems.push(
+      await MenuItem.new({
+        id: `mini-add-playlist-${playlist.id}`,
+        text: playlist.name,
+        action: () => {
+          useSongMenuStore.getState().close()
+          void addSongToPlaylist(path, playlist)
+        },
+      })
+    )
+  }
+
+  playlistItems.push(await PredefinedMenuItem.new({ item: 'Separator' }))
+  playlistItems.push(
+    await MenuItem.new({
+      id: 'mini-new-playlist',
+      text: nativeLabel('新建歌单…'),
+      action: () => {
+        useSongMenuStore.getState().close()
+        if (onCreatePlaylist) {
+          onCreatePlaylist()
+        } else {
+          openAddSongsDialog([path], anchorFromPoint(x, y), true)
+        }
+      },
+    })
+  )
+  return playlistItems
 }
 
 async function addSongToPlaylist(path: string, playlist: PlaylistSummary): Promise<void> {

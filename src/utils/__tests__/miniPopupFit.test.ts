@@ -5,6 +5,7 @@ import {
   computePanelHeight,
   computeWindowSize,
   clampPopupPosition,
+  computeMiniPopupLayout,
   DEFAULT_EDGE,
   FALLBACK_MAX_PANEL_HEIGHT,
   MIN_PANEL_HEIGHT,
@@ -116,5 +117,81 @@ describe('clampPopupPosition', () => {
     const empty = resolveWorkAreaBounds(null)
     const size = { winWidth: 256, winHeight: 348 }
     expect(clampPopupPosition(400, 300, size, empty)).toEqual({ left: 376, top: 276 })
+  })
+})
+
+describe('computeMiniPopupLayout', () => {
+  const bounds = resolveWorkAreaBounds(DESKTOP)
+
+  it('无二级菜单时与原主面板定位完全一致', () => {
+    expect(
+      computeMiniPopupLayout({
+        anchorX: 400,
+        anchorY: 300,
+        mainWidth: 208,
+        mainHeight: 300,
+        bounds,
+      })
+    ).toEqual({
+      windowWidth: 256,
+      windowHeight: 348,
+      windowLeft: 376,
+      windowTop: 276,
+      mainLeft: 24,
+      mainTop: 24,
+    })
+  })
+
+  it('右侧展开时二级菜单贴住主面板（重叠 2px），首行与父项对齐，主面板屏幕位置不变', () => {
+    const layout = computeMiniPopupLayout({
+      anchorX: 400,
+      anchorY: 300,
+      mainWidth: 208,
+      mainHeight: 300,
+      submenu: { width: 224, height: 220, anchorTop: 81 },
+      bounds,
+    })
+    // 主面板屏幕坐标仍为 (400, 300)
+    expect(layout.windowLeft + layout.mainLeft).toBe(400)
+    expect(layout.windowTop + layout.mainTop).toBe(300)
+    // 二级面板贴边：主右缘 608 - 2 = 606
+    expect(layout.windowLeft + layout.submenu!.left).toBe(606)
+    // 二级首行 = 二级面板顶 + 6px 内边距 = 父项行顶（主面板顶 + 87）
+    expect(layout.windowTop + layout.submenu!.top + 6).toBe(300 + 87)
+    expect(layout.windowWidth).toBe(606 + 224 - 376 + 24)
+    // 主面板纵向 [300, 600]，二级面板 [381, 601]，并集 + 阴影边距
+    expect(layout.windowHeight).toBe(601 - 300 + 48)
+  })
+
+  it('右侧放不下时翻转到左侧展开，主面板不移动', () => {
+    const layout = computeMiniPopupLayout({
+      anchorX: 1900,
+      anchorY: 300,
+      mainWidth: 208,
+      mainHeight: 300,
+      submenu: { width: 224, height: 220, anchorTop: 81 },
+      bounds,
+    })
+    const mainAbsLeft = layout.windowLeft + layout.mainLeft
+    const subAbsLeft = layout.windowLeft + layout.submenu!.left
+    expect(mainAbsLeft).toBe(1680)
+    expect(subAbsLeft).toBe(1680 - (224 - 2))
+    expect(layout.windowWidth).toBe(mainAbsLeft + 208 - subAbsLeft + 48)
+  })
+
+  it('下方空间不足时只把二级面板向上夹回工作区，主面板顶部不动', () => {
+    const layout = computeMiniPopupLayout({
+      anchorX: 400,
+      anchorY: 1070,
+      mainWidth: 208,
+      mainHeight: 300,
+      submenu: { width: 224, height: 220, anchorTop: 300 },
+      bounds,
+    })
+    const mainAbsTop = layout.windowTop + layout.mainTop
+    const subAbsTop = layout.windowTop + layout.submenu!.top
+    expect(mainAbsTop).toBe(748)
+    expect(subAbsTop).toBe(1080 - 8 - 24 - 220)
+    expect(subAbsTop + 220).toBeLessThanOrEqual(1080 - 8 - 24)
   })
 })

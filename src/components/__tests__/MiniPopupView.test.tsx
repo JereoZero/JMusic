@@ -225,7 +225,7 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
     expect(dialog.querySelector('.overflow-y-auto')).toBeNull()
   })
 
-  it('第二次右键复用同一窗口：尺寸未变时跳过 setSize，重新定位并再次显示', async () => {
+  it('二次右键复用同一窗口：尺寸未变时跳过 setSize，重新定位并再次显示', async () => {
     await renderAndOpen()
     await waitFor(() => {
       expect(tauriMocks.win.setSize).toHaveBeenCalledTimes(1)
@@ -241,6 +241,76 @@ describe('MiniPopupView（Windows mini 右键弹窗）', () => {
       expect(tauriMocks.win.setSize).toHaveBeenCalledTimes(1)
       expect(tauriMocks.win.setPosition).toHaveBeenCalledTimes(2)
       expect(tauriMocks.win.show).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('Aura compact 主菜单为两级结构，切换歌单 / 设置二级菜单贴边渲染并回传动作', async () => {
+    const compactPayload: MiniPopupPayload = {
+      ...PAYLOAD,
+      variant: 'compact',
+      versionLabel: 'Aura (Beta) 1.14.5 · Dev A018',
+      canMinimize: false,
+      canBackToMain: false,
+    }
+    await renderAndOpen(compactPayload)
+
+    expect(await screen.findByRole('menu', { name: 'mini 播放器操作' })).toBeInTheDocument()
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '显示小窗歌词',
+      '显示播放列表',
+      '切换歌单',
+      '加入歌单',
+      '设置',
+    ])
+    expect(screen.queryByText('Aura (Beta) 1.14.5 · Dev A018')).toBeNull()
+    expect(screen.queryByText('最小化')).toBeNull()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '切换歌单' }))
+    const switchMenu = await screen.findByRole('menu', { name: '切换歌单' })
+    expect(switchMenu).toBeInTheDocument()
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '显示小窗歌词',
+      '显示播放列表',
+      '切换歌单',
+      '加入歌单',
+      '设置',
+      '我喜欢',
+      '本地',
+      ...[...PLAYLISTS].map((playlist) => playlist.name),
+    ])
+
+    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
+    await waitFor(() => {
+      expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
+        type: 'switch-playlist',
+        kind: 'liked',
+      })
+      expect(tauriMocks.win.hide).toHaveBeenCalled()
+    })
+    // 关闭子菜单 / 数据刷新引起的布局重算不得把隐藏窗口重新显示出来
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(tauriMocks.win.show).toHaveBeenCalledTimes(1)
+    expect(tauriMocks.win.setSize).toHaveBeenCalled()
+    expect(tauriMocks.win.setPosition).toHaveBeenCalled()
+  })
+
+  it('Aura 设置二级仅选择文件夹，点击后回传 select-folder 动作', async () => {
+    await renderAndOpen({
+      ...PAYLOAD,
+      variant: 'compact',
+      canMinimize: false,
+      canBackToMain: false,
+    })
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }))
+    expect(await screen.findByRole('menu', { name: '设置' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '选择文件夹' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
+    await waitFor(() => {
+      expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
+        type: 'select-folder',
+      })
     })
   })
 })
