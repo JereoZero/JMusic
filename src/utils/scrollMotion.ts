@@ -5,13 +5,28 @@
  * 避免两处各写一套弹簧参数导致手感漂移。
  *
  * 设计要点：
- * - 使用欠阻尼弹簧解析解：接近目标时自然减速，尾部有轻微过冲再回弹落定
+ * - 歌词 / 轨道使用欠阻尼弹簧解析解：接近目标时自然减速，尾部有轻微过冲再回弹落定
+ * - 「正在播放」歌曲列表定位使用有限时长惯性曲线：长距离不再长时间拖尾或回拉，同时保留惯性减速与柔和落定
  * - 过冲量随距离自适应：短距离保留小回弹，长距离用 maxOvershootPx 封顶，避免大幅甩动
  * - 返回纯函数 `positionAt(elapsedMs)`，调用方自行用 rAF 驱动并在用户手动滚动时直接丢弃 plan（可中断）
  * - prefers-reduced-motion / 低性能模式直接落到目标（durationMs = 0），不做运动
  */
 
-export type ScrollMotionPresetName = 'lyrics' | 'rail'
+export type ScrollMotionPresetName = 'lyrics' | 'rail' | 'locate'
+export type ScrollSpringPresetName = Exclude<ScrollMotionPresetName, 'locate'>
+
+/** 有限时长惯性落位曲线（用于「正在播放」歌曲列表的长距离定位） */
+export interface ScrollTweenPreset {
+  kind: 'tween'
+  /** 时长下限（短距离保持轻快） */
+  minDurationMs: number
+  /** 时长上限（长距离不拖沓） */
+  maxDurationMs: number
+  /** 距离换算系数：duration = min + sqrt(distance) * distanceScale */
+  distanceScale: number
+  /** cubic-bezier 控制点 [x1, y1, x2, y2]；终点速度必须为 0，避免硬刹停顿 */
+  curve: readonly [number, number, number, number]
+}
 
 export interface ScrollSpringPreset {
   /** 弹簧刚度（k），越大节奏越紧 */
@@ -37,7 +52,7 @@ export interface ScrollSpringPreset {
  * - lyrics：歌词长距离定位，节奏更舒缓（约 600–800ms），过冲最多 10px
  * - rail：专辑 / 歌手 / 歌单横向轨道选中，更紧促（约 450–650ms），过冲最多 7px
  */
-export const SCROLL_SPRING_PRESETS: Record<ScrollMotionPresetName, ScrollSpringPreset> = {
+export const SCROLL_SPRING_PRESETS: Record<ScrollSpringPresetName, ScrollSpringPreset> = {
   lyrics: {
     stiffness: 130,
     mass: 1,
@@ -58,6 +73,21 @@ export const SCROLL_SPRING_PRESETS: Record<ScrollMotionPresetName, ScrollSpringP
     restVelocityPxPerSec: 8,
     maxDurationMs: 650,
   },
+}
+
+/**
+ * 歌曲列表「正在播放」定位专用曲线（#37）。
+ * 原 rail 弹簧在 3000px 以上会先把可视位移推到目标的 98%，再用数百毫秒做最后 1%
+ * 的过冲回拉，长距离下容易被感知成「先停住、再慢慢收回」。这里改为有限时长、
+ * 无过冲的惯性减速曲线：起步柔和加速，中段保持滑行，末段以 0 速度精确落位；
+ * 时长只随距离平方根增长并封顶，避免长列表里拖尾。
+ */
+export const SCROLL_LOCATE_PRESET: ScrollTweenPreset = {
+  kind: 'tween',
+  minDurationMs: 300,
+  maxDurationMs: 560,
+  distanceScale: 3.2,
+  curve: [0.2, 0.4, 0.3, 1],
 }
 
 /** 供必须走 CSS transition 的调用方（如歌词内容层 transform）复用的减速过冲曲线 */
@@ -114,8 +144,12 @@ export function resolveScrollMotionTransition(
     return { transition: 'none', durationMs: 0, animated: false }
   }
   const property = options.property ?? 'transform'
+  const ease =
+    presetName === 'locate'
+      ? `cubic-bezier(${SCROLL_LOCATE_PRESET.curve.join(', ')})`
+      : SCROLL_SPRING_CSS_EASE
   return {
-    transition: `${property} ${plan.durationMs}ms ${SCROLL_SPRING_CSS_EASE}`,
+    transition: `${property} ${plan.durationMs}ms ${ease}`,
     durationMs: plan.durationMs,
     animated: true,
   }
@@ -130,6 +164,72 @@ function instantPlan(from: number, to: number): ScrollMotionPlan {
     dampingRatio: 1,
     positionAt: () => to,
     isDone: () => true,
+  }
+}
+
+function cubicBezierAxis(t: number, p1: number, p2: number): number {
+  const inv = 1 - t
+  return 3 * inv * inv * t * p1 + 3 * inv * t * t * p2 + t * t * t
+}
+
+/** 求 cubic-bezier(x1,y1,x2,y2) 在给定时间比例 x 处的进度；二分保证单调与稳定 */
+function createCubicBezierEase(
+  curve: readonly [number, number, number, number]
+): (progress: number) => number {
+  const [x1, y1, x2, y2] = curve
+  return (x: number) => {
+    if (x <= 0) return 0
+    if (x >= 1) return 1
+    let lo = 0
+    let hi = 1
+    let t = x
+    for (let i = 0; i < 24; i += 1) {
+      const currentX = cubicBezierAxis(t, x1, x2)
+      if (currentX < x) lo = t
+      else hi = t
+      t = (lo + hi) / 2
+    }
+    return cubicBezierAxis(t, y1, y2)
+  }
+}
+
+export function resolveLocateDurationMs(distancePx: number): number {
+  const preset = SCROLL_LOCATE_PRESET
+  if (!Number.isFinite(distancePx) || distancePx <= 0) return 0
+  const raw = preset.minDurationMs + Math.sqrt(distancePx) * preset.distanceScale
+  return Math.round(Math.min(preset.maxDurationMs, Math.max(preset.minDurationMs, raw)))
+}
+
+function resolveLocatePlan(
+  from: number,
+  to: number,
+  options: ScrollMotionOptions
+): ScrollMotionPlan {
+  const distance = to - from
+  const absDistance = Math.abs(distance)
+  if (
+    options.reducedMotion ||
+    options.lowPerformance ||
+    absDistance < 0.25 ||
+    !Number.isFinite(from) ||
+    !Number.isFinite(to)
+  ) {
+    return instantPlan(from, to)
+  }
+  const durationMs = resolveLocateDurationMs(absDistance)
+  const ease = createCubicBezierEase(SCROLL_LOCATE_PRESET.curve)
+  return {
+    from,
+    to,
+    durationMs,
+    overshootPx: 0,
+    dampingRatio: 1,
+    positionAt: (elapsedMs: number) => {
+      if (elapsedMs <= 0) return from
+      if (elapsedMs >= durationMs) return to
+      return from + distance * ease(elapsedMs / durationMs)
+    },
+    isDone: (elapsedMs: number) => elapsedMs >= durationMs,
   }
 }
 
@@ -151,6 +251,7 @@ export function resolveScrollMotion(
   options: ScrollMotionOptions = {}
 ): ScrollMotionPlan {
   if (!Number.isFinite(from) || !Number.isFinite(to)) return instantPlan(from, to)
+  if (presetName === 'locate') return resolveLocatePlan(from, to, options)
   const distance = to - from
   if (
     options.reducedMotion ||
@@ -161,7 +262,7 @@ export function resolveScrollMotion(
     return instantPlan(from, to)
   }
 
-  const preset = SCROLL_SPRING_PRESETS[presetName]
+  const preset = SCROLL_SPRING_PRESETS[presetName as ScrollSpringPresetName]
   const absDistance = Math.abs(distance)
   const targetOvershoot = Math.min(
     preset.maxOvershootPx,
