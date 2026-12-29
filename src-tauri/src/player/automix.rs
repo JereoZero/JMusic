@@ -17,7 +17,7 @@
 //!
 //! 所有档位共用尾静音对齐、前导静音跳过、响度匹配、过渡期前瞻限幅与结构化规划日志。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -32,6 +32,7 @@ use tokio::sync::{Mutex, RwLock, Semaphore};
 use tracing::{info, warn};
 
 use crate::audio_decoder::AudioDecoderError;
+use crate::database::Database;
 
 use super::automix_analysis::{
     analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness,
@@ -39,10 +40,43 @@ use super::automix_analysis::{
     BEATS_PER_PHRASE,
 };
 use super::automix_limiter::AutoMixLimiterHandle;
+use super::automix_producer::{
+    reliable_bpm, select_analysis_batch, select_producer_next, ProducerCandidate, ProducerPick,
+    PRODUCER_ANALYZE_BATCH,
+};
 use super::gapless::{GaplessState, PreparedNext};
 use super::output::{AudioEngine, DeckVocalHandle};
 use super::settlement::PlaySettlement;
 use super::state::{effective_decibels, PlaybackState, PlayerState};
+
+/// 持久化分析结果的结构版本；TrackAnalysis 语义/字段变化时递增使旧行自然失效。
+const AUTOMIX_ANALYSIS_VERSION: i64 = 1;
+
+/// 制作人模式索引里按文件指纹校验过的一首曲目分析。
+#[derive(Debug, Clone)]
+struct IndexedAnalysis {
+    file_size: i64,
+    file_mtime: i64,
+    analysis: TrackAnalysis,
+}
+
+fn analysis_file_fingerprint(path: &str) -> Option<(i64, i64)> {
+    let metadata = std::fs::metadata(path).ok()?;
+    let file_size = i64::try_from(metadata.len()).unwrap_or(i64::MAX);
+    let file_mtime = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0);
+    Some((file_size, file_mtime))
+}
+
+/// [0, 1) 随机数，用于制作人模式池内加权随机（复用已有 uuid 依赖，不额外引入 rand）。
+fn random_roll() -> f64 {
+    let bits = (uuid::Uuid::new_v4().as_u128() >> 64) as u64;
+    bits as f64 / (u64::MAX as f64 + 1.0)
+}
 
 /// AutoMix 档位（过渡家族 + 细分档位）；旧值 `smooth` / `beat` / `filter`
 /// 分别对应各家族的 1-1 / 2-1 / 3-1，持久化与前后端协议保持兼容。
@@ -588,16 +622,24 @@ impl TransitionLoudness {
     }
 }
 
-/// 一次过渡实际采用的响度匹配参数。
+/// 一次过渡实际采用的响度匹配和人声频段衰减参数。
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TransitionMix {
     pub(crate) match_db: f64,
+    /// 旧曲人声频段（约 1–4 kHz）自适应最大衰减，dB（≤0）。
+    pub(crate) vocal_duck_db: f64,
 }
 
 impl TransitionMix {
     fn from_profiles(loudness: TransitionLoudness, gain_a_db: f64, gain_b_db: f64) -> Self {
         Self {
             match_db: loudness_match_db(loudness.tail, loudness.head, gain_a_db, gain_b_db),
+            vocal_duck_db: adaptive_vocal_duck_db(
+                loudness.tail,
+                loudness.head,
+                gain_a_db,
+                gain_b_db,
+            ),
         }
     }
 }
@@ -808,18 +850,58 @@ pub(crate) fn filter_light_phases(total_overlap: f64) -> (f64, f64) {
     (sweep, (total - sweep).max(0.0))
 }
 
-/// 连续等功率叠合期间，旧曲人声频段（约 1–4 kHz，中心 2.2 kHz 钟形均衡）的最大衰减量：
-/// 只让旧曲人声略低于新曲即可，不静音、不做人声分离，200 Hz 以下鼓/贝斯不动。
+/// 连续等功率叠合期间，旧曲人声频段（约 1–4 kHz，中心 2.2 kHz 钟形均衡）的默认最大衰减量：
+/// 缺少人声频段分析时退回该值，只让旧曲人声略低，不静音、不做人声分离。
 pub(crate) const VOCAL_DUCK_MAX_DB: f64 = -5.0;
+/// 自适应人声衰减的幅度范围：无论新曲前奏多强，旧曲人声仍至少让出约 2 dB；
+/// 当新曲前奏在 1–4 kHz 明显弱于旧曲时最多压到 -8 dB，避免把旧曲人声压没。
+pub(crate) const VOCAL_DUCK_FLOOR_DB: f64 = -2.0;
+pub(crate) const VOCAL_DUCK_CEILING_DB: f64 = -8.0;
+/// 自适应目标：旧曲衰减后，其人声频段应比新曲曲首人声频段低约 2.5 dB。
+pub(crate) const VOCAL_DUCK_TARGET_MARGIN_DB: f64 = 2.5;
+
+/// 根据当前曲尾与下一首曲首的 1–4 kHz 频段能量，计算旧曲人声频段的自适应最大衰减（dB，≤0）。
+/// 目标不是固定 -5 dB，而是让旧曲人声频段比新曲前奏低约 2.5 dB：
+/// 新曲前奏越弱（人声/中高频越少），旧曲人声压得越深；新曲本身更响时只保留轻微让位。
+/// 频段分析缺失或异常时退回默认 -5 dB。
+pub(crate) fn adaptive_vocal_duck_db(
+    tail: LoudnessProfile,
+    head: LoudnessProfile,
+    gain_a_db: f64,
+    gain_b_db: f64,
+) -> f64 {
+    const MIN_VOCAL_RMS: f32 = 1e-5;
+    if !tail.is_valid()
+        || !head.is_valid()
+        || !tail.vocal_rms.is_finite()
+        || !head.vocal_rms.is_finite()
+        || tail.vocal_rms < MIN_VOCAL_RMS
+        || head.vocal_rms < MIN_VOCAL_RMS
+    {
+        return VOCAL_DUCK_MAX_DB;
+    }
+    let gain_a = crate::replay_gain::clamp_gain_db(gain_a_db);
+    let gain_b = crate::replay_gain::clamp_gain_db(gain_b_db);
+    let a_vocal_db = 20.0 * (tail.vocal_rms as f64).log10() + gain_a;
+    let b_vocal_db = 20.0 * (head.vocal_rms as f64).log10() + gain_b;
+    let target = -(a_vocal_db - b_vocal_db + VOCAL_DUCK_TARGET_MARGIN_DB);
+    target.clamp(VOCAL_DUCK_CEILING_DB, VOCAL_DUCK_FLOOR_DB)
+}
 
 /// 旧曲人声频段衰减包络：进入叠合前 25% 平滑压低，中段保持，最后 25% 平滑释放。
-/// 返回 dB（≤0）；顺序交接与滤波交接不调用（没有双轨人声互叠）。
-pub(crate) fn vocal_duck_gain_db(progress: f64) -> f64 {
+/// `max_db` 为本次过渡自适应得到的最大衰减（≤0）；返回 dB（≤0）。
+/// 顺序交接与滤波交接不调用（没有双轨人声互叠）。
+pub(crate) fn vocal_duck_gain_db_with_max(progress: f64, max_db: f64) -> f64 {
     fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
         let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     }
     let p = progress.clamp(0.0, 1.0);
+    let max_db = if max_db.is_finite() {
+        max_db.clamp(VOCAL_DUCK_CEILING_DB, 0.0)
+    } else {
+        VOCAL_DUCK_MAX_DB
+    };
     let amount = if p < 0.25 {
         smoothstep(0.0, 0.25, p)
     } else if p <= 0.75 {
@@ -827,7 +909,13 @@ pub(crate) fn vocal_duck_gain_db(progress: f64) -> f64 {
     } else {
         1.0 - smoothstep(0.75, 1.0, p)
     };
-    VOCAL_DUCK_MAX_DB * amount
+    max_db * amount
+}
+
+/// 默认幅度的旧曲人声频段衰减包络（兼容既有调用与测试）。
+#[cfg(test)]
+pub(crate) fn vocal_duck_gain_db(progress: f64) -> f64 {
+    vocal_duck_gain_db_with_max(progress, VOCAL_DUCK_MAX_DB)
 }
 
 struct OutgoingTrack {
@@ -1007,6 +1095,10 @@ pub struct AutoMixShared {
     /// 当前主句柄在过渡期的额外增益（dB：响度匹配），供 set_volume 同步。
     current_extra_db_bits: AtomicU64,
     runtime: Mutex<AutoMixRuntime>,
+    /// 分析结果持久化数据库；测试/无数据库场景为 None，仅保留进程内索引。
+    db: Option<Database>,
+    /// 制作人模式 BPM 索引（路径 → 分析 + 文件指纹），首次使用时从 SQLite 懒加载。
+    producer_index: Mutex<Option<HashMap<String, IndexedAnalysis>>>,
     analysis_cache: CachedAnalysis<Arc<TrackAnalysis>>,
     /// 当前曲尾段局部节拍网格缓存（含失败缓存，避免反复分析同一曲）。
     tail_beat_cache: CachedAnalysis<BeatGrid>,
@@ -1039,6 +1131,15 @@ pub struct AutoMixControllerContext {
 
 impl AutoMixShared {
     pub fn new() -> Arc<Self> {
+        Self::build(None)
+    }
+
+    /// 带持久化分析索引的实例（应用运行时由播放器初始化传入数据库）。
+    pub fn with_database(db: Database) -> Arc<Self> {
+        Self::build(Some(db))
+    }
+
+    fn build(db: Option<Database>) -> Arc<Self> {
         Arc::new(Self {
             mode: AtomicU8::new(AutoMixMode::Off.to_u8()),
             generation: AtomicU64::new(0),
@@ -1050,6 +1151,8 @@ impl AutoMixShared {
                 outgoing_deck: None,
                 failed_source_path: None,
             }),
+            db,
+            producer_index: Mutex::new(None),
             analysis_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
             tail_beat_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
             head_loudness_cache: CachedAnalysis::new(ANALYSIS_CACHE_CAP),
@@ -1284,15 +1387,209 @@ impl AutoMixShared {
         }
     }
 
-    /// 读取缓存的分析结果；未命中时在阻塞线程池解码分析并写入缓存（失败结果也负缓存）。
+    /// 首次访问制作人索引时从 SQLite 一次性加载并校验文件指纹；
+    /// 无数据库或读取失败时保持空表，之后仅使用进程内索引。
+    async fn ensure_producer_index_loaded(&self) {
+        let mut guard = self.producer_index.lock().await;
+        if guard.is_some() {
+            return;
+        }
+        let Some(db) = self.db.clone() else {
+            *guard = Some(HashMap::new());
+            return;
+        };
+        let rows = match db.load_automix_analysis_index().await {
+            Ok(rows) => rows,
+            Err(err) => {
+                warn!("AutoMix 分析索引读取失败：{err}");
+                Vec::new()
+            }
+        };
+        let validated = tokio::task::spawn_blocking(move || {
+            let mut index = HashMap::new();
+            for row in rows {
+                if row.analysis_version != AUTOMIX_ANALYSIS_VERSION {
+                    continue;
+                }
+                let Some((file_size, file_mtime)) = analysis_file_fingerprint(&row.path) else {
+                    continue;
+                };
+                if file_size != row.file_size || file_mtime != row.file_mtime {
+                    continue;
+                }
+                let Ok(analysis) = serde_json::from_str::<TrackAnalysis>(&row.payload) else {
+                    continue;
+                };
+                index.insert(
+                    row.path,
+                    IndexedAnalysis {
+                        file_size,
+                        file_mtime,
+                        analysis,
+                    },
+                );
+            }
+            index
+        })
+        .await
+        .unwrap_or_default();
+        *guard = Some(validated);
+    }
+
+    /// 检查进程内持久化索引是否命中且文件指纹仍一致。
+    async fn persisted_analysis(&self, path: &str) -> Option<TrackAnalysis> {
+        self.ensure_producer_index_loaded().await;
+        let guard = self.producer_index.lock().await;
+        let entry = guard.as_ref()?.get(path)?;
+        let (file_size, file_mtime) = analysis_file_fingerprint(path)?;
+        (entry.file_size == file_size && entry.file_mtime == file_mtime)
+            .then(|| entry.analysis.clone())
+    }
+
+    /// 把分析结果写入进程内索引与 SQLite；写库失败只记录日志，不影响当前播放。
+    async fn persist_analysis(&self, path: &str, analysis: &TrackAnalysis) {
+        self.ensure_producer_index_loaded().await;
+        let Some((file_size, file_mtime)) = analysis_file_fingerprint(path) else {
+            return;
+        };
+        {
+            let mut guard = self.producer_index.lock().await;
+            let index = guard.get_or_insert_with(HashMap::new);
+            index.insert(
+                path.to_string(),
+                IndexedAnalysis {
+                    file_size,
+                    file_mtime,
+                    analysis: analysis.clone(),
+                },
+            );
+        }
+        let Some(db) = self.db.clone() else {
+            return;
+        };
+        match serde_json::to_string(analysis) {
+            Ok(payload) => {
+                if let Err(err) = db
+                    .upsert_automix_analysis(
+                        path,
+                        file_size,
+                        file_mtime,
+                        AUTOMIX_ANALYSIS_VERSION,
+                        &payload,
+                    )
+                    .await
+                {
+                    warn!("AutoMix 分析结果写入索引失败（{path}）：{err}");
+                }
+            }
+            Err(err) => warn!("AutoMix 分析结果序列化失败（{path}）：{err}"),
+        }
+    }
+
+    /// 制作人模式选曲快照：可靠 BPM 表 + 已有分析结果的全部路径（含不可靠结果，避免反复补分析）。
+    async fn producer_analysis_snapshot(&self) -> (HashMap<String, f64>, HashSet<String>) {
+        self.ensure_producer_index_loaded().await;
+        let guard = self.producer_index.lock().await;
+        let mut bpm_by_path = HashMap::new();
+        let mut analyzed_paths = HashSet::new();
+        if let Some(index) = guard.as_ref() {
+            for (path, entry) in index {
+                analyzed_paths.insert(path.clone());
+                if let Some(bpm) = reliable_bpm(&entry.analysis) {
+                    bpm_by_path.insert(path.clone(), bpm);
+                }
+            }
+        }
+        (bpm_by_path, analyzed_paths)
+    }
+
+    /// 制作人模式下一首选择：当前曲 BPM 锚点 + 候选拍速分档 + 热度加权随机；
+    /// 已有锚点时，无命中会同步补分析一小批再重选；即使命中也只在后台补分析，
+    /// 持续扩大 BPM 候选池，避免长期只在最早分析的几首歌之间来回切换。
+    pub(crate) async fn pick_producer_next(
+        self: &Arc<Self>,
+        current_path: &str,
+        candidates: Vec<ProducerCandidate>,
+    ) -> ProducerPick {
+        let current_analysis = self.ensure_analysis(current_path, None).await;
+        let current_bpm = current_analysis.as_deref().and_then(reliable_bpm);
+        let (bpm_by_path, analyzed_paths) = self.producer_analysis_snapshot().await;
+        let roll = random_roll();
+        let mut pick = select_producer_next(
+            current_path,
+            current_bpm,
+            &candidates,
+            |path| bpm_by_path.get(path).copied(),
+            roll,
+        );
+        if current_bpm.is_some() {
+            let batch = select_analysis_batch(
+                current_path,
+                &candidates,
+                &analyzed_paths,
+                PRODUCER_ANALYZE_BATCH,
+            );
+            if !batch.is_empty() {
+                if pick.tier == "none" {
+                    let mut handles = Vec::with_capacity(batch.len());
+                    for path in batch {
+                        let automix = Arc::clone(self);
+                        handles.push(tokio::spawn(async move {
+                            let _ = automix.ensure_analysis(&path, None).await;
+                        }));
+                    }
+                    for handle in handles {
+                        let _ = handle.await;
+                    }
+                    let (bpm_by_path, _) = self.producer_analysis_snapshot().await;
+                    pick = select_producer_next(
+                        current_path,
+                        current_bpm,
+                        &candidates,
+                        |path| bpm_by_path.get(path).copied(),
+                        random_roll(),
+                    );
+                } else {
+                    // 已命中档位：不阻塞当前预解码，后台补分析继续充实候选池。
+                    for path in batch {
+                        let automix = Arc::clone(self);
+                        tokio::spawn(async move {
+                            let _ = automix.ensure_analysis(&path, None).await;
+                        });
+                    }
+                }
+            }
+        }
+        info!(
+            "Producer pick: path={:?} reason={} tier={} bpm_a={:?} bpm_b={:?} mismatch={:?} analyzed={}/{}",
+            pick.path,
+            pick.reason,
+            pick.tier,
+            pick.bpm_a,
+            pick.bpm_b,
+            pick.mismatch,
+            pick.analyzed_count,
+            pick.candidate_count
+        );
+        pick
+    }
+
+    /// 读取缓存的分析结果；未命中时先查持久化索引，再在阻塞线程池解码分析并写入缓存/索引。
     async fn ensure_analysis(&self, path: &str, epoch: Option<u64>) -> Option<Arc<TrackAnalysis>> {
         let permits = &self.analysis_permits;
         let is_current = || epoch.is_none_or(|value| self.prefetch_is_current(value));
         self.analysis_cache
             .get_or_load(path, permits, is_current, |path_owned| async move {
-                let result = tokio::task::spawn_blocking(move || analyze_file(&path_owned)).await;
+                if let Some(cached) = self.persisted_analysis(&path_owned).await {
+                    return Some(Arc::new(cached));
+                }
+                let decode_path = path_owned.clone();
+                let result = tokio::task::spawn_blocking(move || analyze_file(&decode_path)).await;
                 match result {
-                    Ok(Ok(analysis)) => Some(Arc::new(analysis)),
+                    Ok(Ok(analysis)) => {
+                        self.persist_analysis(&path_owned, &analysis).await;
+                        Some(Arc::new(analysis))
+                    }
                     Ok(Err(err)) => {
                         warn!("AutoMix 音频分析失败（{path}）：{err}");
                         None
@@ -3065,11 +3362,12 @@ async fn start_transition(
         return Ok(());
     }
     info!(
-        "AutoMix {} transition started (overlap {:.2}s, rate {:.3}, offset {:.2}s, src {})",
+        "AutoMix {} transition started (overlap {:.2}s, rate {:.3}, offset {:.2}s, vocal_duck {:.2}dB, src {})",
         plan.mode.as_str(),
         overlap,
         plan.rate_b,
         start_offset,
+        mix.map(|m| m.vocal_duck_db).unwrap_or(VOCAL_DUCK_MAX_DB),
         source_path
     );
 
@@ -3107,6 +3405,7 @@ async fn run_equal_power_fade(
 ) {
     let mut elapsed = 0.0f64;
     let mut last = Instant::now();
+    let vocal_duck_max_db = mix.map(|m| m.vocal_duck_db).unwrap_or(VOCAL_DUCK_MAX_DB);
     loop {
         if ctx.automix.generation() != generation {
             break;
@@ -3135,9 +3434,12 @@ async fn run_equal_power_fade(
             ..Default::default()
         };
         // 只压低旧曲 Deck 的 1–4 kHz 人声频段，避免双轨叠合时两个人声互抢；
-        // 新曲 Deck 保持干声不变，200 Hz 以下不受该钟形均衡影响。
-        ctx.automix
-            .set_deck_vocal_gain(outgoing_deck, vocal_duck_gain_db(progress), fade_tween);
+        // 衰减深度按新曲前奏的频段能量自适应，新曲 Deck 保持干声不变，200 Hz 以下不受该钟形均衡影响。
+        ctx.automix.set_deck_vocal_gain(
+            outgoing_deck,
+            vocal_duck_gain_db_with_max(progress, vocal_duck_max_db),
+            fade_tween,
+        );
         {
             let mut handle = ctx.handle.lock().await;
             if let Some(h) = handle.as_mut() {
@@ -3387,6 +3689,17 @@ mod tests {
     fn profile(rms: f32, peak: f32) -> LoudnessProfile {
         LoudnessProfile {
             rms,
+            vocal_rms: rms,
+            peak,
+            first_audible: 0.0,
+            trailing_silence: 0.0,
+        }
+    }
+
+    fn profile_with_vocal(rms: f32, vocal_rms: f32, peak: f32) -> LoudnessProfile {
+        LoudnessProfile {
+            rms,
+            vocal_rms,
             peak,
             first_audible: 0.0,
             trailing_silence: 0.0,
@@ -3446,7 +3759,10 @@ mod tests {
 
     #[test]
     fn equal_power_midpoint_has_no_common_attenuation() {
-        let mix = Some(TransitionMix { match_db: 0.0 });
+        let mix = Some(TransitionMix {
+            match_db: 0.0,
+            vocal_duck_db: VOCAL_DUCK_MAX_DB,
+        });
         for step in 0..=100 {
             let progress = step as f64 / 100.0;
             assert_eq!(
@@ -3469,7 +3785,10 @@ mod tests {
     #[test]
     fn loudness_match_never_boosts_and_decays_next_attenuation_after_sixty_percent() {
         // 当前曲更响（+6 dB）：压低当前曲，前 15% 渐入；下一首不提升。
-        let a_louder = Some(TransitionMix { match_db: 6.0 });
+        let a_louder = Some(TransitionMix {
+            match_db: 6.0,
+            vocal_duck_db: VOCAL_DUCK_MAX_DB,
+        });
         assert_eq!(
             transition_extra_db(0.0, 0.0, 0.0, a_louder, 1.0),
             (0.0, 0.0)
@@ -3482,7 +3801,10 @@ mod tests {
         assert_eq!(mid_b, 0.0, "mid next");
 
         // 下一首更响（-6 dB）：前 60% 压低下一首，随后平滑归零，当前曲不被额外压低。
-        let b_louder = Some(TransitionMix { match_db: -6.0 });
+        let b_louder = Some(TransitionMix {
+            match_db: -6.0,
+            vocal_duck_db: VOCAL_DUCK_MAX_DB,
+        });
         let (early_a, early_b) = transition_extra_db(0.3, 0.0, 0.0, b_louder, 1.0);
         assert_eq!(early_a, 0.0, "current not attenuated");
         assert_close(early_b, -6.0, 1e-9, "next attenuated");
@@ -4488,6 +4810,154 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_vocal_duck_tracks_new_intro_vocal_energy_and_stays_bounded() {
+        // 人声频段等响：旧曲只需比新曲低 2.5 dB。
+        assert_close(
+            adaptive_vocal_duck_db(
+                profile_with_vocal(0.2, 0.1, 0.9),
+                profile_with_vocal(0.2, 0.1, 0.9),
+                0.0,
+                0.0,
+            ),
+            -2.5,
+            1e-9,
+            "equal vocal energy",
+        );
+        // 旧曲人声频段比新曲前奏高 10 dB：目标 -12.5 dB，夹到 -8 dB 上限。
+        assert_close(
+            adaptive_vocal_duck_db(
+                profile_with_vocal(0.2, 0.4, 0.95),
+                profile_with_vocal(0.2, 0.12, 0.9),
+                0.0,
+                0.0,
+            ),
+            VOCAL_DUCK_CEILING_DB,
+            1e-9,
+            "old much louder",
+        );
+        // 新曲前奏人声频段反而更强（低 5 dB）：只保留最低让位 -2 dB，不提升新曲。
+        assert_close(
+            adaptive_vocal_duck_db(
+                profile_with_vocal(0.2, 0.05, 0.9),
+                profile_with_vocal(0.2, 0.16, 0.9),
+                0.0,
+                0.0,
+            ),
+            VOCAL_DUCK_FLOOR_DB,
+            1e-9,
+            "new intro louder",
+        );
+        // ReplayGain：下一首被整体提升 2 dB 时，旧曲人声额外压低需求正好下降 2 dB。
+        let plain = adaptive_vocal_duck_db(
+            profile_with_vocal(0.2, 0.12, 0.9),
+            profile_with_vocal(0.2, 0.1, 0.9),
+            0.0,
+            0.0,
+        );
+        let boosted_next = adaptive_vocal_duck_db(
+            profile_with_vocal(0.2, 0.12, 0.9),
+            profile_with_vocal(0.2, 0.1, 0.9),
+            0.0,
+            2.0,
+        );
+        assert_close(
+            plain,
+            -(20.0 * ((0.12f32 as f64) / (0.1f32 as f64)).log10() + 2.5),
+            1e-12,
+            "plain",
+        );
+        assert_close(boosted_next, plain + 2.0, 1e-9, "boosted next");
+        // 旧曲整体被压低 4 dB 时，旧曲人声也随之更低，所需额外衰减减少 4 dB。
+        assert_close(
+            adaptive_vocal_duck_db(
+                profile_with_vocal(0.2, 0.2, 0.9),
+                profile_with_vocal(0.2, 0.2, 0.9),
+                -4.0,
+                0.0,
+            ),
+            VOCAL_DUCK_FLOOR_DB,
+            1e-9,
+            "gain aware",
+        );
+        // 缺少 1–4 kHz 频段分析（vocal_rms=0）或无效响度：回退默认 -5 dB。
+        assert_eq!(
+            adaptive_vocal_duck_db(
+                profile_with_vocal(0.2, 0.0, 0.9),
+                profile_with_vocal(0.2, 0.1, 0.9),
+                0.0,
+                0.0,
+            ),
+            VOCAL_DUCK_MAX_DB
+        );
+        assert_eq!(
+            adaptive_vocal_duck_db(
+                profile_with_vocal(0.0, 0.0, 0.0),
+                profile_with_vocal(0.2, 0.1, 0.9),
+                0.0,
+                0.0,
+            ),
+            VOCAL_DUCK_MAX_DB
+        );
+    }
+
+    #[test]
+    fn vocal_duck_curve_respects_adaptive_max() {
+        assert_close(
+            vocal_duck_gain_db_with_max(0.5, -8.0),
+            -8.0,
+            1e-9,
+            "deep hold",
+        );
+        assert_close(
+            vocal_duck_gain_db_with_max(0.125, -8.0),
+            -4.0,
+            1e-9,
+            "deep half ramp",
+        );
+        assert_close(
+            vocal_duck_gain_db_with_max(0.5, -2.0),
+            -2.0,
+            1e-9,
+            "shallow hold",
+        );
+        // 传入越界或 NaN 的 max 时保持安全范围。
+        assert_close(
+            vocal_duck_gain_db_with_max(0.5, 5.0),
+            0.0,
+            1e-9,
+            "never boost",
+        );
+        assert_close(
+            vocal_duck_gain_db_with_max(0.5, -20.0),
+            VOCAL_DUCK_CEILING_DB,
+            1e-9,
+            "ceiling clamp",
+        );
+        assert_close(
+            vocal_duck_gain_db_with_max(0.5, f64::NAN),
+            VOCAL_DUCK_MAX_DB,
+            1e-9,
+            "nan fallback",
+        );
+    }
+
+    #[test]
+    fn transition_mix_combines_loudness_match_and_adaptive_vocal_duck() {
+        let mix = TransitionMix::from_profiles(
+            TransitionLoudness {
+                tail: profile_with_vocal(0.4, 0.3, 0.9),
+                head: profile_with_vocal(0.2, 0.08, 0.7),
+            },
+            0.0,
+            0.0,
+        );
+        // 曲尾 RMS 0.4 vs 曲首 0.2：下一首 +6 dB（限幅）。
+        assert_close(mix.match_db, 6.0, 1e-9, "match");
+        // 人声频段 0.3 vs 0.08（约 +11.5 dB）→ 目标 -14 dB，夹到 -8 dB。
+        assert_close(mix.vocal_duck_db, VOCAL_DUCK_CEILING_DB, 1e-9, "duck");
+    }
+
+    #[test]
     fn only_tempo_matched_plans_restore_rate() {
         let mut matched =
             TransitionPlan::from_spec(AutoMixMode::Beat, AutoMixMode::Beat.spec(), 0.0, None, 0.0);
@@ -4498,5 +4968,95 @@ mod tests {
             assert_eq!(plan.rate_b, 1.0);
             assert!(!plan.restores_rate());
         }
+    }
+
+    fn test_analysis(bpm: f64) -> TrackAnalysis {
+        TrackAnalysis {
+            bpm,
+            confidence: 0.9,
+            beat_phase: 0.1,
+            first_audible: 0.0,
+            strong_entry: 0.1,
+            downbeat_index: 0,
+            downbeat_confidence: 0.8,
+        }
+    }
+
+    #[tokio::test]
+    async fn analysis_index_persists_to_sqlite_and_invalidates_on_file_change() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let audio_path = tmp.path().join("persist.wav");
+        std::fs::write(&audio_path, b"original-audio-bytes").expect("write fixture");
+        let path = audio_path.to_string_lossy().to_string();
+        let (db, _db_tmp) = crate::database::test_support::setup_db().await;
+
+        let analysis = test_analysis(128.0);
+        let writer = AutoMixShared::with_database(db.clone());
+        writer.persist_analysis(&path, &analysis).await;
+
+        // 全新实例（模拟重启）从 SQLite 懒加载索引，不再重新解码。
+        let reader = AutoMixShared::with_database(db.clone());
+        let loaded = reader
+            .persisted_analysis(&path)
+            .await
+            .expect("分析结果应从数据库恢复");
+        assert_eq!(loaded, analysis);
+        let (bpms, analyzed) = reader.producer_analysis_snapshot().await;
+        assert_eq!(bpms.get(&path), Some(&128.0));
+        assert!(analyzed.contains(&path));
+
+        // 文件内容/大小变化后指纹失效，不再返回旧分析。
+        std::fs::write(&audio_path, b"changed-audio-bytes-longer").expect("rewrite fixture");
+        let stale_reader = AutoMixShared::with_database(db);
+        assert!(stale_reader.persisted_analysis(&path).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn producer_pick_uses_persisted_analysis_and_tempo_priority() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let write = |name: &str| {
+            let path = tmp.path().join(name);
+            std::fs::write(&path, name.as_bytes()).expect("write fixture");
+            path.to_string_lossy().to_string()
+        };
+        let current = write("current.wav");
+        let tight = write("tight.wav");
+        let hot_unmatched = write("hot-unmatched.wav");
+        let (db, _db_tmp) = crate::database::test_support::setup_db().await;
+
+        let writer = AutoMixShared::with_database(db.clone());
+        writer
+            .persist_analysis(&current, &test_analysis(128.0))
+            .await;
+        writer.persist_analysis(&tight, &test_analysis(127.0)).await;
+        writer
+            .persist_analysis(&hot_unmatched, &test_analysis(150.0))
+            .await;
+
+        // 新实例只靠持久化索引完成选曲（这些假文件不能解码，证明没有回退到重新分析）。
+        let reader = AutoMixShared::with_database(db);
+        let pick = reader
+            .pick_producer_next(
+                &current,
+                vec![
+                    ProducerCandidate {
+                        path: current.clone(),
+                        play_count: 0,
+                    },
+                    ProducerCandidate {
+                        path: hot_unmatched,
+                        play_count: 10_000,
+                    },
+                    ProducerCandidate {
+                        path: tight.clone(),
+                        play_count: 0,
+                    },
+                ],
+            )
+            .await;
+        assert_eq!(pick.path.as_deref(), Some(tight.as_str()));
+        assert_eq!(pick.tier, "tight");
+        assert_eq!(pick.bpm_a, Some(128.0));
+        assert_eq!(pick.bpm_b, Some(127.0));
     }
 }

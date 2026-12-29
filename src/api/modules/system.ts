@@ -10,6 +10,8 @@ export interface PlaybackSettings {
   output_device: string | null
   /** AutoMix 档位（仅 Pro 后端返回；标准版省略，前端按 off 处理） */
   automix_mode?: AutoMixMode
+  /** 制作人模式开关（仅 Pro 后端返回；开启后随机热播按 BPM 锚点选曲） */
+  producer_mode?: boolean
 }
 
 export interface SystemSettings {

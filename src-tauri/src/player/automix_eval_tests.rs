@@ -339,7 +339,10 @@ fn eval_automix_transition_simulation() {
                     };
                 };
                 let match_db = loudness_match_db(tail, head, 0.0, 0.0);
-                let mix = Some(TransitionMix { match_db });
+                let mix = Some(TransitionMix {
+                    match_db,
+                    vocal_duck_db: super::automix::VOCAL_DUCK_MAX_DB,
+                });
                 let sample_at = |frames: &[(f32, f32)], sr: u32, secs: f64, ch: usize| -> f64 {
                     let pos = secs * sr as f64;
                     let idx = (pos.floor() as usize).min(frames.len().saturating_sub(1));

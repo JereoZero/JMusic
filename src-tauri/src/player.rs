@@ -32,6 +32,8 @@ mod automix_analysis;
 mod automix_eval_tests;
 #[cfg(feature = "pro-formats")]
 mod automix_limiter;
+#[cfg(feature = "pro-formats")]
+mod automix_producer;
 mod coordination;
 mod gapless;
 mod intent;
@@ -58,6 +60,8 @@ use state::{effective_decibels, file_name_for_log};
 pub use automix::AutoMixMode;
 #[cfg(feature = "pro-formats")]
 use automix::{AutoMixControllerContext, AutoMixShared};
+#[cfg(feature = "pro-formats")]
+pub use automix_producer::{ProducerCandidate, ProducerPick};
 pub use output::{list_output_devices, OutputDeviceInfo};
 pub use state::{PlaybackState, PlayerState};
 
@@ -288,9 +292,9 @@ impl AudioPlayer {
         let play_intent = Arc::new(PlayIntent::default());
         let play_lock = Arc::new(Mutex::new(()));
         let progress_wake = Arc::new(Notify::new());
-        let settlement = PlaySettlement::new(db, app_handle.clone());
         #[cfg(feature = "pro-formats")]
-        let automix = AutoMixShared::new();
+        let automix = AutoMixShared::with_database(db.clone());
+        let settlement = PlaySettlement::new(db, app_handle.clone());
         #[cfg(feature = "pro-formats")]
         if let Some((filter, limiter, decks)) = initial_handles {
             automix.replace_output_handles(filter, limiter, decks);
@@ -1284,6 +1288,18 @@ impl AudioPlayer {
         let mut st = self.state.write().await;
         st.volume = clamped;
         Ok(())
+    }
+
+    /// 制作人模式（随机热播）下一首选择：按当前曲 BPM 锚点筛选候选并热度加权随机。
+    #[cfg(feature = "pro-formats")]
+    pub async fn pick_producer_next(
+        &self,
+        current_path: &str,
+        candidates: Vec<ProducerCandidate>,
+    ) -> ProducerPick {
+        self.automix
+            .pick_producer_next(current_path, candidates)
+            .await
     }
 
     /// 设置 AutoMix 档位（仅 Pro 构建）：取消进行中的过渡并把当前句柄恢复到正常播放状态。

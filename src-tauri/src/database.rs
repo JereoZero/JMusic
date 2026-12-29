@@ -64,6 +64,8 @@ fn copy_db_files(from: &std::path::Path, to: &std::path::Path) -> Result<(), Str
     Ok(())
 }
 
+#[cfg(feature = "pro-formats")]
+mod automix_analysis;
 mod cleanup;
 mod hidden;
 mod history;
