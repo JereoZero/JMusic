@@ -58,7 +58,7 @@ interface VirtualCoverGridProps<T> {
   /** 可选：在全部 items 之后追加一个不参与拖动/定位的尾部项（如歌单页「新建歌单」虚线占位卡） */
   trailingItem?: ReactNode
   /** 可选：滚动时通知当前应预取的 items 下标区间 [startIndex, endIndex)，供上层批量预取封面 */
-  onPrefetchWindowChange?: (startIndex: number, endIndex: number, hasScrolled: boolean) => void
+  onPrefetchWindowChange?: (startIndex: number, endIndex: number) => void
 }
 
 /**
@@ -88,7 +88,6 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     ref
   ) {
     const scrollRef = useRef<HTMLDivElement>(null)
-    const hasScrolledRef = useRef(false)
     const [viewport, setViewport] = useState({ width: 0, height: 0 })
     const viewActive = useViewActive()
 
@@ -246,7 +245,7 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     useLayoutEffect(() => {
       if (!viewActive) return
       if (!onPrefetchWindowChange || items.length === 0) return
-      onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex, hasScrolledRef.current)
+      onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex)
     }, [viewActive, onPrefetchWindowChange, items.length, prefetchStartIndex, prefetchEndIndex])
 
     return (
@@ -255,11 +254,6 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
         role="list"
         aria-label={ariaLabel}
         data-virtual-cover-grid
-        onScroll={() => {
-          // 首次挂载交给低优先级后台预热，避免冷切视图时和首帧渲染抢 CPU；
-          // 拖拽滚动条/滚轮/触控板滚动后，让窗口预取走文件夹 fallback 前台优先补齐。
-          hasScrolledRef.current = true
-        }}
         className={cn(
           'flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]',
           className
