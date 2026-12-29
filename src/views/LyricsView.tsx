@@ -371,8 +371,8 @@ export default function LyricsView({ onClose, agentStyleRequest }: LyricsViewPro
     (e: React.MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      const MENU_W = 248
-      const MENU_H = isImmersiveRef.current ? 280 : 216
+      const MENU_W = 236
+      const MENU_H = isImmersiveRef.current ? 204 : 176
       setFontMenu({
         x: Math.max(8, Math.min(e.clientX, window.innerWidth - MENU_W - 8)),
         y: Math.max(8, Math.min(e.clientY, window.innerHeight - MENU_H - 8)),

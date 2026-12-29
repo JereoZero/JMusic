@@ -796,12 +796,12 @@ describe('LyricsView', () => {
         : ['1', '6-1']
       expect(styleButtons.map((btn) => btn.textContent)).toEqual(expectedStyleLabels)
       for (const btn of styleButtons) {
-        expect(btn).toHaveClass('h-6', 'min-w-[34px]', 'rounded-[7px]')
+        expect(btn).toHaveClass('h-5', 'min-w-[32px]', 'rounded-[5px]')
       }
       const styleGroup = styleButtons[0].closest(
         '[role="group"][aria-label="切换歌词样式"]'
       ) as HTMLElement
-      expect(styleGroup).toHaveClass('flex', 'flex-wrap')
+      expect(styleGroup).toHaveClass('flex', 'items-center', 'gap-0.5')
       expect(styleGroup).not.toHaveClass('grid-cols-2')
       expect(dialog.textContent).toContain('歌词样式')
       expect(dialog.textContent).not.toContain('开发中')
