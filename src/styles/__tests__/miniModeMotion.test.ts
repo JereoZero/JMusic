@@ -8,21 +8,25 @@ async function readProjectFile(relativePath: string): Promise<string> {
 }
 
 describe('小窗 ↔ 正常模式弹性交叉淡入强化（方向 C）', () => {
-  it('React 回退路径统一为 180ms 退场 + 300/340ms 轻微过冲入场', async () => {
+  it('React / Windows 路径与 macOS 原生采用同一 160/170ms 退场与 340ms 轻微过冲入场节奏', async () => {
     const css = await readProjectFile('src/styles/base/animations.css')
-    expect(css).toMatch(/\.mode-fade-out\s*\{\s*animation:\s*mode-fade-out 180ms/)
     expect(css).toMatch(
-      /\.mini-mode-enter\s*\{\s*animation:\s*mini-mode-enter 300ms cubic-bezier\(0\.22, 1\.45, 0\.36, 1\)/
+      /\.mode-fade-out\s*\{\s*animation:\s*mode-fade-out 160ms cubic-bezier\(0, 0, 0\.58, 1\) both/
+    )
+    expect(css).toMatch(
+      /\.mini-mode-enter\s*\{\s*animation:\s*mini-mode-enter 340ms cubic-bezier\(0\.34, 1\.56, 0\.64, 1\) both,\s*mini-mode-enter-fade 220ms cubic-bezier\(0, 0, 0\.58, 1\) 40ms both/
     )
     expect(css).toMatch(
       /@keyframes mini-mode-enter\s*\{[\s\S]*?translate3d\(0, 8px, 0\) scale\(0\.88\)/
     )
-    expect(css).toMatch(/\.mini-mode-leave\s*\{\s*animation:\s*mini-mode-leave 180ms/)
+    expect(css).toMatch(
+      /\.mini-mode-leave\s*\{\s*animation:\s*mini-mode-leave 180ms cubic-bezier\(0\.4, 0, 1, 1\) both,\s*mini-mode-leave-fade 140ms cubic-bezier\(0, 0, 0\.58, 1\) both/
+    )
     expect(css).toMatch(
       /@keyframes mini-mode-leave\s*\{[\s\S]*?translate3d\(0, -6px, 0\) scale\(0\.94\)/
     )
     expect(css).toMatch(
-      /\.mode-enter-normal\s*\{\s*animation:\s*normal-mode-enter 340ms cubic-bezier\(0\.22, 1\.3, 0\.36, 1\)/
+      /\.mode-enter-normal\s*\{\s*animation:\s*normal-mode-enter 340ms cubic-bezier\(0\.34, 1\.56, 0\.64, 1\) both,\s*normal-mode-enter-fade 260ms cubic-bezier\(0, 0, 0\.58, 1\) both/
     )
     expect(css).toMatch(
       /@keyframes normal-mode-enter\s*\{[\s\S]*?translate3d\(var\(--mini-shift-x, 0px\), var\(--mini-shift-y, 8px\), 0\) scale\(0\.985\)/
@@ -81,6 +85,9 @@ describe('小窗 ↔ 正常模式弹性交叉淡入强化（方向 C）', () => 
     const hook = await readProjectFile('src/hooks/useNativeMini.ts')
     expect(hook).toMatch(/export const NATIVE_MINI_OUT_MS = 170/)
     expect(hook).toContain('native_mini_reveal_main')
+
+    const transition = await readProjectFile('src/hooks/useMiniTransition.ts')
+    expect(transition).toMatch(/export const MINI_SWAP_MS = 170/)
 
     const rust = await readProjectFile('src-tauri/src/native_mini.rs')
     expect(rust).toMatch(/const MAIN_FADEOUT_SECS: f64 = 0\.16;/)

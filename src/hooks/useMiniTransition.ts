@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/** 正常模式与 mini 模式切换时的淡出 / 换层时长，需与 animations.css 中 180ms 退场动画保持一致 */
-export const MINI_SWAP_MS = 180
+/** 正常模式与 mini 模式切换时的淡出 / 换层时长：正常层 160ms easeOut 淡出后 170ms 换形，
+ *  与 macOS 原生路径的 NATIVE_MINI_OUT_MS 保持同一节奏 */
+export const MINI_SWAP_MS = 170
 
 export type MiniPhase = 'normal' | 'entering-mini' | 'mini' | 'exiting-mini'
 
@@ -16,11 +17,13 @@ function prefersReducedMotion(): boolean {
 /**
  * mini 模式切换的小动画状态机：
  *
- * 进入 mini：正常界面先淡出（entering-mini）→ 换层并缩窗口 → mini 专辑图向上轻推并带轻微回弹落位（mini）
- * 退出 mini：mini 专辑图快速缩小淡出（exiting-mini）→ 恢复窗口 → 正常界面以缩放 + 轻微上浮归位（normal + enteringNormal）
+ * 进入 mini：正常界面先 160ms easeOut 淡出（entering-mini）→ 170ms 换层并缩窗口 → Mini 专辑图
+ *          延迟 40ms 淡入 + 340ms 弹性落位（mini）
+ * 退出 mini：Mini 专辑图 140ms 淡出 / 180ms 缩小（exiting-mini）→ 恢复窗口 → 正常界面 260ms 淡入 +
+ *          340ms 从 Mini 相对位置方向弹性归位（normal + enteringNormal）
  *
- * 窗口尺寸切换只在「旧界面已经淡出」的中点上发生，避免露出半截被裁切的界面；
- * 动画由 CSS 负责（退场 180ms 加速离开，入场 300–340ms 带轻微过冲），JS 只负责两个换层定时器。
+ * 窗口尺寸切换只在「旧界面已经淡出」的中点发生，避免露出半截被裁切的界面；
+ * 动画节奏与 macOS 原生 Swift / Rust 动效参数一致，JS 只负责两个换层定时器。
  */
 export function useMiniTransition() {
   const [phase, setPhase] = useState<MiniPhase>('normal')
