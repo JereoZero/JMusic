@@ -33,6 +33,10 @@ const { mockApi } = vi.hoisted(() => ({
 
 vi.mock('../../api', () => ({ default: mockApi }))
 
+const { prefetchCoversMock } = vi.hoisted(() => ({
+  prefetchCoversMock: vi.fn(),
+}))
+
 vi.mock('../../stores/dialogStore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/dialogStore')>()
   return { ...actual, confirmDialog: vi.fn() }
@@ -40,7 +44,7 @@ vi.mock('../../stores/dialogStore', async (importOriginal) => {
 
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
-  prefetchCovers: vi.fn(),
+  prefetchCovers: prefetchCoversMock,
 }))
 
 function makeSong(id: string, title: string, path: string): Song {
@@ -90,6 +94,7 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
 
   beforeEach(() => {
     sessionStorage.clear()
+    prefetchCoversMock.mockReset()
     // 虚拟列表需要非零视口尺寸；setup 里的 ResizeObserver 是 vi.fn 实现会被恢复掉
     globalThis.ResizeObserver = class {
       observe() {}
@@ -188,6 +193,35 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     expect(screen.getByText('通勤')).toBeInTheDocument()
     expect(screen.getByText('2 首')).toBeInTheDocument()
     expect(screen.getByText('0 首')).toBeInTheDocument()
+  })
+
+  it('首次展示歌单网格前等待首屏封面预取落定，未完成时不先渲染卡片', async () => {
+    let resolvePrefetch!: () => void
+    prefetchCoversMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePrefetch = resolve
+        })
+    )
+    const { container } = render(<PlaylistsView />)
+
+    await waitFor(() => {
+      expect(prefetchCoversMock).toHaveBeenCalledWith(
+        ['/music/1.mp3'],
+        expect.objectContaining({ size: 'xlarge', fallback: true })
+      )
+    })
+    expect(screen.queryByRole('list', { name: '歌单列表' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '查看歌单 通勤' })).toBeNull()
+    expect(container.querySelectorAll('.skeleton').length).toBeGreaterThan(0)
+
+    await act(async () => {
+      resolvePrefetch()
+      await Promise.resolve()
+    })
+    await waitFor(() => {
+      expect(screen.getByRole('list', { name: '歌单列表' })).toBeInTheDocument()
+    })
   })
 
   it('歌单页头部不显示新建歌单按钮；列表末尾显示虚线加号新建占位卡，无 M3U 入口', () => {
