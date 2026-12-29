@@ -99,9 +99,14 @@ pub(crate) fn default_scan_timeout() -> Duration {
 type FileId = (u64, u64);
 
 #[cfg(unix)]
-fn file_id(_path: &Path, metadata: &std::fs::Metadata) -> FileId {
+fn file_id(path: &Path, _metadata: &walkdir::Metadata) -> FileId {
     use std::os::unix::fs::MetadataExt;
-    (metadata.dev(), metadata.ino())
+    // walkdir 3 的 Metadata 是自带的跨平台封装，不暴露 dev/ino；Unix 上 stat 很便宜，
+    // 这里按路径补一次查询即可（Windows 走下面的 canonicalize 回退分支）。
+    match std::fs::metadata(path) {
+        Ok(md) => (md.dev(), md.ino()),
+        Err(_) => (u64::MAX, 0),
+    }
 }
 
 /// 非 Unix 平台回退到 canonicalize（Windows 支持已推迟，此分支当前不会执行）
@@ -109,7 +114,7 @@ fn file_id(_path: &Path, metadata: &std::fs::Metadata) -> FileId {
 type FileId = PathBuf;
 
 #[cfg(not(unix))]
-fn file_id(path: &Path, _metadata: &std::fs::Metadata) -> FileId {
+fn file_id(path: &Path, _metadata: &walkdir::Metadata) -> FileId {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -223,11 +228,12 @@ impl FolderScanner {
 
             let path = entry.path();
 
-            // 一次 stat 同时拿到：是否为文件、去重标识、mtime、size。
-            // 原实现对每个文件做了 is_file() + canonicalize() + metadata() 三套系统调用，
-            // 其中 canonicalize 要逐级解析路径上每个组件，实测比 stat 贵约 5.8 倍
-            // （6000 文件：realpath 577ms vs stat 99ms）—— 而这些信息一次 stat 全都有。
-            let metadata = match std::fs::metadata(path) {
+            // 是否为文件、mtime、size 直接复用 WalkDir 条目携带的元数据：
+            // Windows 上 walkdir 从目录枚举句柄的 FileFullDirectoryInfo 直接填充，
+            // 不再为每个文件单独 fs::metadata（实测杀软过滤环境下每次 open 约 9–10ms，
+            // 141 首增量旧库仅 stat 就要 2s+；也避免与首屏封面预载争抢文件句柄）。
+            // 非 Windows 平台 walkdir 仍按路径查询，语义与原 std::fs::metadata 一致。
+            let metadata = match entry.metadata() {
                 Ok(m) => m,
                 Err(e) => {
                     // stat 失败（权限不足 / 竞态删除）→ 跳过。入库了也打不开该文件。
@@ -237,10 +243,6 @@ impl FolderScanner {
             };
 
             if !metadata.is_file() {
-                continue;
-            }
-
-            if !visited.insert(file_id(path, &metadata)) {
                 continue;
             }
 
@@ -297,8 +299,13 @@ impl FolderScanner {
                     // 增量扫描（#230 策略）：仅 mtime + size 都未变才跳过，不做内容哈希/抽查。
                     // 同 mtime 同 size 的原地改写（恢复备份 / 同尺寸重打标签）不会触发重扫；
                     // 可用视图「刷新」强制重读元数据，或改变 mtime 后重新扫描。详见模块文档。
+                    // 先去重/跳过判断再取 file_id：Windows 的 file_id 回退 canonicalize 会逐文件
+                    // open，已确认未变的文件不需要为去重再付出一次句柄开销。
                     if should_skip_unchanged(existing_mtimes.get(&path_str), mtime, size) {
                         skipped += 1;
+                        continue;
+                    }
+                    if !visited.insert(file_id(path, &metadata)) {
                         continue;
                     }
 
@@ -325,6 +332,9 @@ impl FolderScanner {
                             skipped += 1;
                             continue;
                         }
+                    }
+                    if !visited.insert(file_id(path, &metadata)) {
+                        continue;
                     }
                     encrypted_files.push((path.to_path_buf(), ext_lower, file_mtime, file_size));
                 }
