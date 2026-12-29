@@ -41,6 +41,8 @@ mod automix_render_tests;
 #[cfg(feature = "pro-formats")]
 mod automix_scoring;
 #[cfg(feature = "pro-formats")]
+mod automix_stretch;
+#[cfg(feature = "pro-formats")]
 mod automix_structure;
 mod coordination;
 mod gapless;
