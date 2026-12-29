@@ -6,7 +6,7 @@ describe('updatePrompt', () => {
   it('写入官方仓库与三个产品说明，并说明可以同时安装使用', () => {
     expect(UPDATE_PROMPT).toContain(APP_CONFIG.repository)
     expect(UPDATE_PROMPT).toContain('JlocalMusic 标准版（普通版）')
-    expect(UPDATE_PROMPT).toContain('JlocalMusic Pro')
+    expect(UPDATE_PROMPT).toContain('JlocalMusic Pro (Beta)')
     expect(UPDATE_PROMPT).toContain('Aura (Beta)')
     expect(UPDATE_PROMPT).toContain('三个产品可以同时安装、同时使用')
     expect(UPDATE_PROMPT).toContain('默认只升级本机已经安装且有新版本的产品')

@@ -13,6 +13,7 @@ import {
 import { toast } from 'sonner'
 import * as api from '../../api/modules'
 import { APP_CONFIG } from '../../config'
+import { APP_DISPLAY_NAME } from '../../config/edition'
 import { UPDATE_PROMPT } from '../../config/updatePrompt'
 import {
   BRIEF_VERSION_HISTORY,
@@ -99,7 +100,7 @@ export default function SettingsAboutSection({
           <div className="space-y-3 text-sm">
             <div className="flex gap-2">
               <span className="text-zinc-600 w-20">应用名称</span>
-              <span className="text-white font-medium">JlocalMusic</span>
+              <span className="text-white font-medium">{APP_DISPLAY_NAME}</span>
             </div>
             <div className="flex gap-2">
               <span className="text-zinc-600 w-20">版本</span>

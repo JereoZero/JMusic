@@ -24,7 +24,7 @@ pub const APP_IDENTIFIER: &str = STANDARD_APP_IDENTIFIER;
 #[cfg(feature = "aura-beta")]
 pub const APP_DISPLAY_NAME: &str = "Aura (Beta)";
 #[cfg(all(feature = "pro-formats", not(feature = "aura-beta")))]
-pub const APP_DISPLAY_NAME: &str = "JlocalMusic Pro";
+pub const APP_DISPLAY_NAME: &str = "JlocalMusic Pro (Beta)";
 #[cfg(not(any(feature = "pro-formats", feature = "aura-beta")))]
 pub const APP_DISPLAY_NAME: &str = "JlocalMusic";
 
@@ -61,7 +61,8 @@ mod tests {
             assert_eq!(LINUX_AUTOSTART_FILE, "jlocalmusic-aura-beta.desktop");
         } else if cfg!(feature = "pro-formats") {
             assert_eq!(APP_IDENTIFIER, "com.jlocalmusic.pro");
-            assert_eq!(APP_DISPLAY_NAME, "JlocalMusic Pro");
+            assert_eq!(APP_DISPLAY_NAME, "JlocalMusic Pro (Beta)");
+            // Windows Run 键值保持旧名，避免升级后遗留旧的 Pro 开机自启项。
             assert_eq!(WINDOWS_RUN_VALUE_NAME, "JlocalMusic Pro");
             assert_eq!(LINUX_AUTOSTART_FILE, "jlocalmusic-pro.desktop");
         } else {

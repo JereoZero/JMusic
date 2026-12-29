@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '../../../test/utils'
 import SettingsAboutSection from '../SettingsAboutSection'
 import { UPDATE_PROMPT } from '../../../config/updatePrompt'
+import { APP_DISPLAY_NAME } from '../../../config/edition'
 import { copyTextToClipboard } from '../../../utils/clipboard'
 import { toast } from 'sonner'
 
@@ -63,6 +64,7 @@ describe('SettingsAboutSection 更新入口', () => {
       />
     )
 
+    expect(screen.getByText(APP_DISPLAY_NAME)).toBeInTheDocument()
     expect(screen.getByText('发现新版本 v1.15.0')).toBeInTheDocument()
     expect(screen.getByText('(当前 v1.14.4)')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制升级提示词' })).toBeInTheDocument()
