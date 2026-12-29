@@ -385,6 +385,169 @@
   flex: 1 1 0%;
 }
 
+/* P4 光场背景（对齐设计稿 bg-a）：暖色侧光 + 专辑强调色冷光 + 深色底 + 柔光纱幕。
+   切歌换色时旧层留底，新层 900ms 透明度淡入，不做逐帧大面积渐变重绘。 */
+.lyrics-classic-field-stack {
+  overflow: hidden;
+}
+
+.lyrics-classic-field {
+  background:
+    radial-gradient(
+      58% 86% at 13% 32%,
+      color-mix(in srgb, var(--p4-warm) 56%, transparent) 0%,
+      color-mix(in srgb, var(--p4-warm) 24%, transparent) 30%,
+      color-mix(in srgb, var(--p4-warm) 5%, transparent) 54%,
+      transparent 70%
+    ),
+    radial-gradient(
+      54% 72% at 63% 14%,
+      color-mix(in srgb, var(--p4-accent) 42%, transparent) 0%,
+      color-mix(in srgb, var(--p4-accent) 15%, transparent) 42%,
+      transparent 70%
+    ),
+    radial-gradient(
+      80% 66% at 18% 104%,
+      color-mix(in srgb, var(--p4-accent) 36%, transparent) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      128deg,
+      color-mix(in srgb, var(--p4-accent) 16%, #070d15) 0%,
+      color-mix(in srgb, var(--p4-accent) 9%, #050a10) 48%,
+      #03060b 100%
+    );
+}
+
+.lyrics-classic-field-enter {
+  animation: lyrics-p4-field-enter 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lyrics-classic-field-veil {
+  position: absolute;
+  left: -16%;
+  top: 2%;
+  width: 96vw;
+  height: 62vh;
+  transform: rotate(-15deg);
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.07) 24%,
+    color-mix(in srgb, var(--p4-accent) 15%, transparent) 44%,
+    color-mix(in srgb, var(--p4-warm) 9%, transparent) 62%,
+    transparent 84%
+  );
+  filter: blur(48px);
+  mix-blend-mode: screen;
+}
+
+.lyrics-classic-field-veil-2 {
+  left: 18%;
+  top: auto;
+  bottom: -18%;
+  width: 78vw;
+  height: 42vh;
+  transform: rotate(-10deg);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--p4-warm) 9%, transparent) 34%,
+    rgba(255, 255, 255, 0.04) 50%,
+    color-mix(in srgb, var(--p4-accent) 13%, transparent) 68%,
+    transparent 100%
+  );
+  filter: blur(58px);
+}
+
+.lyrics-classic-field-floor-pool {
+  position: absolute;
+  left: 2%;
+  top: 62%;
+  width: 32.5vw;
+  height: 26vh;
+  border-radius: 9999px;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in srgb, var(--p4-warm) 18%, transparent) 0%,
+    transparent 68%
+  );
+  filter: blur(14px);
+}
+
+.lyrics-classic-field-arc {
+  left: -4.4vw;
+  top: 9vh;
+  width: 47.5vw;
+  height: 47.5vw;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 0 80px rgba(255, 255, 255, 0.018);
+}
+
+.lyrics-classic-field-arc-2 {
+  left: 67.5vw;
+  top: -25vh;
+  width: 32.5vw;
+  height: 32.5vw;
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow: none;
+}
+
+/* P4 切歌分镜：封面 560ms 交叉淡入 + 极轻 1.012→1 回落；
+   标题 / 歌手与专辑 300ms 上浮淡入（切歌时由 key 重挂载触发）。只动 transform / opacity。 */
+@keyframes lyrics-p4-field-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lyrics-p4-cover-enter {
+  from {
+    opacity: 0;
+    transform: scale(1.012);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lyrics-p4-info-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+[data-lyrics-style='classic'] .lyrics-classic-cover .crossfade-image-enter {
+  animation: lyrics-p4-cover-enter 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
+[data-lyrics-style='classic'] .lyrics-classic-title,
+[data-lyrics-style='classic'] .lyrics-classic-meta {
+  animation: lyrics-p4-info-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+[data-lyrics-style='classic'] .lyrics-classic-meta {
+  animation-delay: 36ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-classic-field-enter,
+  [data-lyrics-style='classic'] .lyrics-classic-title,
+  [data-lyrics-style='classic'] .lyrics-classic-meta {
+    animation: none;
+  }
+}
+
 .lyrics-classic-console {
   position: relative;
   z-index: 2;
@@ -549,7 +712,7 @@
   height: var(--lyrics-classic-play-icon);
 }
 
-/* P4 上一首 / 下一首：38px 浅玻璃圆底，复用歌词 6 双三角滚动反馈 */
+/* P4 上一首 / 下一首：38px 浅玻璃圆底，单层双三角图标 + hover/press 缩放 */
 [data-lyrics-style='classic'] .lyrics-classic-skip-btn {
   box-sizing: border-box;
   width: var(--lyrics-classic-skip-size);

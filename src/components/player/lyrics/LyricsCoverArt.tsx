@@ -10,6 +10,8 @@ interface LyricsCoverArtProps {
   placeholderIconClassName?: string
   /** 封面 src 变化时是否禁用 CrossfadeImage 的淡入（共享转场 / 降级图升高清阶段） */
   disableFade?: boolean
+  /** 封面交叉淡入时长，需与对应 CSS 动画时长保持一致 */
+  fadeMs?: number
 }
 
 /**
@@ -22,6 +24,7 @@ export default function LyricsCoverArt({
   imageClassName,
   placeholderIconClassName,
   disableFade = false,
+  fadeMs,
 }: LyricsCoverArtProps) {
   if (coverSrc) {
     return (
@@ -32,6 +35,7 @@ export default function LyricsCoverArt({
         className={imageClassName}
         draggable={false}
         disableFade={disableFade}
+        fadeMs={fadeMs}
       />
     )
   }
