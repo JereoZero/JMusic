@@ -20,6 +20,7 @@ import { useLocateCurrentSong } from '../../hooks/useLocateCurrentSong'
 import { useDebouncedValue, usePersistedSearch, useSongSort } from '../../hooks'
 import { usePinyinEngine } from '../../hooks/usePinyinEngine'
 import { usePlayerBarSurfaceVars } from '../../hooks/usePlayerBarSurface'
+import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import { useViewActive } from '../../app/viewActivity'
 import { pickPlayAllStartSong } from '../../utils/playAll'
 import { notifyPlaylistPlayAll } from '../../utils/playbackFeedback'
@@ -146,6 +147,7 @@ function PlaylistDetail({
     [songs, hiddenPaths]
   )
   const [searchInput, setSearchInput] = usePersistedSearch(`playlist-detail:${playlist.id}`)
+  const clearPresence = useOverlayPresence(searchInput ? true : null, 120)
   const searchQuery = useDebouncedValue(searchInput, 300)
   const pinyinVersion = usePinyinEngine()
   const searchedSongs = useMemo(() => {
@@ -317,14 +319,15 @@ function PlaylistDetail({
                 e.currentTarget.style.boxShadow = ''
               }}
             />
-            {searchInput && (
+            {clearPresence.value && (
               <Tooltip label="清空搜索" side="bottom" className="contents">
                 <button
                   type="button"
                   aria-label="清空搜索"
+                  data-state={clearPresence.leaving ? 'closing' : 'open'}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setSearchInput('')}
-                  className="hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                  className="clear-control-pop hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
                 >
                   <X size={14} />
                 </button>
