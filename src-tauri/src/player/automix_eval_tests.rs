@@ -99,12 +99,13 @@ fn evaluate_one(path: &str) -> String {
     }
 }
 
-/// AutoMix 过渡期响度评测：输出每首曲目的曲首/曲尾有效 RMS 与真实峰值，
-/// 用于检查响度匹配修正在真实曲库上的分布。
+/// AutoMix 过渡期响度评测：输出每首曲目的曲首/曲尾有效 RMS、K 加权感知 RMS 与真实峰值，
+/// 并逐对输出 RMS 匹配 vs K 加权匹配的 dB 差值，用于检查是否值得切换感知响度匹配。
 /// 用法同上：`AUTOMIX_EVAL_LIST=/path/to/list.txt cargo test --features pro-formats --bin jlocal eval_automix_loudness -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn eval_automix_loudness() {
+    use super::automix::loudness_match_db;
     use super::automix_analysis::{analyze_head_loudness, analyze_tail_loudness};
 
     let list_path =
@@ -125,7 +126,14 @@ fn eval_automix_loudness() {
         .num_threads(threads)
         .build()
         .expect("eval thread pool");
-    let rows: Vec<String> = pool.install(|| {
+    type LoudnessRow = (
+        String,
+        Result<super::automix_analysis::LoudnessProfile, String>,
+        Result<super::automix_analysis::LoudnessProfile, String>,
+        u128,
+        u128,
+    );
+    let rows: Vec<LoudnessRow> = pool.install(|| {
         paths
             .par_iter()
             .map(|path| {
@@ -139,34 +147,64 @@ fn eval_automix_loudness() {
                 let tail_start = Instant::now();
                 let tail = analyze_tail_loudness(path);
                 let tail_ms = tail_start.elapsed().as_millis();
-                match (head, tail) {
-                    (Ok(head), Ok(tail)) => format!(
-                        "LOUD\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{:.3}\t{:.3}\t{:.3}",
-                        name,
-                        head.rms,
-                        head.peak,
-                        tail.rms,
-                        tail.peak,
-                        head_ms,
-                        tail_ms,
-                        head.first_audible,
-                        tail.first_audible,
-                        tail.trailing_silence
-                    ),
-                    (head, tail) => format!(
-                        "LOUD\t{}\tERROR\thead={:?}\ttail={:?}\t\t\t{}\t{}\t\t\t",
-                        name,
-                        head.err(),
-                        tail.err(),
-                        head_ms,
-                        tail_ms
-                    ),
-                }
+                (name, head, tail, head_ms, tail_ms)
             })
             .collect()
     });
-    for row in rows {
-        println!("{row}");
+    for (name, head, tail, head_ms, tail_ms) in &rows {
+        match (head, tail) {
+            (Ok(head), Ok(tail)) => println!(
+                "LOUD\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{:.3}\t{:.3}\t{:.3}\t{:.4}\t{:.4}",
+                name,
+                head.rms,
+                head.peak,
+                tail.rms,
+                tail.peak,
+                head_ms,
+                tail_ms,
+                head.first_audible,
+                tail.first_audible,
+                tail.trailing_silence,
+                head.perceptual_rms,
+                tail.perceptual_rms
+            ),
+            (head, tail) => println!(
+                "LOUD\t{}\tERROR\thead={:?}\ttail={:?}\t\t\t{}\t{}\t\t\t\t\t",
+                name,
+                head.as_ref().err(),
+                tail.as_ref().err(),
+                head_ms,
+                tail_ms
+            ),
+        }
+    }
+    let db = |value: f32| 20.0 * (value.max(1e-6) as f64).log10();
+    for pair in rows.windows(2) {
+        let (Ok(tail_a), Ok(head_b)) = (&pair[0].2, &pair[1].1) else {
+            continue;
+        };
+        let rms_match = loudness_match_db(*tail_a, *head_b, 0.0, 0.0);
+        let k_tail = if tail_a.perceptual_rms > 1e-4 {
+            tail_a.perceptual_rms
+        } else {
+            tail_a.rms
+        };
+        let k_head = if head_b.perceptual_rms > 1e-4 {
+            head_b.perceptual_rms
+        } else {
+            head_b.rms
+        };
+        let k_match = (db(k_tail) - db(k_head)).clamp(-6.0, 6.0);
+        println!(
+            "LOUD_PAIR\t{} -> {}\trms={:+.2}dB\tk_weighted={:+.2}dB\tdelta={:+.2}dB\tA_rms_k_delta={:+.2}dB\tB_rms_k_delta={:+.2}dB",
+            pair[0].0,
+            pair[1].0,
+            rms_match,
+            k_match,
+            k_match - rms_match,
+            db(k_tail) - db(tail_a.rms),
+            db(k_head) - db(head_b.rms),
+        );
     }
 }
 
@@ -187,9 +225,9 @@ fn eval_automix_transition_simulation() {
 
     use super::automix::{
         adaptive_vocal_duck_db, effective_overlap_secs_min, effective_overlap_with_next_min,
-        equal_power_gains, filter_handoff_gain, loudness_match_db, plan_mode_summary,
-        transition_extra_db, vocal_duck_gain_db_with_max, AutoMixMode, ModePlanSummary,
-        TransitionDirection, TransitionLoudness, TransitionMix, TransitionShape,
+        equal_power_gains, filter_handoff_gain, loudness_match_db, loudness_match_level,
+        plan_mode_summary, transition_extra_db, vocal_duck_gain_db_with_max, AutoMixMode,
+        ModePlanSummary, TransitionDirection, TransitionLoudness, TransitionMix, TransitionShape,
     };
     use super::automix_analysis::{
         analyze_file, analyze_head_loudness, analyze_tail_beat, analyze_tail_loudness,
@@ -716,17 +754,15 @@ fn eval_automix_transition_simulation() {
                             let (ea, eb) = transition_extra_db(
                                 0.5, 0.0, 0.0, mix, 1.0,
                             );
+                            let tail_level = loudness_match_level(&tail_profile);
+                            let head_level = loudness_match_level(&head_profile);
                             let before = db(
-                                (tail_profile.rms as f64 * fa as f64)
-                                    / (head_profile.rms as f64 * fb as f64).max(1e-12),
+                                (tail_level * fa as f64)
+                                    / (head_level * fb as f64).max(1e-12),
                             );
                             let after = db(
-                                (tail_profile.rms as f64
-                                    * fa as f64
-                                    * 10f64.powf(ea / 20.0))
-                                    / (head_profile.rms as f64
-                                        * fb as f64
-                                        * 10f64.powf(eb / 20.0))
+                                (tail_level * fa as f64 * 10f64.powf(ea / 20.0))
+                                    / (head_level * fb as f64 * 10f64.powf(eb / 20.0))
                                         .max(1e-12),
                             );
                             let tick = 0.016f64;
@@ -1356,6 +1392,7 @@ fn eval_model_plan_summary_contracts() {
     let tail = LoudnessProfile {
         rms: 0.4,
         vocal_rms: 0.12,
+        perceptual_rms: 0.0,
         peak: 0.8,
         first_audible: 0.0,
         trailing_silence: 0.5,
@@ -1363,6 +1400,7 @@ fn eval_model_plan_summary_contracts() {
     let head = LoudnessProfile {
         rms: 0.3,
         vocal_rms: 0.1,
+        perceptual_rms: 0.0,
         peak: 0.7,
         first_audible: 0.25,
         trailing_silence: 0.0,
@@ -1483,6 +1521,7 @@ fn eval_model_adaptive_vocal_duck_contract() {
     let profile = |rms: f32, vocal_rms: f32| LoudnessProfile {
         rms,
         vocal_rms,
+        perceptual_rms: 0.0,
         peak: 0.8,
         first_audible: 0.0,
         trailing_silence: 0.0,

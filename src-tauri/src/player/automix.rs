@@ -732,6 +732,16 @@ impl TransitionMix {
     }
 }
 
+/// 过渡匹配采用的响度电平（线性幅度）：优先 ITU-R BS.1770 K 加权感知 RMS，
+/// 旧分析或 K 加权不可用时回退到未加权 RMS，保证缓存/测试数据兼容。
+pub(crate) fn loudness_match_level(profile: &LoudnessProfile) -> f64 {
+    if profile.perceptual_rms.is_finite() && profile.perceptual_rms > 0.0 {
+        profile.perceptual_rms as f64
+    } else {
+        profile.rms as f64
+    }
+}
+
 /// 计算当前曲尾与下一首曲首的响度差（dB，已计入两首曲目的 ReplayGain，限制在 ±6 dB）：
 /// 正值表示当前曲更响、过渡时压低当前曲；负值表示下一首更响、过渡时压低下一首。
 /// 只做衰减不做提升，避免把安静但峰值高的曲目推过满刻度。
@@ -746,8 +756,8 @@ pub(crate) fn loudness_match_db(
     }
     let gain_a = crate::replay_gain::clamp_gain_db(gain_a_db);
     let gain_b = crate::replay_gain::clamp_gain_db(gain_b_db);
-    let a_db = 20.0 * (tail.rms as f64).log10() + gain_a;
-    let b_db = 20.0 * (head.rms as f64).log10() + gain_b;
+    let a_db = 20.0 * loudness_match_level(&tail).log10() + gain_a;
+    let b_db = 20.0 * loudness_match_level(&head).log10() + gain_b;
     (a_db - b_db).clamp(-LOUDNESS_MATCH_MAX_DB, LOUDNESS_MATCH_MAX_DB)
 }
 
@@ -4373,6 +4383,7 @@ mod tests {
         LoudnessProfile {
             rms,
             vocal_rms: rms,
+            perceptual_rms: 0.0,
             peak,
             first_audible: 0.0,
             trailing_silence: 0.0,
@@ -4383,6 +4394,7 @@ mod tests {
         LoudnessProfile {
             rms,
             vocal_rms,
+            perceptual_rms: 0.0,
             peak,
             first_audible: 0.0,
             trailing_silence: 0.0,
@@ -4438,6 +4450,45 @@ mod tests {
             loudness_match_db(profile(0.0, 0.0), profile(0.2, 0.7), 0.0, 0.0),
             0.0
         );
+    }
+
+    #[test]
+    fn loudness_match_prefers_perceptual_rms_and_falls_back_to_rms() {
+        let mut tail = profile(0.4, 0.9);
+        tail.perceptual_rms = 0.2;
+        let mut head = profile(0.2, 0.7);
+        head.perceptual_rms = 0.2;
+        assert_close(
+            loudness_match_db(tail, head, 0.0, 0.0),
+            0.0,
+            1e-9,
+            "K 加权相同时不修正，即使未加权 RMS 相差 6 dB",
+        );
+        let mut perceptually_softer = profile(0.2, 0.7);
+        perceptually_softer.perceptual_rms = 0.1;
+        let expected = 20.0 * 2.0f64.log10();
+        assert_close(
+            loudness_match_db(tail, perceptually_softer, 0.0, 0.0),
+            expected.clamp(-LOUDNESS_MATCH_MAX_DB, LOUDNESS_MATCH_MAX_DB),
+            1e-6,
+            "按 K 加权比例修正",
+        );
+        // 旧缓存或 K 加权不可用时回退未加权 RMS。
+        let legacy_tail = profile(0.4, 0.9);
+        let legacy_head = profile(0.2, 0.7);
+        assert_close(
+            loudness_match_db(legacy_tail, legacy_head, 0.0, 0.0),
+            expected.clamp(-LOUDNESS_MATCH_MAX_DB, LOUDNESS_MATCH_MAX_DB),
+            1e-6,
+            "回退 RMS",
+        );
+        assert_close(
+            loudness_match_level(&legacy_tail),
+            0.4,
+            1e-6,
+            "fallback level",
+        );
+        assert_close(loudness_match_level(&tail), 0.2, 1e-6, "perceptual level");
     }
 
     #[test]

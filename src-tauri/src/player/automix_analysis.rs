@@ -285,6 +285,9 @@ pub struct LoudnessProfile {
     pub rms: f32,
     /// 有效帧中约 1–4 kHz 人声频段的 RMS 响度（线性幅度）；分析不可用时为 0。
     pub vocal_rms: f32,
+    /// 有效帧经 ITU-R BS.1770 K 加权后的 RMS 响度（线性幅度）；K 加权不可用时为 0，
+    /// 过渡匹配应回退到未加权的 `rms`。
+    pub perceptual_rms: f32,
     /// 窗口内真实采样峰值（线性幅度，未乘 ReplayGain）。
     pub peak: f32,
     /// 窗口内首个可听音频相对窗口起点的位置（秒）；用于柔滑/回退路径跳过前导静音。
@@ -299,6 +302,8 @@ impl LoudnessProfile {
         self.rms.is_finite()
             && self.vocal_rms.is_finite()
             && self.vocal_rms >= 0.0
+            && self.perceptual_rms.is_finite()
+            && self.perceptual_rms >= 0.0
             && self.peak.is_finite()
             && self.rms > 1e-4
             && self.peak > 1e-4
@@ -319,9 +324,10 @@ pub fn analyze_head_loudness(path: &str) -> Result<LoudnessProfile, String> {
         return Err("sample rate is zero".to_string());
     }
     let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
-    if let Some(profile) = summarize_loudness(
+    if let Some(profile) = summarize_loudness_with_k(
         &window.hop_rms,
         &window.hop_vocal_rms,
+        Some(&window.hop_k_rms),
         &window.hop_peaks,
         window.envelope_rate,
     ) {
@@ -335,9 +341,10 @@ pub fn analyze_head_loudness(path: &str) -> Result<LoudnessProfile, String> {
         .seek(audible_start_frames)
         .map_err(|e| e.to_string())?;
     let window = decode_loudness_window(&mut decoder, LOUDNESS_WINDOW_SECS)?;
-    let mut profile = summarize_loudness(
+    let mut profile = summarize_loudness_with_k(
         &window.hop_rms,
         &window.hop_vocal_rms,
+        Some(&window.hop_k_rms),
         &window.hop_peaks,
         window.envelope_rate,
     )
@@ -383,6 +390,8 @@ pub fn analyze_tail_loudness(path: &str) -> Result<LoudnessProfile, String> {
 struct LoudnessWindow {
     hop_rms: Vec<f32>,
     hop_vocal_rms: Vec<f32>,
+    /// 逐帧 K 加权 RMS；仅用于感知响度匹配的对比与后续切换，不影响旧 `rms`。
+    hop_k_rms: Vec<f32>,
     hop_peaks: Vec<f32>,
     envelope_rate: f64,
     hop_frames: usize,
@@ -487,6 +496,104 @@ impl VocalBandFilter {
     }
 }
 
+/// ITU-R BS.1770-4 K 加权参数（按采样率用双线性变换生成系数；48kHz 下与标准表一致）。
+const K_WEIGHT_SHELF_F0_HZ: f64 = 1681.974450955533;
+const K_WEIGHT_SHELF_GAIN_DB: f64 = 3.999843853973347;
+const K_WEIGHT_SHELF_Q: f64 = 0.7071752369554196;
+const K_WEIGHT_HIGHPASS_F0_HZ: f64 = 38.13547087602444;
+const K_WEIGHT_HIGHPASS_Q: f64 = 0.5003270373238773;
+
+fn k_weight_shelf(sample_rate: f64) -> Option<Biquad> {
+    if !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return None;
+    }
+    let k = (std::f64::consts::PI * K_WEIGHT_SHELF_F0_HZ / sample_rate).tan();
+    let vh = 10f64.powf(K_WEIGHT_SHELF_GAIN_DB / 20.0);
+    let vb = vh.powf(0.4996667741545416);
+    let k_sq = k * k;
+    let q_term = k / K_WEIGHT_SHELF_Q;
+    let den = 1.0 + q_term + k_sq;
+    let b0 = (vh + vb * q_term + k_sq) / den;
+    let b1 = 2.0 * (k_sq - vh) / den;
+    let b2 = (vh - vb * q_term + k_sq) / den;
+    let a1 = 2.0 * (k_sq - 1.0) / den;
+    let a2 = (1.0 - q_term + k_sq) / den;
+    [b0, b1, b2, a1, a2]
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(Biquad {
+            b0,
+            b1,
+            b2,
+            a1,
+            a2,
+            z1: 0.0,
+            z2: 0.0,
+        })
+}
+
+fn k_weight_highpass(sample_rate: f64) -> Option<Biquad> {
+    if !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return None;
+    }
+    let k = (std::f64::consts::PI * K_WEIGHT_HIGHPASS_F0_HZ / sample_rate).tan();
+    let k_sq = k * k;
+    let q_term = k / K_WEIGHT_HIGHPASS_Q;
+    let den = 1.0 + q_term + k_sq;
+    let a1 = 2.0 * (k_sq - 1.0) / den;
+    let a2 = (1.0 - q_term + k_sq) / den;
+    [a1, a2]
+        .iter()
+        .all(|value| value.is_finite())
+        .then_some(Biquad {
+            b0: 1.0,
+            b1: -2.0,
+            b2: 1.0,
+            a1,
+            a2,
+            z1: 0.0,
+            z2: 0.0,
+        })
+}
+
+struct KWeightChannel {
+    shelf: Biquad,
+    high_pass: Biquad,
+}
+
+impl KWeightChannel {
+    fn new(sample_rate: f64) -> Option<Self> {
+        Some(Self {
+            shelf: k_weight_shelf(sample_rate)?,
+            high_pass: k_weight_highpass(sample_rate)?,
+        })
+    }
+
+    fn process(&mut self, sample: f64) -> f64 {
+        let shelved = self.shelf.process(sample);
+        self.high_pass.process(shelved)
+    }
+}
+
+/// 立体声 K 加权滤波器链：左右声道各自先过高架预滤波，再过低频 RLB 高通。
+struct KWeightFilter {
+    left: KWeightChannel,
+    right: KWeightChannel,
+}
+
+impl KWeightFilter {
+    fn new(sample_rate: f64) -> Option<Self> {
+        Some(Self {
+            left: KWeightChannel::new(sample_rate)?,
+            right: KWeightChannel::new(sample_rate)?,
+        })
+    }
+
+    fn process(&mut self, left: f64, right: f64) -> (f64, f64) {
+        (self.left.process(left), self.right.process(right))
+    }
+}
+
 /// 从当前解码位置读取最多 `max_secs` 秒，按 10ms 帧计算立体声 RMS、1–4 kHz 人声频段
 /// RMS 与真实峰值。
 fn decode_loudness_window(
@@ -503,10 +610,13 @@ fn decode_loudness_window(
     let cap = (max_secs * ENVELOPE_HZ) as usize + 1;
     let mut hop_rms: Vec<f32> = Vec::with_capacity(cap);
     let mut hop_vocal_rms: Vec<f32> = Vec::with_capacity(cap);
+    let mut hop_k_rms: Vec<f32> = Vec::with_capacity(cap);
     let mut hop_peaks: Vec<f32> = Vec::with_capacity(cap);
     let mut vocal_filter = VocalBandFilter::new(rate);
+    let mut k_weight = KWeightFilter::new(rate);
     let mut sum_sq = 0.0f64;
     let mut vocal_sum_sq = 0.0f64;
+    let mut k_sum_sq = 0.0f64;
     let mut hop_peak = 0.0f32;
     let mut count = 0usize;
     let mut total = 0usize;
@@ -553,6 +663,17 @@ fn decode_loudness_window(
                     vocal_sum_sq += filtered * filtered;
                 }
             }
+            if let Some(filter) = k_weight.as_mut() {
+                let left_sample = if left.is_finite() { left } else { 0.0 };
+                let right_sample = if right.is_finite() { right } else { 0.0 };
+                let (k_left, k_right) = filter.process(left_sample, right_sample);
+                if k_left.is_finite() {
+                    k_sum_sq += k_left * k_left;
+                }
+                if k_right.is_finite() {
+                    k_sum_sq += k_right * k_right;
+                }
+            }
             let sample_peak = frame.left.abs().max(frame.right.abs());
             if sample_peak.is_finite() {
                 hop_peak = hop_peak.max(sample_peak);
@@ -562,9 +683,15 @@ fn decode_loudness_window(
             if count >= hop_frames {
                 hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
                 hop_vocal_rms.push((vocal_sum_sq / count as f64).sqrt() as f32);
+                hop_k_rms.push(if k_weight.is_some() {
+                    (k_sum_sq / (2.0 * count as f64)).sqrt() as f32
+                } else {
+                    0.0
+                });
                 hop_peaks.push(hop_peak);
                 sum_sq = 0.0;
                 vocal_sum_sq = 0.0;
+                k_sum_sq = 0.0;
                 hop_peak = 0.0;
                 count = 0;
             }
@@ -576,11 +703,17 @@ fn decode_loudness_window(
     if count > hop_frames / 2 {
         hop_rms.push((sum_sq / (2.0 * count as f64)).sqrt() as f32);
         hop_vocal_rms.push((vocal_sum_sq / count as f64).sqrt() as f32);
+        hop_k_rms.push(if k_weight.is_some() {
+            (k_sum_sq / (2.0 * count as f64)).sqrt() as f32
+        } else {
+            0.0
+        });
         hop_peaks.push(hop_peak);
     }
     Ok(LoudnessWindow {
         hop_rms,
         hop_vocal_rms,
+        hop_k_rms,
         hop_peaks,
         envelope_rate: rate / hop_frames as f64,
         hop_frames,
@@ -591,10 +724,12 @@ fn decode_loudness_window(
 
 /// 汇总逐帧 RMS/人声频段 RMS/峰值：按峰值 5% 门限剔除静音与淡出尾音，返回有效帧
 /// RMS、人声频段 RMS、窗口真实峰值与首个可听音频位置（按峰值 0.2% 静音门限、连续
-/// 3 帧确认，只跳过真正的前导静音）。
-fn summarize_loudness(
+/// 3 帧确认，只跳过真正的前导静音）。`hop_k_rms` 为可选的逐帧 K 加权 RMS，
+/// 与有效帧门限同步累计为 `perceptual_rms`；缺失时该字段为 0 供调用方回退。
+fn summarize_loudness_with_k(
     hop_rms: &[f32],
     hop_vocal_rms: &[f32],
+    hop_k_rms: Option<&[f32]>,
     hop_peaks: &[f32],
     envelope_rate: f64,
 ) -> Option<LoudnessProfile> {
@@ -603,6 +738,11 @@ fn summarize_loudness(
         || hop_rms.len() != hop_vocal_rms.len()
     {
         return None;
+    }
+    if let Some(k) = hop_k_rms {
+        if k.len() != hop_rms.len() {
+            return None;
+        }
     }
     let peak = hop_peaks
         .iter()
@@ -615,11 +755,13 @@ fn summarize_loudness(
     let gate = (peak * LOUDNESS_GATE_RATIO).max(1e-4);
     let mut energy = 0.0f64;
     let mut vocal_energy = 0.0f64;
+    let mut k_energy = 0.0f64;
     let mut active = 0usize;
-    for ((&frame_rms, &frame_vocal_rms), _) in hop_rms
+    for (index, ((&frame_rms, &frame_vocal_rms), _)) in hop_rms
         .iter()
         .zip(hop_vocal_rms.iter())
         .zip(hop_peaks.iter())
+        .enumerate()
     {
         if !frame_rms.is_finite() || frame_rms < gate {
             continue;
@@ -628,6 +770,11 @@ fn summarize_loudness(
         if frame_vocal_rms.is_finite() && frame_vocal_rms > 0.0 {
             vocal_energy += (frame_vocal_rms as f64) * (frame_vocal_rms as f64);
         }
+        if let Some(k) = hop_k_rms.and_then(|values| values.get(index)) {
+            if k.is_finite() && *k > 0.0 {
+                k_energy += (*k as f64) * (*k as f64);
+            }
+        }
         active += 1;
     }
     if active == 0 {
@@ -635,6 +782,7 @@ fn summarize_loudness(
     }
     let rms = (energy / active as f64).sqrt() as f32;
     let vocal_rms = (vocal_energy / active as f64).sqrt() as f32;
+    let perceptual_rms = (k_energy / active as f64).sqrt() as f32;
     let audible_threshold = (peak * LEADING_SILENCE_RATIO).max(1e-4);
     let is_audible = |v: f32| v.is_finite() && v >= audible_threshold;
     let first_idx = hop_rms
@@ -650,11 +798,22 @@ fn summarize_loudness(
     let profile = LoudnessProfile {
         rms,
         vocal_rms,
+        perceptual_rms: if k_energy > 0.0 { perceptual_rms } else { 0.0 },
         peak,
         first_audible,
         trailing_silence: 0.0,
     };
     profile.is_valid().then_some(profile)
+}
+
+#[cfg(test)]
+fn summarize_loudness(
+    hop_rms: &[f32],
+    hop_vocal_rms: &[f32],
+    hop_peaks: &[f32],
+    envelope_rate: f64,
+) -> Option<LoudnessProfile> {
+    summarize_loudness_with_k(hop_rms, hop_vocal_rms, None, hop_peaks, envelope_rate)
 }
 
 /// 曲尾窗口汇总：按整段回看峰值定位最后一个连续可听点，截取它之前的 8 秒作为响度窗口，
@@ -683,9 +842,10 @@ fn summarize_tail_loudness(window: &LoudnessWindow) -> Option<LoudnessProfile> {
     let window_end = last_idx + 1;
     let window_hops = ((window.envelope_rate * LOUDNESS_WINDOW_SECS).round() as usize).max(1);
     let window_start = window_end.saturating_sub(window_hops);
-    let mut profile = summarize_loudness(
+    let mut profile = summarize_loudness_with_k(
         &window.hop_rms[window_start..window_end],
         &window.hop_vocal_rms[window_start..window_end],
+        Some(&window.hop_k_rms[window_start..window_end]),
         &window.hop_peaks[window_start..window_end],
         window.envelope_rate,
     )?;
@@ -803,9 +963,10 @@ fn decode_tail_loudness_window(
     }
     decoder.seek(start_frames).map_err(|e| e.to_string())?;
     let window = decode_loudness_window(decoder, span_frames as f64 / rate)?;
-    summarize_loudness(
+    summarize_loudness_with_k(
         &window.hop_rms,
         &window.hop_vocal_rms,
+        Some(&window.hop_k_rms),
         &window.hop_peaks,
         window.envelope_rate,
     )
@@ -1481,6 +1642,82 @@ pub fn tempo_compatible_overlap_secs(
 mod tests {
     use super::*;
 
+    fn biquad_magnitude_at(filter: &Biquad, sample_rate: f64, freq: f64) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * freq / sample_rate;
+        let (cos_w, sin_w) = (w.cos(), w.sin());
+        let (cos_2w, sin_2w) = ((2.0 * w).cos(), (2.0 * w).sin());
+        let num_re = filter.b0 + filter.b1 * cos_w + filter.b2 * cos_2w;
+        let num_im = -filter.b1 * sin_w - filter.b2 * sin_2w;
+        let den_re = 1.0 + filter.a1 * cos_w + filter.a2 * cos_2w;
+        let den_im = -filter.a1 * sin_w - filter.a2 * sin_2w;
+        ((num_re * num_re + num_im * num_im) / (den_re * den_re + den_im * den_im)).sqrt()
+    }
+
+    #[test]
+    fn k_weighting_matches_bs1770_coefficients_and_shapes_spectrum() {
+        let shelf = k_weight_shelf(48_000.0).expect("shelf");
+        assert!((shelf.b0 - 1.53512485958697).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.b1 + 2.69169618940638).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.b2 - 1.19839281085285).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.a1 + 1.69065929318241).abs() < 1e-6, "{shelf:?}");
+        assert!((shelf.a2 - 0.73248077421585).abs() < 1e-6, "{shelf:?}");
+        let high_pass = k_weight_highpass(48_000.0).expect("highpass");
+        assert_eq!(high_pass.b0, 1.0);
+        assert_eq!(high_pass.b1, -2.0);
+        assert_eq!(high_pass.b2, 1.0);
+        assert!(
+            (high_pass.a1 + 1.99004745483398).abs() < 1e-5,
+            "{high_pass:?}"
+        );
+        assert!(
+            (high_pass.a2 - 0.99007225036621).abs() < 1e-5,
+            "{high_pass:?}"
+        );
+
+        let filter = KWeightFilter::new(48_000.0).expect("k filter");
+        let mag_at = |freq: f64| {
+            biquad_magnitude_at(&filter.left.shelf, 48_000.0, freq)
+                * biquad_magnitude_at(&filter.left.high_pass, 48_000.0, freq)
+        };
+        let low = mag_at(40.0);
+        let mid = mag_at(1_000.0);
+        let high = mag_at(10_000.0);
+        assert!(low < mid * 0.5, "40Hz {low} should be below 1kHz {mid}");
+        assert!(high > mid * 1.2, "10kHz {high} should be above 1kHz {mid}");
+        assert!(KWeightFilter::new(0.0).is_none());
+    }
+
+    #[test]
+    fn perceptual_loudness_uses_active_frames_and_falls_back_when_missing() {
+        let rms = [0.2f32, 0.0001, 0.4, 0.4];
+        let vocal = [0.1f32; 4];
+        let peaks = [0.8f32; 4];
+        let k = [0.1f32, 9.0, 0.5, 0.5];
+        let profile =
+            summarize_loudness_with_k(&rms, &vocal, Some(&k), &peaks, 100.0).expect("有效响度");
+        let expected = ((0.01 + 0.25 + 0.25) / 3.0f64).sqrt() as f32;
+        assert!(
+            (profile.perceptual_rms - expected).abs() < 1e-6,
+            "{profile:?}"
+        );
+        assert!(profile.rms > 0.2, "{profile:?}");
+        let fallback = summarize_loudness(&rms, &vocal, &peaks, 100.0).expect("回退响度");
+        assert_eq!(fallback.perceptual_rms, 0.0);
+        assert!(summarize_loudness_with_k(&rms, &vocal, Some(&k[..2]), &peaks, 100.0).is_none());
+    }
+
+    #[test]
+    fn loudness_fixture_reports_perceptual_rms() {
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let fixture = manifest_dir.join("tests/fixtures/audio/pcm.aiff");
+        let path = fixture.to_string_lossy().to_string();
+        let head = analyze_head_loudness(&path).expect("head loudness");
+        assert!(head.is_valid(), "{head:?}");
+        assert!(head.perceptual_rms > 0.0, "{head:?}");
+        let tail = analyze_tail_loudness(&path).expect("tail loudness");
+        assert!(tail.perceptual_rms > 0.0, "{tail:?}");
+    }
+
     #[test]
     fn loudness_summary_gates_silence_keeps_peak_and_finds_first_audible() {
         // 前 4 帧静音（0.001），后三帧 -6 dB（0.5/0.5/0.4）有效音频，窗口峰值为 0.9。
@@ -1535,9 +1772,11 @@ mod tests {
     fn loudness_window(rms: Vec<f32>, peaks: Vec<f32>) -> LoudnessWindow {
         let hops = rms.len() as u64;
         let vocal = rms.iter().map(|v| v * 0.5).collect();
+        let k_weighted = vec![0.0; rms.len()];
         LoudnessWindow {
             hop_rms: rms,
             hop_vocal_rms: vocal,
+            hop_k_rms: k_weighted,
             hop_peaks: peaks,
             envelope_rate: 100.0,
             hop_frames: 480,
