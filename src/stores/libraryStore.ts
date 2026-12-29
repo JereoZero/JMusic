@@ -30,6 +30,10 @@ import {
   snapshotAlbumCoverPaths,
 } from '../utils/coverCacheInvalidation'
 import { albumKeyOfSong } from '../utils/albums'
+import { EDITION_PROFILE } from '@edition-profile'
+
+// 歌手头像封面映射与格式能力表只服务主界面列表 / 设置页；极简听歌端不请求主界面专用命令。
+const MAIN_INTERFACE_ENABLED = EDITION_PROFILE.capabilities.mainInterface
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
   useOperationLogStore.getState().log(action, detail, error, meta)
@@ -173,7 +177,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       // 启动扫描可能同步了资料目录歌词 / 头像，刷新当前歌词与自定义歌手封面
       refreshLyricsCache()
       // 歌曲删除可能触发 artist_covers 外键级联清理，顺带同步自定义歌手封面
-      void get().fetchArtistCovers()
+      if (MAIN_INTERFACE_ENABLED) void get().fetchArtistCovers()
       reloadCurrentCover()
     } catch (error) {
       if (opId !== fetchOpId) return
@@ -212,6 +216,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   },
 
   fetchSupportedFormats: async () => {
+    if (!MAIN_INTERFACE_ENABLED) return
     // 读取失败（例如极旧的测试 mock / 后端未注册命令）时保持静态兜底集合，不弹提示阻断启动。
     try {
       const capabilities = await api.getAudioFormatCapabilities()
@@ -254,6 +259,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   },
 
   fetchArtistCovers: async () => {
+    if (!MAIN_INTERFACE_ENABLED) return
     const opId = ++fetchArtistCoversOpId
     try {
       if (typeof api.getArtistCovers !== 'function') return
@@ -346,7 +352,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         }
       }
       let artistCoverRecord: Record<string, string> | null = null
-      if (typeof api.getArtistCovers === 'function') {
+      if (MAIN_INTERFACE_ENABLED && typeof api.getArtistCovers === 'function') {
         try {
           artistCoverRecord = await api.getArtistCovers()
         } catch {
@@ -489,7 +495,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       }
 
       // 标签里的歌手名变化时同步自定义歌手封面映射（映射里可能引用已不存在的歌手键）
-      void get().fetchArtistCovers()
+      if (MAIN_INTERFACE_ENABLED) void get().fetchArtistCovers()
       reloadCurrentCover()
 
       const feedback = buildRefreshSongPathsFeedback(summary, labels, getLanguage())

@@ -153,6 +153,7 @@ pub async fn get_song_cover_xlarge(
 }
 
 /// 获取封面原图磁盘缓存占用（文件数 / 总字节），供设置页调试面板展示。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_cover_cache_stats() -> Result<ApiResponse<crate::cover_store::CoverCacheStats>, String> {
     match crate::cover_store::cover_cache_stats() {
@@ -164,6 +165,7 @@ pub fn get_cover_cache_stats() -> Result<ApiResponse<crate::cover_store::CoverCa
 /// 获取歌手头像（网易云音乐公开搜索结果，300×300 JPEG base64，带本地缓存）。
 /// 缓存统一落在 `cover_cache_dir` 管理的本地数据目录 `artist_avatars/`。
 /// 失败 / 未匹配时返回 None，由前端显示歌手首字占位头像。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_artist_avatar(artist: String) -> Result<ApiResponse<Option<String>>, String> {
     Ok(ApiResponse::ok(
@@ -172,6 +174,7 @@ pub async fn get_artist_avatar(artist: String) -> Result<ApiResponse<Option<Stri
 }
 
 /// 获取全部自定义歌手头像封面映射（artist_key → 歌曲路径）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_artist_covers(
     db: State<'_, Database>,
@@ -184,6 +187,7 @@ pub async fn get_artist_covers(
 
 /// 设置 / 重置歌手头像封面：选一首该歌手的专辑歌曲，用其专辑封面替换歌手头像；
 /// `song_path` 为空时恢复默认头像（在线歌手图 / 首张专辑封面回退）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_artist_cover(
     db: State<'_, Database>,
@@ -1159,6 +1163,7 @@ pub async fn toggle_like(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn clear_liked_songs(db: State<'_, Database>) -> Result<ApiResponse<usize>, String> {
     match db.clear_liked_songs().await {
@@ -1170,6 +1175,7 @@ pub async fn clear_liked_songs(db: State<'_, Database>) -> Result<ApiResponse<us
 /// 按路径子集强制刷新歌曲元数据 / 封面 / 歌词统计（各界面内「刷新」使用）。
 ///
 /// 只刷新给定路径、不扫描整个文件夹，也不新增/删除曲库记录。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn refresh_songs_metadata(
     db: State<'_, Database>,

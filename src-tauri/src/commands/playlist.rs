@@ -51,6 +51,7 @@ pub async fn get_playlist_songs(
 }
 
 /// 获取歌单歌曲路径（刷新歌单界面时用；不传 playlist_id 返回全部歌单的去重路径）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_playlist_song_paths(
     db: State<'_, Database>,
@@ -63,6 +64,7 @@ pub async fn get_playlist_song_paths(
 }
 
 /// 返回包含指定歌曲的歌单 ID 列表（用于「正在播放」快捷定位所在歌单）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_playlists_for_song(
     db: State<'_, Database>,
@@ -85,6 +87,7 @@ pub async fn create_playlist(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn rename_playlist(
     db: State<'_, Database>,
@@ -98,6 +101,7 @@ pub async fn rename_playlist(
 }
 
 /// 切换歌单封面（选歌单内的一首歌作为封面；path 为空恢复默认首曲封面）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_playlist_cover(
     db: State<'_, Database>,
@@ -110,6 +114,7 @@ pub async fn set_playlist_cover(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn delete_playlist(
     db: State<'_, Database>,
@@ -160,6 +165,7 @@ pub async fn add_songs_to_playlist(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn remove_song_from_playlist(
     db: State<'_, Database>,
@@ -172,6 +178,7 @@ pub async fn remove_song_from_playlist(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn remove_songs_from_playlist(
     db: State<'_, Database>,
@@ -190,6 +197,7 @@ pub async fn remove_songs_from_playlist(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn reorder_playlist_songs(
     db: State<'_, Database>,

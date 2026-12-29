@@ -492,18 +492,27 @@ fn main() {
             commands::get_song_cover_xlarge,
             commands::get_song_covers_batch,
             commands::get_song_covers_batch_at_size,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_cover_cache_stats,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_artist_avatar,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_artist_covers,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_artist_cover,
             commands::get_liked_paths,
             commands::get_liked_songs,
             commands::toggle_like,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_liked_songs,
             commands::scan_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::refresh_songs_metadata,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_audio_format_capabilities,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_pro_format_switches,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_pro_format_switch,
             // 播放控制
             commands::play_song,
@@ -518,6 +527,7 @@ fn main() {
             commands::get_hidden_paths,
             commands::hide_songs_batch,
             commands::unhide_songs_batch,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_hidden_songs,
             // 设置管理
             commands::set_setting,
@@ -548,15 +558,23 @@ fn main() {
             // 歌单
             commands::get_playlists,
             commands::get_playlist_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_playlist_song_paths,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_playlists_for_song,
             commands::create_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::rename_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_playlist_cover,
+            #[cfg(not(feature = "aura-beta"))]
             commands::delete_playlist,
             commands::add_songs_to_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::remove_song_from_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::remove_songs_from_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::reorder_playlist_songs,
             #[cfg(not(feature = "aura-beta"))]
             commands::reorder_playlists,

@@ -113,6 +113,7 @@ pub async fn unhide_songs_batch(
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn clear_hidden_songs(db: State<'_, Database>) -> Result<ApiResponse<usize>, String> {
     match db.clear_hidden_songs().await {

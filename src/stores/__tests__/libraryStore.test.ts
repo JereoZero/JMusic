@@ -7,6 +7,12 @@ import {
 import type { Song } from '../../types'
 import { InvokeTimeoutError } from '../../api/modules/types'
 import { toast } from 'sonner'
+import { EDITION_PROFILE } from '@edition-profile'
+
+// 极简入口（Aura）不请求主界面专用的格式能力表与歌手封面映射。
+const HAS_MAIN_INTERFACE = EDITION_PROFILE.capabilities.mainInterface
+const itMainInterface = HAS_MAIN_INTERFACE ? it : it.skip
+const itWithoutMainInterface = HAS_MAIN_INTERFACE ? it.skip : it
 
 // mock 底层 invoke，使 invokeApi 在 jsdom 环境下可被追踪
 vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
@@ -149,7 +155,7 @@ describe('libraryStore', () => {
       expect(supported.has('wma')).toBe(false)
     })
 
-    it('fetchSupportedFormats 同步后端能力并规范化扩展名', async () => {
+    itMainInterface('fetchSupportedFormats 同步后端能力并规范化扩展名', async () => {
       const { invoke } = await import('@tauri-apps/api/core')
       vi.mocked(invoke).mockImplementation(async (cmd: string) => {
         if (cmd === 'get_audio_format_capabilities') {
@@ -189,7 +195,7 @@ describe('libraryStore', () => {
       expect(supported.has('')).toBe(false)
     })
 
-    it('能力查询失败时保留静态兜底集合且不弹错', async () => {
+    itMainInterface('能力查询失败时保留静态兜底集合且不弹错', async () => {
       const { invoke } = await import('@tauri-apps/api/core')
       vi.mocked(invoke).mockRejectedValueOnce(new Error('ipc down'))
       const { useLibraryStore } = await import('../libraryStore')
@@ -201,6 +207,22 @@ describe('libraryStore', () => {
       expect(supported.has('oga')).toBe(true)
       expect(supported.has('wma')).toBe(false)
       expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+    })
+
+    itWithoutMainInterface('极简入口不请求格式能力与歌手封面映射，保留静态兜底', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const invokeMock = vi.mocked(invoke)
+      invokeMock.mockResolvedValue({ success: true, data: null } as never)
+
+      const { useLibraryStore } = await import('../libraryStore')
+      await useLibraryStore.getState().fetchSupportedFormats()
+      await useLibraryStore.getState().fetchArtistCovers()
+
+      expect(invokeMock).not.toHaveBeenCalled()
+      const state = useLibraryStore.getState()
+      expect(state.supportedFormats.has('oga')).toBe(true)
+      expect(state.supportedFormats.has('wma')).toBe(false)
+      expect(state.artistCovers).toEqual({})
     })
 
     it('应该能够设置 isLoading', async () => {
@@ -493,7 +515,7 @@ describe('libraryStore · 歌手自定义封面', () => {
     vi.restoreAllMocks()
   })
 
-  it('fetchArtistCovers 拉取映射，失败时静默保留旧值', async () => {
+  itMainInterface('fetchArtistCovers 拉取映射，失败时静默保留旧值', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const invokeMock = vi.mocked(invoke)
     invokeMock.mockResolvedValueOnce({

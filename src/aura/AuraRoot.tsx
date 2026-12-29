@@ -7,7 +7,6 @@ import LyricsView from '../views/LyricsView'
 import AuraSongContextMenu from './mini/AuraSongContextMenu'
 import WindowControls from '../components/WindowControls'
 import PlaylistPickerPopover from '../components/PlaylistPickerPopover'
-import PlaylistDialogs from '../components/PlaylistDialogs'
 import AuraToaster from './AuraToaster'
 import ThemeShellSync from '../components/ThemeShellSync'
 import AlbumSurfaceThemeSync from '../components/AlbumSurfaceThemeSync'
@@ -272,7 +271,6 @@ export default function AuraRoot() {
       {view === 'lyrics' ? <WindowControls showMacTrafficPill={false} /> : null}
       <AuraSongContextMenu />
       <PlaylistPickerPopover />
-      <PlaylistDialogs />
       <AuraToaster />
     </ErrorBoundary>
   )

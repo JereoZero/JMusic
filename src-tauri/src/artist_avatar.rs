@@ -9,6 +9,8 @@
 //! 避免为一个可选的头像功能给安装包引入整套 TLS 依赖；URL 由本模块手动 percent-encode，
 //! 传给 curl 的参数全部是 ASCII，不受 Windows 命令行编码影响。
 
+#![cfg_attr(feature = "aura-beta", allow(dead_code))]
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use std::collections::HashSet;
