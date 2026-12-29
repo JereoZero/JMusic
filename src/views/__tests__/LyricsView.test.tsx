@@ -1021,6 +1021,116 @@ describe('LyricsView', () => {
     }
   })
 
+  it('打开/关闭普通歌词页：封面从底栏飞向大封面并可反向飞回，低性能模式跳过覆盖层', async () => {
+    const originalAnimateDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'animate')
+    const animations: Array<{
+      onfinish: (() => void) | null
+      cancel: ReturnType<typeof vi.fn>
+    }> = []
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => {
+        const anim = { onfinish: null as (() => void) | null, cancel: vi.fn() }
+        animations.push(anim)
+        return anim
+      }),
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hasAttribute('data-lyrics-normal-cover')) {
+        return { left: 200, top: 120, width: 280, height: 280 } as DOMRect
+      }
+      if (this.hasAttribute('data-playerbar-cover')) {
+        return { left: 20, top: 640, width: 48, height: 48 } as DOMRect
+      }
+      return { left: 0, top: 0, width: 0, height: 0 } as DOMRect
+    })
+    const playerCover = document.createElement('button')
+    playerCover.setAttribute('data-playerbar-cover', '')
+    document.body.appendChild(playerCover)
+    const onClose = vi.fn()
+    try {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+      // 模拟打开歌词前由 useViewNavigation 抓取底栏封面位置
+      const { captureLyricsEntryOrigin } = await import('../../utils/lyricsEntryMotion')
+      captureLyricsEntryOrigin()
+      render(<LyricsView onClose={onClose} />)
+
+      const overlay = document.querySelector('[data-lyrics-cover-morph="enter"]') as HTMLElement
+      expect(overlay).not.toBeNull()
+      const normalCover = document.querySelector('[data-lyrics-normal-cover]') as HTMLElement
+      expect(normalCover).toHaveClass('motion-cover-hidden')
+      expect(animations).toHaveLength(1)
+      const animateMock = Element.prototype.animate as unknown as ReturnType<typeof vi.fn>
+      const [frames, options] = animateMock.mock.calls[0] as [
+        Array<Record<string, string>>,
+        { duration: number; easing: string; fill: string },
+      ]
+      expect(frames[1].transform).toContain('translate3d(180px, -520px, 0)')
+      expect(frames[1].transform).toContain('scale(5.8333, 5.8333)')
+      expect(frames[1].borderRadius).toBe('4.114px')
+      expect(options).toMatchObject({
+        duration: 420,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'both',
+      })
+
+      act(() => animations[0].onfinish?.())
+      expect(document.querySelector('[data-lyrics-cover-morph]')).toBeNull()
+      expect(normalCover).not.toHaveClass('motion-cover-hidden')
+
+      // 关闭：普通页封面反向飞回底栏封面位置，内容同步淡出，动画时长后再卸载
+      act(() => {
+        window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+      })
+      const leaveOverlay = document.querySelector(
+        '[data-lyrics-cover-morph="leave"]'
+      ) as HTMLElement
+      expect(leaveOverlay).not.toBeNull()
+      expect(normalCover).toHaveClass('motion-cover-hidden')
+      expect(animations).toHaveLength(2)
+      const [leaveFrames, leaveOptions] = animateMock.mock.calls[1] as [
+        Array<Record<string, string>>,
+        { duration: number; easing: string; fill: string },
+      ]
+      expect(leaveFrames[1].transform).toContain('translate3d(-180px, 520px, 0)')
+      expect(leaveFrames[1].transform).toContain('scale(0.1714, 0.1714)')
+      expect(leaveFrames[1].borderRadius).toBe('70px')
+      expect(leaveOptions).toMatchObject({
+        duration: 320,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        fill: 'both',
+      })
+      expect(onClose).not.toHaveBeenCalled()
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 900 })
+    } finally {
+      playerCover.remove()
+      if (originalAnimateDescriptor) {
+        Object.defineProperty(Element.prototype, 'animate', originalAnimateDescriptor)
+      } else {
+        delete (Element.prototype as unknown as { animate?: unknown }).animate
+      }
+    }
+  })
+
+  it('低性能模式不创建歌词封面覆盖层，仍按原淡出退场', async () => {
+    const onClose = vi.fn()
+    document.documentElement.classList.add('low-performance')
+    try {
+      render(<LyricsView onClose={onClose} />)
+      expect(document.querySelector('[data-lyrics-cover-morph]')).toBeNull()
+      act(() => {
+        window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+      })
+      expect(onClose).not.toHaveBeenCalled()
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 600 })
+    } finally {
+      document.documentElement.classList.remove('low-performance')
+    }
+  })
+
   it('收到外部关闭事件后先播退场动画再回调 onClose', async () => {
     const onClose = vi.fn()
     render(<LyricsView onClose={onClose} />)

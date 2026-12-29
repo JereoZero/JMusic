@@ -1,5 +1,5 @@
 import { Minus, Plus } from 'lucide-react'
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { usePlayerStore } from '../stores/playerStore'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../stores/playQueueStore'
@@ -49,6 +49,7 @@ import type {
 } from '../editions/lyricsAppleTypes'
 import LyricsClassicImmersive from '../components/player/LyricsClassicImmersive'
 import LyricsNormalLayout from '../components/player/LyricsNormalLayout'
+import LyricsCoverArt from '../components/player/lyrics/LyricsCoverArt'
 import LyricsFontMenu from '../components/player/LyricsFontMenu'
 import { useLyricsImmersive } from '../hooks/useLyricsImmersive'
 import LyricsPane, { type LyricsPaneVariant } from '../components/player/LyricsPane'
@@ -59,6 +60,20 @@ import { useLyricsLines } from '../hooks/useLyricsLines'
 import { useLyricsScroll } from '../hooks/useLyricsScroll'
 import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFeedback'
 import { toggleSongLike } from '../utils/songActions'
+import {
+  canUseCoverMorph,
+  compensateScaledRadius,
+  computeCoverMorph,
+  shouldAnimateDetailMotion,
+  toRectLike,
+  type RectLike,
+} from '../utils/coverMorph'
+import {
+  consumeLyricsEntryOrigin,
+  LYRICS_PLAYERBAR_COVER_SELECTOR,
+  LYRICS_VIEW_MOTION,
+  resolveLyricsBorderRadius,
+} from '../utils/lyricsEntryMotion'
 
 /** 样式 2（flat-fx）场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
 const FX_COLOR_TRANSITION_MS = 320
@@ -78,6 +93,14 @@ interface LyricsViewProps {
   immersiveExitLabel?: string
   /** immersiveExitMode='close' 时覆盖退出按钮 aria-label */
   immersiveExitAriaLabel?: string
+}
+
+interface LyricsCoverMorphState {
+  direction: 'enter' | 'leave'
+  from: RectLike
+  to: RectLike
+  fromBorderRadius: string
+  toBorderRadius: string
 }
 
 export default function LyricsView({
@@ -311,21 +334,208 @@ export default function LyricsView({
   // isPaused 直接派生自 isPlaying，无需独立 state（避免额外渲染）
   const isPaused = !isPlaying
 
-  // ---- 退场：先播完淡出动画再真正卸载 ----
+  // ---- 进出过渡：播放栏左下角封面 ↔ 普通歌词页 280px 封面共享元素 FLIP ----
+  // 目标封面在 overlay 飞行期间隐藏，落定同一帧再露出，避免双封面重影或空帧闪烁。
+  const normalCoverRef = useRef<HTMLButtonElement | null>(null)
+  const morphOverlayRef = useRef<HTMLDivElement | null>(null)
+  const morphAnimRef = useRef<Animation | null>(null)
+  const hiddenCoverRef = useRef<HTMLElement | null>(null)
+  const closingRef = useRef(false)
+  const coverMorphRef = useRef<LyricsCoverMorphState | null>(null)
+  const didEnterMotionRef = useRef(false)
+  const [entering, setEntering] = useState(false)
+  const [coverMorph, setCoverMorph] = useState<LyricsCoverMorphState | null>(null)
+
+  // ---- 退场：先播完淡出动画（普通页含封面反向飞行）再真正卸载 ----
   const [closing, setClosing] = useState(false)
   const closeTimerRef = useRef<number | null>(null)
 
+  const releaseHiddenCover = useCallback(() => {
+    hiddenCoverRef.current?.classList.remove('motion-cover-hidden')
+    hiddenCoverRef.current = null
+  }, [])
+
+  const cancelMorphAnimation = useCallback(() => {
+    const anim = morphAnimRef.current
+    if (anim) {
+      anim.onfinish = null
+      anim.cancel()
+      morphAnimRef.current = null
+    }
+    releaseHiddenCover()
+  }, [releaseHiddenCover])
+
   const handleClose = useCallback(() => {
-    if (closing) return
+    if (closingRef.current) return
+    closingRef.current = true
     setClosing(true)
-    closeTimerRef.current = window.setTimeout(onClose, 150)
-  }, [closing, onClose])
+    setEntering(false)
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+
+    let morphStarted = false
+    const playerCover =
+      typeof document !== 'undefined'
+        ? document.querySelector<HTMLElement>(LYRICS_PLAYERBAR_COVER_SELECTOR)
+        : null
+    const lyricsCover = normalCoverRef.current
+    if (
+      !isImmersiveRef.current &&
+      playerCover &&
+      lyricsCover &&
+      shouldAnimateDetailMotion() &&
+      canUseCoverMorph()
+    ) {
+      const fromRect = lyricsCover.getBoundingClientRect()
+      const targetRect = playerCover.getBoundingClientRect()
+      if (
+        fromRect.width > 0 &&
+        fromRect.height > 0 &&
+        targetRect.width > 0 &&
+        targetRect.height > 0
+      ) {
+        // 打开动画尚未结束时立即关闭：取消正向 overlay，从歌词封面位置反向飞回底栏
+        cancelMorphAnimation()
+        lyricsCover.classList.add('motion-cover-hidden')
+        hiddenCoverRef.current = lyricsCover
+        const nextMorph: LyricsCoverMorphState = {
+          direction: 'leave',
+          from: toRectLike(fromRect),
+          to: toRectLike(targetRect),
+          fromBorderRadius: resolveLyricsBorderRadius(lyricsCover, '24px'),
+          toBorderRadius: resolveLyricsBorderRadius(playerCover, '12px'),
+        }
+        coverMorphRef.current = nextMorph
+        setCoverMorph(nextMorph)
+        morphStarted = true
+      }
+    }
+
+    const duration = morphStarted
+      ? LYRICS_VIEW_MOTION.cover.leaveMs
+      : LYRICS_VIEW_MOTION.content.fadeOutMs
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      onClose()
+    }, duration)
+  }, [cancelMorphAnimation, isImmersiveRef, onClose])
+
+  // 首次挂载：消费打开前抓取的底栏封面位置，把普通歌词页封面从底栏位置飞到左侧大封面
+  useLayoutEffect(() => {
+    if (didEnterMotionRef.current) return
+    didEnterMotionRef.current = true
+    const origin = consumeLyricsEntryOrigin()
+    if (!origin) return
+    if (isImmersiveRef.current) return
+    if (!shouldAnimateDetailMotion() || !canUseCoverMorph()) return
+    const coverEl = normalCoverRef.current
+    if (!coverEl) return
+    const rect = coverEl.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    coverEl.classList.add('motion-cover-hidden')
+    hiddenCoverRef.current = coverEl
+    setEntering(true)
+    const nextMorph: LyricsCoverMorphState = {
+      direction: 'enter',
+      from: origin.rect,
+      to: toRectLike(rect),
+      fromBorderRadius: origin.borderRadius,
+      toBorderRadius: resolveLyricsBorderRadius(coverEl, '24px'),
+    }
+    coverMorphRef.current = nextMorph
+    setCoverMorph(nextMorph)
+  }, [isImmersiveRef])
+
+  // 进入沉浸歌词或组件卸载时，取消未完成的普通页封面覆盖层，避免状态遗留到下次退出全屏
+  useEffect(() => {
+    if (!isImmersive || !coverMorph) return
+    cancelMorphAnimation()
+    coverMorphRef.current = null
+    setCoverMorph(null)
+  }, [isImmersive, coverMorph, cancelMorphAnimation])
+
+  useEffect(() => {
+    if (!entering) return
+    const timer = window.setTimeout(
+      () => setEntering(false),
+      LYRICS_VIEW_MOTION.content.enterMs + LYRICS_VIEW_MOTION.content.enterDelayMs + 80
+    )
+    return () => window.clearTimeout(timer)
+  }, [entering])
+
+  // 执行 WAAPI FLIP overlay 动画；结束后同一帧隐藏 overlay 并露出真实封面
+  useLayoutEffect(() => {
+    const morph = coverMorph
+    if (!morph) return
+    const overlay = morphOverlayRef.current
+    if (!overlay || !canUseCoverMorph()) {
+      releaseHiddenCover()
+      coverMorphRef.current = null
+      setCoverMorph(null)
+      return
+    }
+    const isEnter = morph.direction === 'enter'
+    const metrics = computeCoverMorph(morph.from, morph.to)
+    const duration = isEnter ? LYRICS_VIEW_MOTION.cover.enterMs : LYRICS_VIEW_MOTION.cover.leaveMs
+    const easing = isEnter
+      ? LYRICS_VIEW_MOTION.cover.enterEasing
+      : LYRICS_VIEW_MOTION.cover.leaveEasing
+    const round = (value: number) => Number(value.toFixed(4))
+    const frames: Keyframe[] = [
+      {
+        transform: 'translate3d(0px, 0px, 0) scale(1, 1)',
+        borderRadius: morph.fromBorderRadius,
+      },
+      {
+        transform: `translate3d(${round(metrics.dx)}px, ${round(metrics.dy)}px, 0) scale(${round(metrics.scaleX)}, ${round(metrics.scaleY)})`,
+        borderRadius: compensateScaledRadius(morph.toBorderRadius, metrics.scaleX),
+      },
+    ]
+
+    let finished = false
+    let fallbackTimer = 0
+    let anim: Animation | null = null
+    const finish = () => {
+      if (finished) return
+      finished = true
+      window.clearTimeout(fallbackTimer)
+      if (morphAnimRef.current === anim) morphAnimRef.current = null
+      // 同一帧先隐藏 overlay，再露出真实封面，避免空覆盖层闪一帧
+      overlay.style.visibility = 'hidden'
+      releaseHiddenCover()
+      if (coverMorphRef.current === morph) coverMorphRef.current = null
+      setCoverMorph((current) => (current === morph ? null : current))
+    }
+
+    anim = overlay.animate(frames, { duration, easing, fill: 'both' })
+    morphAnimRef.current = anim
+    anim.onfinish = finish
+    fallbackTimer = window.setTimeout(finish, duration + 140)
+
+    return () => {
+      window.clearTimeout(fallbackTimer)
+      if (anim) {
+        anim.onfinish = null
+        anim.cancel()
+      }
+      if (morphAnimRef.current === anim) morphAnimRef.current = null
+    }
+  }, [coverMorph, releaseHiddenCover])
 
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current)
+      const anim = morphAnimRef.current
+      if (anim) {
+        anim.onfinish = null
+        anim.cancel()
+        morphAnimRef.current = null
+      }
+      releaseHiddenCover()
     }
-  }, [])
+  }, [releaseHiddenCover])
 
   // Esc 走全局分层栈 + 退场动画；字号右键菜单开着时，第一次 Esc 只关菜单
   useEscapeLayer(true, () => {
@@ -361,7 +571,8 @@ export default function LyricsView({
   const rootClassName = cn(
     'h-full flex relative overflow-hidden',
     'transition-opacity duration-150 ease-out',
-    closing ? 'opacity-0 pointer-events-none' : 'opacity-100'
+    closing ? 'opacity-0 pointer-events-none' : 'opacity-100',
+    entering && !closing && 'lyrics-normal-entering'
   )
 
   const handleCoverClick = useCallback(async () => {
@@ -837,33 +1048,64 @@ export default function LyricsView({
     )
   }
 
+  const coverMorphPortal =
+    coverMorph && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            ref={morphOverlayRef}
+            aria-hidden="true"
+            data-lyrics-cover-morph={coverMorph.direction}
+            className="lyrics-cover-morph"
+            style={{
+              left: coverMorph.from.left,
+              top: coverMorph.from.top,
+              width: coverMorph.from.width,
+              height: coverMorph.from.height,
+              borderRadius: coverMorph.fromBorderRadius,
+            }}
+          >
+            <LyricsCoverArt
+              coverSrc={coverSrc}
+              title={meta.title}
+              imageClassName="absolute inset-0 h-full w-full object-cover"
+              placeholderIconClassName="w-3/5 h-3/5 text-zinc-700"
+            />
+          </div>,
+          document.body
+        )
+      : null
+
   return (
-    <LyricsNormalLayout
-      rootClassName={rootClassName}
-      bgColor={bgColor}
-      usesThemeBackground={usesThemeBackground}
-      backgroundKind={backgroundKind}
-      backgroundMode={backgroundMode}
-      accent={immersiveAccent}
-      onContextMenu={handleLyricsContextMenu}
-      onEnterImmersive={handleEnterImmersive}
-      onCoverClick={() => {
-        void handleCoverClick()
-      }}
-      onOpenAlbum={handleOpenAlbum}
-      onOpenArtist={handleOpenArtist}
-      isPaused={isPaused}
-      coverSrc={coverSrc}
-      title={meta.title}
-      album={meta.album}
-      albumRaw={meta.albumRaw}
-      artist={meta.artist}
-      artistNames={meta.artistNames}
-      primaryColor={displayPrimaryColor}
-      styleVars={immersiveVars}
-      lyricsPane={renderLyricsPane('normal')}
-      fontSizeControls={renderFontSizeControls('normal')}
-      fontMenuPortal={fontMenuPortal}
-    />
+    <>
+      <LyricsNormalLayout
+        rootClassName={rootClassName}
+        bgColor={bgColor}
+        usesThemeBackground={usesThemeBackground}
+        backgroundKind={backgroundKind}
+        backgroundMode={backgroundMode}
+        accent={immersiveAccent}
+        onContextMenu={handleLyricsContextMenu}
+        onEnterImmersive={handleEnterImmersive}
+        onCoverClick={() => {
+          void handleCoverClick()
+        }}
+        onOpenAlbum={handleOpenAlbum}
+        onOpenArtist={handleOpenArtist}
+        isPaused={isPaused}
+        coverSrc={coverSrc}
+        title={meta.title}
+        album={meta.album}
+        albumRaw={meta.albumRaw}
+        artist={meta.artist}
+        artistNames={meta.artistNames}
+        primaryColor={displayPrimaryColor}
+        styleVars={immersiveVars}
+        lyricsPane={renderLyricsPane('normal')}
+        fontSizeControls={renderFontSizeControls('normal')}
+        fontMenuPortal={fontMenuPortal}
+        coverButtonRef={normalCoverRef}
+      />
+      {coverMorphPortal}
+    </>
   )
 }

@@ -139,6 +139,7 @@ function PlayerBar({
                 ref={coverScaleRef}
                 type="button"
                 data-no-drag
+                data-playerbar-cover
                 {...coverScaleHandlers}
                 onClick={() => {
                   trigger('cover')

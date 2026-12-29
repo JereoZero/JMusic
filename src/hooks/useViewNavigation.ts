@@ -7,6 +7,7 @@ import {
 } from '../app/viewLoaders'
 import type { ViewEnterDirection } from '../utils/viewEnterMotion'
 import { CLOSE_LYRICS_EVENT, LOCATE_CURRENT_EVENT, RESET_SONG_LIST_SCROLL_EVENT } from './index'
+import { captureLyricsEntryOrigin } from '../utils/lyricsEntryMotion'
 import { requestNavigateBack, requestNavigateForward } from '../utils/navigationEvents'
 import type { ViewType } from '../types'
 
@@ -49,6 +50,7 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
   const setShowLyrics = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof value === 'function' ? value(showLyricsRef.current) : value
     const wasOpen = showLyricsRef.current
+    if (!wasOpen && next) captureLyricsEntryOrigin()
     showLyricsRef.current = next
     // 从歌词页退回主界面固定：歌单 / 专辑向左推（不论一级二级），上下方向视图从下到上
     if (wasOpen && !next) {
@@ -204,10 +206,15 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
     showLyricsRef.current = next
     if (!next) {
       setViewEnterDir(resolveExitEnterDirection(currentViewRef.current))
+      // 关闭交给 LyricsView 播完退场（普通页含封面反向飞回底栏），不直接卸载丢动画
+      window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+      return
     }
+    // 打开前抓取底栏封面矩形，供普通歌词页挂载后做共享封面入场
+    captureLyricsEntryOrigin()
     // #258：歌词页同样是懒加载视图，走 transition 保留旧画面直到 chunk/内容就绪，
     // 不再直接切出空白或 spinner；预热已在首屏后提前加载歌词 chunk。
-    startViewTransition(() => setShowLyricsState(next))
+    startViewTransition(() => setShowLyricsState(true))
   }, [startViewTransition])
 
   const handleLyricsClosed = useCallback(() => {
