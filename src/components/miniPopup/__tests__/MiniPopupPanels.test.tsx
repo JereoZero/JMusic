@@ -4,6 +4,7 @@ import type { PlaylistSummary, Song } from '../../../types'
 import type { MiniPopupPayload } from '../../../utils/miniPopupProtocol'
 import { MiniPopupMenuPanel } from '../MiniPopupMenuPanel'
 import { MiniPopupPlaylistPanel } from '../MiniPopupPlaylistPanel'
+import { AURA_VERSION_LABEL } from '../../../editions/aura/devVersion'
 
 vi.mock('../../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
@@ -66,6 +67,7 @@ describe('MiniPopupMenuPanel', () => {
       '最小化',
       '返回主界面',
     ])
+    expect(screen.queryByText(AURA_VERSION_LABEL)).toBeNull()
     expect(screen.getAllByRole('separator').length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('menuitem', { name: '返回主界面' }))
@@ -96,7 +98,8 @@ describe('MiniPopupMenuPanel', () => {
 
     const items = screen.getAllByRole('menuitem').map((el) => el.textContent)
     expect(items).toEqual(['显示小窗歌词', '显示播放列表', '加入歌单…', '最小化'])
-    expect(screen.getAllByRole('separator')).toHaveLength(2)
+    expect(screen.getByText(AURA_VERSION_LABEL)).toBeInTheDocument()
+    expect(screen.getAllByRole('separator')).toHaveLength(3)
     fireEvent.click(screen.getByRole('menuitem', { name: '显示小窗歌词' }))
     expect(onAction).toHaveBeenCalledWith({ type: 'toggle-lyrics' })
   })
@@ -126,6 +129,7 @@ describe('MiniPopupMenuPanel', () => {
       '隐藏播放列表',
       '最小化',
     ])
+    expect(screen.getByText(AURA_VERSION_LABEL)).toBeInTheDocument()
   })
 })
 

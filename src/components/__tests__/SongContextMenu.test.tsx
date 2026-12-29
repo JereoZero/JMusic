@@ -8,6 +8,7 @@ import { useLibraryStore } from '../../stores/libraryStore'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import { __resetAlbumSurfaceChannelForTests } from '../../hooks/albumSurfaceChannel'
+import { AURA_VERSION_LABEL } from '../../editions/aura/devVersion'
 import { toast } from 'sonner'
 import type { Song } from '../../types'
 
@@ -355,5 +356,6 @@ describe('歌曲加入歌单入口', () => {
     ])
     expect(screen.queryByRole('menuitem', { name: '最小化' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '返回主界面' })).toBeNull()
+    expect(screen.getByText(AURA_VERSION_LABEL)).toBeInTheDocument()
   })
 })

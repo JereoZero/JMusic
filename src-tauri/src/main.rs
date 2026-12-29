@@ -118,6 +118,8 @@ fn main() {
         crate::branding::APP_DISPLAY_NAME,
         env!("CARGO_PKG_VERSION")
     );
+    #[cfg(feature = "aura-beta")]
+    info!("Aura 开发号: {}", crate::branding::AURA_DEV_VERSION);
     match &log_file_path {
         Some(path) => info!("Persistent log file: {}", path.display()),
         None => warn!("Persistent log file is disabled (failed to initialize)"),

@@ -11,6 +11,7 @@ import { translateUiText } from '../i18n/translations'
 import { openMiniFallbackMenu, type MiniSongMenuOptions } from './miniContextMenuShared'
 import { anchorFromPoint } from './anchor'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from './songActions'
+import { AURA_VERSION_LABEL } from '../editions/aura/devVersion'
 import type { PlaylistSummary, Song } from '../types'
 
 type NativeMenuEntry = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem
@@ -173,6 +174,18 @@ export async function showMiniSongMenuNative(
       await addItem('back-to-main', nativeLabel('返回主界面'), () => {
         onBackToMain()
       })
+    }
+
+    // Aura 菜单底部展示应用主版本与内部开发号（不可点击）
+    if (aura) {
+      items.push(await PredefinedMenuItem.new({ item: 'Separator' }))
+      items.push(
+        await MenuItem.new({
+          id: 'aura-version-info',
+          text: AURA_VERSION_LABEL,
+          enabled: false,
+        })
+      )
     }
 
     const menu = await Menu.new({ items })

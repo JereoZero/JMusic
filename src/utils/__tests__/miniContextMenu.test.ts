@@ -8,6 +8,7 @@ import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { useLanguageStore } from '../../stores/languageStore'
+import { AURA_VERSION_LABEL } from '../../editions/aura/devVersion'
 import type { Song } from '../../types'
 
 const popupMock = vi.fn()
@@ -314,7 +315,16 @@ describe('showMiniSongMenu', () => {
     expect(items[0]?.text).toBe('显示小窗歌词')
     expect(items[1]?.text).toBe('显示播放列表')
     expect(items[2]?.item).toBe('Separator')
-    expect(visibleTexts(items)).toEqual(['显示小窗歌词', '显示播放列表', '加入歌单'])
+    expect(visibleTexts(items)).toEqual([
+      '显示小窗歌词',
+      '显示播放列表',
+      '加入歌单',
+      AURA_VERSION_LABEL,
+    ])
+    const versionItem = items[items.length - 1]
+    expect(versionItem.id).toBe('aura-version-info')
+    expect(versionItem.enabled).toBe(false)
+    expect(items[items.length - 2]?.item).toBe('Separator')
     expect(items.some((item) => item.id === 'minimize-window')).toBe(false)
     expect(items.some((item) => item.id === 'back-to-main')).toBe(false)
 
@@ -361,6 +371,10 @@ describe('showMiniSongMenu', () => {
   it('Aura 英文模式下小窗歌词文案也切到英文', async () => {
     useLanguageStore.setState({ language: 'en' })
     await showMiniSongMenu(null, { x: 0, y: 0, variant: 'aura' })
-    expect(visibleTexts(lastMenuItems())).toEqual(['Show mini lyrics', 'Show playlist'])
+    expect(visibleTexts(lastMenuItems())).toEqual([
+      'Show mini lyrics',
+      'Show playlist',
+      AURA_VERSION_LABEL,
+    ])
   })
 })

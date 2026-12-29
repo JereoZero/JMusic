@@ -27,6 +27,7 @@ const SWIFT_DYLIBS: [SwiftDylibSpec; 2] = [
 
 fn main() {
     emit_build_channel();
+    emit_aura_dev_version();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         for spec in &SWIFT_DYLIBS {
             build_swift_dylib(spec);
@@ -61,6 +62,22 @@ fn emit_build_channel() {
         }
     };
     println!("cargo:rustc-env=JLOCAL_BUILD_CHANNEL={channel}");
+}
+
+/// 读取仓库根 `.env.aura` 的 `VITE_AURA_DEV_VERSION`，注入 Rust 侧编译期常量；
+/// 与前端共用同一项，仅作为 Aura (Beta) 内部开发号，不影响包版本号与 Git tag。
+fn emit_aura_dev_version() {
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let env_path = manifest_dir.join("../.env.aura");
+    println!("cargo:rerun-if-changed={}", env_path.display());
+    let raw = fs::read_to_string(&env_path).unwrap_or_default();
+    let dev_version = raw
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("VITE_AURA_DEV_VERSION="))
+        .map(str::trim)
+        .find(|value| !value.is_empty())
+        .unwrap_or("Dev");
+    println!("cargo:rustc-env=JLOCAL_AURA_DEV_VERSION={dev_version}");
 }
 
 /// 用系统 Command Line Tools 的 swiftc 把 macOS 原生 SwiftUI 模块编译为 dylib。

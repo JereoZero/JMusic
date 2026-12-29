@@ -1,6 +1,7 @@
 import { ListMusic, Maximize2, MicVocal, Minus, Plus } from 'lucide-react'
 import type { Song } from '../../types'
 import type { MiniPopupAction, MiniPopupPayload } from '../../utils/miniPopupProtocol'
+import { AURA_VERSION_LABEL } from '../../editions/aura/devVersion'
 import { MENU_ITEM_CLASS } from './miniPopupStyles'
 
 interface MiniPopupMenuPanelProps {
@@ -84,6 +85,17 @@ export function MiniPopupMenuPanel({
           <Maximize2 size={15} className="text-zinc-400 shrink-0" />
           <span>{t('返回主界面')}</span>
         </button>
+      )}
+      {aura && (
+        <>
+          <div role="separator" className="my-1 h-px bg-[color:var(--hairline)]" />
+          <div
+            data-aura-version-info
+            className="px-3 py-1 text-[11px] leading-4 text-zinc-500 select-none whitespace-nowrap"
+          >
+            {AURA_VERSION_LABEL}
+          </div>
+        </>
       )}
     </div>
   )

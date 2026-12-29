@@ -351,7 +351,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
-        .tooltip(crate::branding::APP_DISPLAY_NAME)
+        .tooltip(crate::branding::version_display_label())
         // 左键不弹菜单，直接显示当前界面（由下方事件回调处理）；右键菜单保持：
         // macOS 走 tray-icon 默认菜单，Windows 走自定义定位弹出。
         .show_menu_on_left_click(false)
