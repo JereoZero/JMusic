@@ -227,3 +227,46 @@ python validate_fixtures.py --final "E:\AI-dev-app\JLocal\jlocal-build\7-format-
 - **`.thd` 暂缓（高置信度，FFmpeg 9.1 实测）**：`-c:a truehd` 生成的样本 `ffprobe` 为 `format_name=truehd`、codec=truehd，但 stream/format 均无 duration/duration_ts，当前 `probe_file` 会返回 `InvalidMediaInfo`，按原规划不加入白名单与开关，也不纳入扫描占位（`.thd` 文件静默忽略）。
 - **截断裸流限制（实测推断，中置信度）**：裸流没有权威总长度字段，截断文件会被 FFprobe 按现有字节估算更短时长并正常播放剩余部分（不会报错）；DTSHDHDR 封装若截断 STRMDATA，头部仍声明原始样本数，剩余尾部由产品静音补齐。因此本步不新增截断负样本断言。
 
+
+## 10. 基础格式 P0 高采样率 M4A 回归夹具（2026-12-29）
+
+- 用途：回归「MP4/M4A `stsd` 16.16 采样率字段对 >65535 Hz 写入降倍值，Symphonia 只取该字段导致 88.2/96/176.4/192k AAC/ALAC 播放变慢」问题；夹具由 FFmpeg/FFprobe 9.1 生成并校验，均为 0.25s 合成正弦（左 440Hz 0.5 幅度 / 右 660Hz 0.25 幅度），无第三方素材。
+- 生成命令（PowerShell，FFmpeg 9.1）：
+  - `ffmpeg -y -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t)|0.25*sin(2*PI*660*t):s=96000:d=0.25:c=stereo" -c:a aac -b:a 128k -map_metadata -1 hi_rate_aac_96.m4a`
+  - 同上输入 `-c:a alac -sample_fmt s32p -map_metadata -1 hi_rate_alac_96.m4a`
+  - `s=176400` 输入 `-c:a alac -sample_fmt s32p -map_metadata -1 hi_rate_alac_176.m4a`
+- 夹具清单（FFprobe 9.1 均确认 `sample_rate`/`duration`；`bits_per_raw_sample` 仅 ALAC 为 24）：
+
+| 文件 | 字节 | FFprobe 关键结果 | SHA-256 |
+|---|---:|---|---|
+| `hi_rate_aac_96.m4a` | 5540 | aac，96000Hz，2ch，0.250000s（AAC 有编码 priming，解码帧数含填充） | `26e7e0fec2420c80e64cdad7103b92d486b84d8be8737302ebae7034b23ca5ee` |
+| `hi_rate_alac_96.m4a` | 71761 | alac，96000Hz，2ch，24-bit，0.250000s，24000 帧 | `8e60d5cdd0f7bd24e2219d29cec18d5cafa05fdfe783441aba3744887ef61c44` |
+| `hi_rate_alac_176.m4a` | 125708 | alac，176400Hz，2ch，24-bit，0.250000s，44100 帧 | `058f4d0c3a3e8330dc94c5368bcfdc1786a4bc77c8a26b2ca59a145f771f3278` |
+
+- 回归断言：`dsd_decoder::tests::symphonia_decodes_high_rate_m4a_fixtures` 校验三个夹具的 `sample_rate`、时长/ALAC 精确帧数、全量解码峰值与中点 seek；`audio_decoder::tests::high_rate_m4a_reports_actual_sample_rate_through_audio_decoder` 校验统一播放入口在标准版/Pro 均返回真实采样率；`dsd_decoder::tests::resolves_high_sample_rate_from_codec_config` 覆盖 AAC-LC 88.2/96k、HE-AAC 核心率/扩展率保护与 ALAC 176.4/192k 的解析/向上修正逻辑。
+
+
+## 11. 基础格式 P1 MP3 时长与 gapless 回归夹具（2026-12-29）
+
+- 用途：回归「无 Xing/Info/VBRI 的 VBR MP3 被 Symphonia/lofty 估算成过短时长」与「带 LAME 标签的 MP3 未扣除编码延迟/尾部填充」；均由 FFmpeg 9.1 生成的 2 秒合成音（左 440Hz 0.5 幅度 / 右 660Hz 0.25 幅度）。
+- 来源：直接复制基础格式审计阶段由 FFmpeg 9.1 生成的临时夹具（`variants/mp3_vbr_noxing.mp3` 与 `audio/base_mp3_vbr.mp3`）；审计阶段未保留可逐字节复现的完整生成命令，故此处不虚构命令，SHA-256 以入库文件为准。
+- 夹具清单（FFprobe 9.1 与项目 `mp3_scan` 实测）：
+
+| 文件 | 字节 | 帧数/采样数 | FFprobe 时长 | 项目扫描时长 | SHA-256 |
+|---|---:|---|---:|---:|---|
+| `mp3_vbr_noxing.mp3` | 12738 | 78 帧 × 1152 = 89856 | 2.031733s | 2.037551s（未扣 gapless） | `f4ca84463cbf2332588037444874b2b30f58cfe6d622006669b4ca4c3812cfab` |
+| `mp3_gapless_vbr.mp3` | 12946 | LAME delay=1105 / padding=551 → 88200 | 2.000000s | 2.000000s | `a70de1524bdf3d64b86c26f55ccfd13c6353797f8d92e599c9d337c586016e1d` |
+
+- 回归断言：`mp3_scan::tests::scans_mp3_fixtures_without_xing_and_with_lame_gapless`、`dsd_decoder::tests::mp3_without_xing_uses_exact_frame_count`、`metadata::tests::mp3_metadata_uses_real_frames_and_gapless_lame`。
+
+## 12. 基础格式 P1 MP3/AAC gapless 回归夹具（2026-12-29）
+
+- 用途：回归「MP3 LAME 编码延迟/尾部填充」与「AAC M4A edit list priming/尾部填充」在解码器与元数据层的裁剪。
+- 来源：`m4a_aac_gapless.m4a` 复制自基础格式审计阶段 FFmpeg 9.1 生成的临时夹具 `C:\Users\Jerry Zero\AppData\Local\Temp\jlocal-base-audit\audio\base_aac.m4a`（2 秒 AAC-LC 左 440Hz 0.5 幅度 / 右 660Hz 0.25 幅度合成音）；审计阶段未保留可逐字节复现的完整命令，SHA-256 以入库文件为准。`mp3_gapless_vbr.mp3` 见第 11 节。
+- 夹具清单（FFprobe 9.1 与项目 `mp4_edit` 实测）：
+
+| 文件 | 字节 | 容器/裁剪信息 | 项目解码输出 | SHA-256 |
+|---|---:|---|---|---|
+| `m4a_aac_gapless.m4a` | 34216 | AAC-LC 44100Hz 2ch；mvhd ts 44100 dur 88200；mdhd ts 44100 dur 90112；stts 88×1024=90112；elst seg_dur 88200 / media_time 1024 | trim raw 1024..89224 → 88200 帧（2.000s） | `1bd3d1caffca421826ff17d102d3652b1b9aecdd6a3aba1b544ea887c1ade400` |
+
+- 回归断言：`mp4_edit::tests::parses_gapless_aac_fixture_edit_list`、`dsd_decoder::tests::m4a_aac_edit_list_trims_priming_and_tail_padding`、`dsd_decoder::tests::mp3_lame_gapless_trims_to_exact_playable_frames`、`metadata::tests::m4a_metadata_uses_edit_list_playable_duration`。
