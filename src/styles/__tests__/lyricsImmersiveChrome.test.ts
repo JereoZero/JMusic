@@ -36,4 +36,21 @@ describe('沉浸歌词顶部控件避让', () => {
     const component = await readCss('src/components/player/LyricsWindowsImmersive.tsx')
     expect(component).toContain("isFx && 'lyrics-fx-pane-slot'")
   })
+
+  it('11 / 12 视觉分叉：硬圆角面板与歌词高亮只作用于 11，11 退出键默认无材质仅悬停出现圆底', async () => {
+    const common = await readCss('src/styles/lyrics/common.css')
+    expect(common).toContain("[data-lyrics-style='lightfield'] .lyrics-immersive-panel {")
+    expect(common).not.toMatch(
+      /:is\(\[data-lyrics-style='lightfield'\], \[data-lyrics-style='vinyl'\]\)\s*\.lyrics-immersive-panel\s*\{/
+    )
+    expect(common).toMatch(
+      /\[data-lyrics-style='lightfield'\]\s+\.lg-lyric-capsule\s*\{[^}]*border-radius:\s*8px;/
+    )
+    expect(common).toMatch(
+      /\[data-lyrics-style='lightfield'\]\s+\.lyrics-immersive-exit\s*\{[^}]*background:\s*transparent;[^}]*\}/
+    )
+    expect(common).toMatch(
+      /\[data-lyrics-style='lightfield'\]\s+\.lyrics-immersive-exit:hover,[^{]*\{[^}]*border-color:\s*rgba\(255,\s*255,\s*255,\s*0\.24\);/
+    )
+  })
 })
