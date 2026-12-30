@@ -36,10 +36,16 @@ const { uiState, backgroundState, coreInvokeMock } = vi.hoisted(() => ({
   coreInvokeMock: vi.fn((..._args: unknown[]) => Promise.resolve({ success: true, data: null })),
 }))
 
-// 曲库 store：启动加载用到的五个 fetch 动作由测试控制 resolve / reject
+// 曲库 store：启动加载用到的五个 fetch 动作由测试控制 resolve / reject；
+// 同时提供 useStartupWarmup 通过 getState/subscribe 读取的预热字段。
 const { libraryFetchFns } = vi.hoisted(() => ({
   libraryFetchFns: {
     songs: [] as unknown[],
+    likedPaths: new Set<string>(),
+    hiddenPaths: new Set<string>(),
+    playCounts: new Map<string, number>(),
+    lastPlayedAt: new Map<string, number>(),
+    artistCovers: {} as Record<string, string>,
     isLoading: false,
     fetchSongs: vi.fn(),
     fetchSongsAfterScan: vi.fn(),
@@ -104,12 +110,14 @@ vi.mock('../hooks', () => ({
   RESET_SONG_LIST_SCROLL_EVENT: 'jlocal:reset-song-list-scroll',
 }))
 
-vi.mock('../stores/libraryStore', () => ({
-  useLibraryStore: (selector: (s: typeof libraryFetchFns) => unknown) => selector(libraryFetchFns),
-}))
+vi.mock('../stores/libraryStore', async () => {
+  const { createStoreMock } = await import('../test/storeMocks')
+  return { useLibraryStore: createStoreMock(libraryFetchFns) }
+})
 
-vi.mock('../stores/playerStore', () => {
-  const state = {
+vi.mock('../stores/playerStore', async () => {
+  const { createStoreMock } = await import('../test/storeMocks')
+  const usePlayerStore = createStoreMock({
     togglePlay: vi.fn(),
     playNext: vi.fn(),
     playPrev: vi.fn(),
@@ -121,28 +129,34 @@ vi.mock('../stores/playerStore', () => {
     cleanupEventListeners: vi.fn(),
     refreshPlaybackSettings: vi.fn().mockResolvedValue(undefined),
     volume: 0.8,
-    currentSong: null,
+    currentSong: null as null | { path?: string },
     isPlaying: false,
     currentTime: 0,
     duration: 0,
-  }
-  const usePlayerStore = (selector: (s: typeof state) => unknown) => selector(state)
-  usePlayerStore.getState = () => state
+  })
   return { usePlayerStore, trackInitialLibraryLoad: trackInitialLibraryLoadMock }
 })
 
-vi.mock('../stores/coverStore', () => {
-  const state = { path: null, colorsPath: null, colors: {} }
-  const useCoverStore = (selector: (s: typeof state) => unknown) => selector(state)
-  useCoverStore.getState = () => state
-  useCoverStore.subscribe = () => () => undefined
-  return { useCoverStore, initCoverStore: vi.fn() }
+vi.mock('../stores/coverStore', async () => {
+  const { createStoreMock } = await import('../test/storeMocks')
+  return {
+    useCoverStore: createStoreMock({
+      path: null as string | null,
+      cover: null as string | null,
+      xlargeCover: null as string | null,
+      colorsPath: null as string | null,
+      colors: {},
+    }),
+    initCoverStore: vi.fn(),
+  }
 })
 
-vi.mock('../stores/uiStore', () => {
-  const useUiStore = (selector: (s: typeof uiState) => unknown) => selector(uiState)
-  useUiStore.getState = () => uiState
-  return { useUiStore, UI_SCALE_CONFIG: { 1: { zoom: 1 } } }
+vi.mock('../stores/uiStore', async () => {
+  const { createStoreMock } = await import('../test/storeMocks')
+  return {
+    useUiStore: createStoreMock(uiState),
+    UI_SCALE_CONFIG: { 1: { zoom: 1 } },
+  }
 })
 
 vi.mock('../stores/entityNavStore', () => ({
@@ -150,10 +164,10 @@ vi.mock('../stores/entityNavStore', () => ({
     selector({ request: null, consume: vi.fn() }),
 }))
 
-vi.mock('../stores/backgroundStore', () => ({
-  useBackgroundStore: (selector: (s: typeof backgroundState) => unknown) =>
-    selector(backgroundState),
-}))
+vi.mock('../stores/backgroundStore', async () => {
+  const { createStoreMock } = await import('../test/storeMocks')
+  return { useBackgroundStore: createStoreMock(backgroundState) }
+})
 
 // Tauri 事件 / WebView / IPC 桩掉
 vi.mock('@tauri-apps/api/event', () => ({
