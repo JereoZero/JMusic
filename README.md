@@ -337,6 +337,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.15.5 (2026-12-30)
+
+- Lists & queue: removing songs, deleting cover-grid cards and clearing the queue now keep a departing ghost with remaining items shifting into place and an empty-state fade-in, so removals no longer snap.
+- Overlays: the drag-and-drop import overlay gains enter/exit transitions; the lyrics font menu, queue more menu, theme color picker overlay and Aura fallback context menu share unified exit transitions.
+
 ### v1.15.4 (2026-12-30)
 
 - Overall performance: from the v1.12/v1.13 baseline to this release, most loading and browsing paths are roughly 1.5–2.5× faster, first-screen covers roughly 3–7× faster, and view-switch dropped frames down by about 70%; on a 141-track library the initial scan drops from about 12.2 s to 8.2 s, and with an existing library and empty cache the first screen drops from about 10 s to around 4 s and first drag from about 7.5–8.2 s to 2.6–2.7 s. The gains come from less repeated scanning and lookup, shared cover decoding and bounded parallelism, without raising peak memory.

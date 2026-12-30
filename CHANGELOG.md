@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.15.5 (2026-12-30)
+
+> 1.15.5 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck-2 @ df53ebfd`（merge commit `4fb8cc6f`，基线 v1.15.4 `2d8cde3d`），并补提交 0 号 v1.15.4 综合性能回顾文档 `14ed41ce`。候选包含 2 号 P1 动效缺口补齐 4 个提交（`41e232d6`、`ff127588`、`e584aad6`、`6f03bd5c`）。未纳入 5 号版次边界契约（`966aec65`）、3 号歌词 P4/歌词6（`1f82e185`）、6 号 AutoMix（`9a88ba15`）、7 号基础格式与音频健康、2 号后续 P2 残余动效（`03738446`、`3d37ad04`）等其余分支，留待后续检查/版本窗口。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 列表与队列动效
+
+- `41e232d6`：歌曲列表移除与封面网格删除加入退场残影与剩余项位移动画，删除时不再瞬间跳变。
+- `ff127588`：播放队列「仅保留当前」与清空队列加入行退场和空态淡入过渡。
+- `e584aad6`：文件拖入导入遮罩加入出入场过渡。
+- `6f03bd5c`：歌词字号菜单、队列更多菜单、主题色取色浮层与 Aura 兜底右键菜单统一退场过渡，关闭后保留末帧淡出并禁用指针命中。
+
+### ✅ 验证与版本
+
+- 9号大检查（最终候选 `df53ebfd`，13 项门禁 + 三版隔离界面）：前端标准 2233 passed / 18 skipped，Pro 2243 passed / 8 skipped，Aura 2231 passed / 20 skipped；三套 build exit 0；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 520 / Pro 665 / Aura 462 passed，0 failed；2 / 7 / 2 ignored）通过；标准/Pro/Aura 隔离界面 0 exceptions / 0 consoleErrors。未覆盖：macOS 实机、真实 reduced-motion/低性能偏好切换、网格多选批量删除/滚动并发、Aura 兜底菜单自然 popup 失败回退；2号检查期间新增 `03738446`、`3d37ad04` 未纳入本候选，留到下一窗口。
+- 0号合入复验（版本与文档同步后，日志 `E:\AI-dev-app\JLocal\logs\v1.15.5-local-verify\`）：`git diff --check`、Prettier 与 `cargo metadata --locked --offline --no-deps` 通过；`npm run check` 280 passed + 1 skipped 文件 / 2233 passed / 18 skipped，`npm run check:pro` 281 passed 文件 / 2243 passed / 8 skipped，`npm run check:aura` 280 passed + 1 skipped 文件 / 2231 passed / 20 skipped，均 exit 0。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.5`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.4 (2026-12-30)
 
 > 1.15.4 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck-58 @ 35e4c6f8`（merge commit `7e74d427`，基线 v1.15.3 `2514c089`），并合入 0 号退出音频淡出修复 `bc717bf5`（merge commit `b692f139`）。候选包含 5 号 Aura 隔离与修复 10 个提交（`c2ff257d`、`164efbee`、`b3d5d848`、`9abc8318`、`05d1efdf`、`566d2cc9`、`1fb7cd3b`、`34e3dce8`、`d63c0d27`、`2df6ea48`）与 8 号扫描/封面性能 6 个提交（`ea116bdf`、`81911d2b`、`29f3be79`、`f3482004`、`1084bcdd`、`82b6f63e`）。未纳入 6 号 AutoMix（`c6c03512`）、7 号维护性收敛（`8a054164`）等其余分支。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

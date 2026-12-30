@@ -2,6 +2,14 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.5',
+    date: '2026-12-30',
+    changes: [
+      '列表与队列：歌曲列表、封面网格删除与队列清空加入退场残影、剩余项重排和空态淡入，移除过程更连贯',
+      '遮罩与浮层：文件拖入导入遮罩加入出入场过渡；歌词字号菜单、队列更多菜单、主题色取色浮层与 Aura 兜底右键菜单统一退场过渡',
+    ],
+  },
+  {
     version: 'v1.15.4',
     date: '2026-12-30',
     changes: [
@@ -52,6 +60,14 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.5',
+    date: '2026-12-30',
+    changes: [
+      'Lists & queue: removing songs from lists, deleting cover-grid cards and clearing the queue now keep a departing ghost with remaining items shifting into place and an empty-state fade-in, so removals no longer snap',
+      'Overlays: the drag-and-drop import overlay gains enter/exit transitions; the lyrics font menu, queue more menu, theme color picker overlay and Aura fallback context menu share unified exit transitions',
+    ],
+  },
   {
     version: 'v1.15.4',
     date: '2026-12-30',
