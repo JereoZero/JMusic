@@ -120,7 +120,7 @@ const MINI_GLASS_REFRACT_CLASS = 'mini-glass-btn-refract'
 const MINI_SKIP_BTN_CLASS = 'mini-skip-btn'
 const MINI_BARE_SKIP_BTN_CLASS = 'mini-bare-btn'
 
-/** 玻璃圆键内与专辑封面逐像素对齐的副本：磨砂内芯 + 外圈清晰折射环（尺寸 = 按钮直径 + 两侧各 16px 采样余量） */
+/** 玻璃圆键内与专辑封面逐像素对齐的副本：磨砂内芯 + 中间渐变层 + 外圈折射环（三层，尺寸 = 按钮直径 + 两侧各 16px 采样余量） */
 function MiniGlassCopy({ size }: { size: number }) {
   return (
     <>
@@ -128,6 +128,11 @@ function MiniGlassCopy({ size }: { size: number }) {
         aria-hidden="true"
         data-mini-glass-copy={size}
         className={`mini-glass-copy mini-glass-copy-${size}`}
+      />
+      <span
+        aria-hidden="true"
+        data-mini-glass-copy={size}
+        className={`mini-glass-copy mini-glass-copy-${size} mini-glass-copy-mid`}
       />
       <span
         aria-hidden="true"

@@ -44,36 +44,52 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     )
     expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-glass-copy {')
     expect(css).toContain(
-      'filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-36);'
+      'filter: blur(0.95px) saturate(1.28) brightness(1.03) url(#jlocal-mini-lens-36);'
     )
     expect(css).toContain(
-      'filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-38);'
+      'filter: blur(0.95px) saturate(1.28) brightness(1.03) url(#jlocal-mini-lens-38);'
     )
     expect(css).toContain(
-      'filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-46);'
+      'filter: blur(0.95px) saturate(1.28) brightness(1.03) url(#jlocal-mini-lens-46);'
     )
     expect(css).toContain('clip-path: circle(23px at 50% 50%);')
-    // 外圈清晰折射环：低模糊 + 同一张强位移图，环形遮罩让边缘线条/色块明显弯折
+    // 中间渐变层：0.74px 模糊 + 宽羽化遮罩，把 0.95px 内芯平滑接到 0.46px 外圈
+    expect(css).toContain('.mini-glass-copy-mid.mini-glass-copy-36 {')
+    expect(css).toContain('.mini-glass-copy-mid.mini-glass-copy-38 {')
+    expect(css).toContain('.mini-glass-copy-mid.mini-glass-copy-46 {')
+    expect(css, 'mid 36 filter').toContain(
+      'filter: blur(0.74px) saturate(1.23) brightness(1.035) url(#jlocal-mini-lens-36);'
+    )
+    expect(css).toContain(
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 3px, #000 11px);'
+    )
+    expect(css).toContain(
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 3.2px, #000 11.5px);'
+    )
+    expect(css).toContain(
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 4px, #000 14px);'
+    )
+    // 外圈折射环：0.46px 低模糊 + 同一张强位移图，羽化提前到 6.5/7/8px 与中间层交叠
     expect(css, 'rim 36 filter').toContain(
-      'filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-36);'
+      'filter: blur(0.46px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-36);'
     )
     expect(css).toContain(
-      'filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-38);'
+      'filter: blur(0.46px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-38);'
     )
     expect(css).toContain(
-      'filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-46);'
+      'filter: blur(0.46px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-46);'
     )
     expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-36 {')
     expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-38 {')
     expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-46 {')
     expect(css).toContain(
-      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 11px, #000 14.2px);'
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 6.5px, #000 14.5px);'
     )
     expect(css).toContain(
-      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 11.7px, #000 14.9px);'
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 7px, #000 15.2px);'
     )
     expect(css).toContain(
-      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 14.5px, #000 17.7px);'
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 8px, #000 18.2px);'
     )
     expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-glass-highlight {')
     expect(css).toContain('inset 0 -1px 2px rgba(255, 255, 255, 0.07),')
