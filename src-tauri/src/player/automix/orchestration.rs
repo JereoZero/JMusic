@@ -162,9 +162,14 @@ pub async fn maybe_arm_and_spawn(
     let Some(duration) = duration.filter(|d| *d > 0.0) else {
         return false;
     };
+    // `position`/`duration` 为原曲时间轴；当前曲若处于锁调拉伸倍率，可听剩余需换算成
+    // 真实墙钟秒再与档位启动窗口比较，保证控制器提前量一致。
     let remaining = duration - position;
     // 曲尾响度预取以当前实际播放路径为键（NCM 等加密格式的解密路径与源路径不同）。
-    let current_playback_path = ctx.gapless.lock().await.current_playback_path.clone();
+    let (current_playback_path, playback_speed) = {
+        let g = ctx.gapless.lock().await;
+        (g.current_playback_path.clone(), g.playback_speed())
+    };
     let trailing_silence = match current_playback_path.as_deref() {
         Some(path) => ctx
             .automix
@@ -174,7 +179,7 @@ pub async fn maybe_arm_and_spawn(
             .unwrap_or(0.0),
         None => 0.0,
     };
-    let audible_remaining = audible_remaining_secs(remaining, trailing_silence);
+    let audible_remaining = audible_remaining_secs(remaining, trailing_silence) / playback_speed;
     let arm_window = mode.arm_window_secs() + ARM_LEAD_MARGIN_SECS;
     if !(-0.2..=arm_window).contains(&audible_remaining) {
         return false;

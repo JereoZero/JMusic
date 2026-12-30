@@ -697,6 +697,23 @@ fn beat_wait_sleep_shrinks_near_target() {
 }
 
 #[test]
+fn beat_wait_sleep_scaled_converts_remaining_and_early_margin_to_wall_clock() {
+    let tick = Duration::from_millis(16);
+    // 远未到目标：最多睡一个 tick。
+    assert_eq!(beat_wait_sleep_scaled(10.0, 9.0, 128.0 / 126.0, tick), tick);
+    // 接近目标：剩余原曲时间与提前量都按倍率换算为真实墙钟秒。
+    let sleep = beat_wait_sleep_scaled(10.0, 9.99, 128.0 / 126.0, tick);
+    let expected = (10.0 - 9.99 - 0.006 * (128.0 / 126.0)) / (128.0 / 126.0);
+    assert!((sleep.as_secs_f64() - expected).abs() < 1e-4);
+    // 到达/越过目标时保底 2ms，非法倍率按原速处理。
+    assert_eq!(
+        beat_wait_sleep_scaled(10.0, 10.0, 0.97, tick),
+        Duration::from_millis(2)
+    );
+    assert_eq!(beat_wait_sleep_scaled(10.0, 9.0, f64::NAN, tick), tick);
+}
+
+#[test]
 fn select_wait_grid_prefers_reliable_tail() {
     let head = TrackAnalysis {
         beats_per_bar: 4,
@@ -1649,6 +1666,105 @@ fn tempo_sync_speed_is_planned_for_beat_aligned_crossfades_only() {
     );
     assert_eq!(planned.plan.mode, AutoMixMode::Beat);
     assert_eq!(planned.plan.next_track_speed, None);
+}
+
+#[test]
+fn tempo_sync_speed_chain_aligns_to_actual_current_playback_speed() {
+    let analysis = |bpm: f64| TrackAnalysis {
+        beats_per_bar: 4,
+        phrase_bars: 4,
+        bpm,
+        confidence: 0.8,
+        beat_phase: 0.25,
+        first_audible: 0.25,
+        strong_entry: 0.25,
+        downbeat_index: 0,
+        downbeat_confidence: 0.8,
+        key: None,
+        structure: None,
+    };
+
+    // 当前曲原速 126，但它是上一轮链式过渡按 128/126 拉伸提升的当前曲：
+    // 实际曲速约 128；下一首 126 应对齐到 128 倍率，而不是因原 BPM 相同误判为 None。
+    let current = analysis(126.0);
+    let next = analysis(126.0);
+    let current_speed = 128.0 / 126.0;
+    let planned = plan_mode_transition_with_speed(
+        AutoMixMode::Beat,
+        Some(&current),
+        None,
+        Some(&next),
+        None,
+        0.0,
+        0.0,
+        current_speed,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::Beat);
+    assert!(matches!(planned.wait_beat, Some(BeatWait::Beat { .. })));
+    let speed = planned.plan.next_track_speed.expect("chained speed");
+    assert_close(
+        speed,
+        current_speed,
+        1e-9,
+        "chained speed must match actual current BPM",
+    );
+
+    // 当前曲 128 已拉伸 1.03x → 实际 131.84 BPM；下一首 126 应取 131.84/126。
+    let current_128 = analysis(128.0);
+    let next_126 = analysis(126.0);
+    let planned = plan_mode_transition_with_speed(
+        AutoMixMode::SmoothLong,
+        Some(&current_128),
+        None,
+        Some(&next_126),
+        None,
+        0.0,
+        0.0,
+        1.03,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::SmoothLong);
+    let expected = 128.0 * 1.03 / 126.0;
+    let speed = planned
+        .plan
+        .next_track_speed
+        .expect("long blend chain speed");
+    assert_close(speed, expected, 1e-9, "stretched current speed");
+    // 旧入口仍按 A 原速（默认 1.0）计算，保持与离线评测契约一致。
+    let legacy = plan_mode_transition(
+        AutoMixMode::Beat,
+        Some(&current),
+        None,
+        Some(&next),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(legacy.plan.next_track_speed, None);
+
+    // 非法当前倍率归一为 1.0，不放大误差；CutBeat 无论当前倍率如何都不拉伸下一首。
+    let invalid = plan_mode_transition_with_speed(
+        AutoMixMode::Beat,
+        Some(&current),
+        None,
+        Some(&next),
+        None,
+        0.0,
+        0.0,
+        f64::NAN,
+    );
+    assert_eq!(invalid.plan.next_track_speed, None);
+    let cut = plan_mode_transition_with_speed(
+        AutoMixMode::CutBeat,
+        Some(&current_128),
+        None,
+        Some(&next_126),
+        None,
+        0.0,
+        0.0,
+        1.03,
+    );
+    assert_eq!(cut.plan.mode, AutoMixMode::CutBeat);
+    assert_eq!(cut.plan.next_track_speed, None);
 }
 
 #[test]

@@ -7,9 +7,26 @@ pub(crate) const BEAT_WAIT_EARLY_SECS: f64 = 0.006;
 pub(crate) const BEAT_WAIT_MIN_SLEEP_SECS: f64 = 0.002;
 
 /// 节拍融合临近目标拍点时按剩余时间缩短轮询间隔，避免固定 16ms 轮询造成拍点抖动。
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn beat_wait_sleep(target_secs: f64, position_secs: f64, tick: Duration) -> Duration {
-    let remaining = (target_secs - position_secs - BEAT_WAIT_EARLY_SECS).max(0.0);
-    let secs = remaining.min(tick.as_secs_f64());
+    beat_wait_sleep_scaled(target_secs, position_secs, 1.0, tick)
+}
+
+/// 当前曲 A 以 `playback_speed` 锁调播放时，目标拍点（A 原曲时间轴）到实际墙钟 poll 间隔：
+/// 先把提前量与剩余原曲时间换算成输出/实时秒，避免 A 变速后拍点等待提前或滞后。
+pub(crate) fn beat_wait_sleep_scaled(
+    target_secs: f64,
+    position_secs: f64,
+    playback_speed: f64,
+    tick: Duration,
+) -> Duration {
+    let speed = if playback_speed.is_finite() && playback_speed > 0.0 {
+        playback_speed
+    } else {
+        1.0
+    };
+    let remaining_source = (target_secs - position_secs - BEAT_WAIT_EARLY_SECS * speed).max(0.0);
+    let secs = (remaining_source / speed).min(tick.as_secs_f64());
     Duration::from_secs_f64(secs.max(BEAT_WAIT_MIN_SLEEP_SECS))
 }
 

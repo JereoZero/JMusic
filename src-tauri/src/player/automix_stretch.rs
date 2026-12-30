@@ -12,9 +12,11 @@
 //! 3. 首块前半段直通、之后双窗权重和恒为 1，避免开头淡入；尾部做 10 ms 余弦收尾。
 //!
 //! 当前包含离线整段实现、固定/播放前设定倍率的流式 `Decoder` 适配器（按输出窗口逐块合成、
-//! 按需读取内部解码器、支持输出时间轴 seek）与锁调倍率规划纯函数；规划器已输出
-//! `next_track_speed` 决策，尚未接入 AutoMix 控制器/播放主链，实时接入还需要
-//! 播放器时间轴映射及过渡后恢复策略。
+//! 按需读取内部解码器、支持输出时间轴 seek）、锁调倍率规划纯函数以及 AutoMix 播放主链接入：
+//! 规划器输出 `next_track_speed`，控制器在拍点/乐句/长融过渡晋级下一首时以该倍率构建
+//! `WsolaStreamDecoder` 并通过流式 `StreamingSoundData` 播放；播放器状态/进度/歌词保持
+//! 原曲时间轴，Kira 句柄位置和 seek 按倍率换算。拉伸后的下一首会保持该倍率作为当前曲，
+//! 后续链式过渡再基于其实际速度规划；手动播放/停止/普通 gapless 晋级会重置为原速。
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::VecDeque;
@@ -741,8 +743,8 @@ impl<D: KiraDecoder> KiraDecoder for WsolaStreamDecoder<D> {
 /// 播放速度倍率（B 变为 A 的速度族；>1 加速、<1 减速），速度保持在 `1 ± max_deviation` 内；
 /// 八度/半速关系（如 80 与 160）返回 `Some(1.0)`，不通过变速硬拉八度。
 ///
-/// 当前由规划器写入 `TransitionPlan.next_track_speed` 并用于日志/诊断；
-/// 实际播放倍率接入仍待播放器时间轴映射启用。
+/// 由规划器写入 `TransitionPlan.next_track_speed`，控制器按该倍率构建流式拉伸音源并
+/// 传入播放主链；规划时 A 的 BPM 为其当前实际播放速度（原 BPM × 当前倍率）。
 pub(crate) fn locked_tempo_sync_speed(a_bpm: f64, b_bpm: f64, max_deviation: f64) -> Option<f64> {
     if !a_bpm.is_finite()
         || !b_bpm.is_finite()

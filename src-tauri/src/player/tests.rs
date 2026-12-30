@@ -939,11 +939,40 @@ fn gapless_promotion_inherits_scheduled_track_gain() {
     let mut g = test_gapless_with_path(Some("song-a.flac"));
     g.current_gain_db = -9.0;
 
-    g.apply_promoted_track("song-b.flac".to_string(), -2.5);
+    g.apply_promoted_track("song-b.flac".to_string(), -2.5, 1.0);
 
     assert_eq!(g.current_gain_db, -2.5);
     assert_eq!(g.current_playback_path.as_deref(), Some("song-b.flac"));
+    assert_eq!(g.playback_speed(), 1.0);
     assert!(g.prepared.is_none());
+}
+
+#[test]
+fn gapless_promotion_tracks_locked_tempo_speed_and_reset_boundaries() {
+    let epoch = AtomicU64::new(10);
+    let mut g = GaplessState::default();
+    assert_eq!(g.playback_speed(), 1.0);
+
+    // AutoMix 锁调提升：随后 seek/暂停/切设备清计划时必须保留当前倍率。
+    g.apply_promoted_track("song-b.flac".to_string(), -3.0, 128.0 / 126.0);
+    let expected = 128.0 / 126.0;
+    assert!((g.playback_speed() - expected).abs() < 1e-12);
+    g.clear_pending(&epoch);
+    assert!((g.playback_speed() - expected).abs() < 1e-12);
+
+    // 连续下一首重新继承新的规划倍率，而不是保留上一首倍率。
+    g.apply_promoted_track("song-c.flac".to_string(), -1.5, 0.97);
+    assert!((g.playback_speed() - 0.97).abs() < 1e-12);
+
+    // 普通播放/停止重置为原速。
+    g.reset_for_track(&epoch, Some("manual.flac".to_string()), -4.0);
+    assert_eq!(g.playback_speed(), 1.0);
+
+    // 异常倍率统一回退原速，避免除零/越界破坏时间轴换算。
+    for invalid in [0.0, -0.5, 0.49, 2.01, f64::NAN, f64::INFINITY] {
+        g.apply_promoted_track("song-d.flac".to_string(), 0.0, invalid);
+        assert_eq!(g.playback_speed(), 1.0, "invalid speed {invalid}");
+    }
 }
 
 // ===== S6-02：拆出 player.rs 时补齐的纯逻辑边界 =====

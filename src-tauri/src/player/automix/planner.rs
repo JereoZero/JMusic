@@ -23,8 +23,8 @@ pub(crate) struct TransitionPlan {
     /// 下一首起播前 seek 到的位置（秒，0 表示从曲目开头播放）。
     pub(crate) start_offset_b: f64,
     /// 锁调节拍对齐时下一首应采用的固定播放倍率（±6% 门限内；None 表示原速）。
-    /// 阶段 2 仅做规划决策与日志/诊断输出，实际播放接入由后续控制器时间轴映射启用；
-    /// 当前以 A 原速为基准计算，接入连续拉伸链时需再乘以 A 当前播放倍率。
+    /// 控制器通过 `plan_mode_transition_with_speed` 把当前曲实际播放倍率纳入计算；
+    /// 离线评测/默认入口按 A 原速（1.0）计算。
     pub(crate) next_track_speed: Option<f64>,
     /// 曲尾/曲首响度材料；缺失时跳过响度匹配。
     pub(crate) loudness: Option<TransitionLoudness>,
@@ -399,6 +399,31 @@ pub(crate) fn plan_mode_transition(
     trailing_silence: f64,
     head_entry_offset: f64,
 ) -> PlannedModeTransition {
+    plan_mode_transition_with_speed(
+        mode,
+        current_analysis,
+        tail_grid,
+        next_analysis,
+        loudness,
+        trailing_silence,
+        head_entry_offset,
+        1.0,
+    )
+}
+
+/// 与 `plan_mode_transition` 相同，但把当前曲 A 的实际播放倍率纳入锁调倍率决策：
+/// A 可能已被上一轮快接锁调拉伸，此时下一首应对齐的是 A 的当前实际曲速而非原文件 BPM。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plan_mode_transition_with_speed(
+    mode: AutoMixMode,
+    current_analysis: Option<&TrackAnalysis>,
+    tail_grid: Option<BeatGrid>,
+    next_analysis: Option<&TrackAnalysis>,
+    loudness: Option<TransitionLoudness>,
+    trailing_silence: f64,
+    head_entry_offset: f64,
+    current_speed: f64,
+) -> PlannedModeTransition {
     let mut wait_beat: Option<BeatWait> = None;
     let mut filter_entry_offset: f64 = 0.0;
     let mut current_bpm: Option<f64> = None;
@@ -721,7 +746,7 @@ pub(crate) fn plan_mode_transition(
         }
     }
 
-    plan.next_track_speed = next_track_speed_for_wait(wait_beat.as_ref(), next_bpm);
+    plan.next_track_speed = next_track_speed_for_wait(wait_beat.as_ref(), next_bpm, current_speed);
 
     PlannedModeTransition {
         plan,
@@ -736,7 +761,11 @@ pub(crate) fn plan_mode_transition(
 
 /// 根据最终确定的拍点等待方式推导下一首锁调倍率：
 /// 只有拍点/乐句/长融类等功率叠合使用锁调对齐；曲尾直切/短扫切/顺序交接保持原速。
-fn next_track_speed_for_wait(wait_beat: Option<&BeatWait>, next_bpm: Option<f64>) -> Option<f64> {
+fn next_track_speed_for_wait(
+    wait_beat: Option<&BeatWait>,
+    next_bpm: Option<f64>,
+    current_speed: f64,
+) -> Option<f64> {
     let a_bpm = match wait_beat? {
         BeatWait::Beat { grid, .. }
         | BeatWait::Phrase { grid, .. }
@@ -744,7 +773,13 @@ fn next_track_speed_for_wait(wait_beat: Option<&BeatWait>, next_bpm: Option<f64>
         BeatWait::CutBeat(_) | BeatWait::CutSweep(_) => return None,
     };
     let b_bpm = next_bpm?;
-    locked_tempo_sync_speed(a_bpm, b_bpm, MAX_LOCKED_TEMPO_SYNC_DEVIATION)
+    let current_speed = if current_speed.is_finite() && current_speed > 0.0 {
+        current_speed
+    } else {
+        1.0
+    };
+    let actual_a_bpm = a_bpm * current_speed;
+    locked_tempo_sync_speed(actual_a_bpm, b_bpm, MAX_LOCKED_TEMPO_SYNC_DEVIATION)
         .filter(|speed| (speed - 1.0).abs() > 1e-6)
 }
 

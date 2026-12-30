@@ -4,14 +4,17 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use kira::sound::streaming::StreamingSoundData;
 use kira::sound::PlaybackPosition;
 use kira::{Decibels, Tween};
 use tauri::Emitter;
 use tracing::{info, warn};
 
+use super::super::automix_stretch::WsolaStreamDecoder;
 use super::super::gapless::{PreparedNext, PreparedNextIdentity, TakePreparedError};
 use super::super::state::{effective_decibels, PlaybackState};
 use super::*;
+use crate::audio_decoder::{AudioDecoder, AudioDecoderError};
 
 /// 控制器执行阶段的失败分类：下一首身份变化不是曲目失败，只释放旧控制器，
 /// 保留新 prepared 供下一轮重新规划，不写入 failed_source_path。
@@ -84,6 +87,38 @@ async fn validate_prepared_identity(
             expected: expected.clone(),
             actual: g.prepared.as_ref().map(PreparedNext::identity),
         })
+    }
+}
+
+/// 为 AutoMix 下一首按规划倍率构建流式锁调拉伸音源（独立打开路径，不改动
+/// `PreparedNext` 保留的原速 sound，便于异常回滚/重试）。必须闭包外异步执行：
+/// 解码器打开与 WSOLA 预处理是阻塞文件/CPU 工作，不得在持锁期间调用。
+async fn build_stretched_next_sound(
+    playback_path: &str,
+    speed: f64,
+) -> Option<StreamingSoundData<AudioDecoderError>> {
+    let path = playback_path.to_string();
+    match tokio::task::spawn_blocking(move || -> Result<_, String> {
+        let decoder = AudioDecoder::open(&path).map_err(|err| err.to_string())?;
+        let stretched =
+            WsolaStreamDecoder::new(decoder, speed).map_err(|err| format!("{err:?}"))?;
+        Ok(StreamingSoundData::from_decoder(stretched))
+    })
+    .await
+    {
+        Ok(Ok(sound)) => Some(sound),
+        Ok(Err(err)) => {
+            warn!(
+                    "AutoMix 锁调拉伸准备失败，下一首回退原速 (speed={speed:.4}, path={playback_path}): {err}"
+                );
+            None
+        }
+        Err(err) => {
+            warn!(
+                    "AutoMix 锁调拉伸构建任务失败，下一首回退原速 (speed={speed:.4}, path={playback_path}): {err}"
+                );
+            None
+        }
     }
 }
 
@@ -208,6 +243,8 @@ pub(super) async fn run_controller(
     } else {
         (None, None, None)
     };
+    // 当前曲目可能已被上一轮快接按锁调倍率拉伸；规划下一首倍率时必须对齐 A 的当前实际曲速。
+    let current_speed = ctx.gapless.lock().await.playback_speed();
     let PlannedModeTransition {
         plan,
         wait_beat,
@@ -216,7 +253,7 @@ pub(super) async fn run_controller(
         current_bpm,
         next_bpm,
         harmonic_compatibility,
-    } = plan_mode_transition(
+    } = plan_mode_transition_with_speed(
         mode,
         current_analysis.as_deref(),
         tail_grid,
@@ -224,6 +261,7 @@ pub(super) async fn run_controller(
         loudness,
         trailing_silence,
         head_entry_offset,
+        current_speed,
     );
 
     // 框架不变量：连续混音方向的任何规划结果都不得退化为顺序静默交接；
@@ -242,6 +280,15 @@ pub(super) async fn run_controller(
         harmonic_compatibility,
     );
 
+    // 锁调拉伸音源必须在进入拍点等待前预构建完成：若等到等待结束（拍点前数毫秒）
+    // 再打开文件/初始化 WSOLA 解码器，会把下一首起播推迟到拍点之后。
+    let prepared_stretched = match plan.next_track_speed {
+        Some(speed) if (speed - 1.0).abs() > 1e-6 => {
+            build_stretched_next_sound(&next_track.playback_path, speed).await
+        }
+        _ => None,
+    };
+
     finish_controller_wait(
         ctx,
         generation,
@@ -253,6 +300,7 @@ pub(super) async fn run_controller(
         filter_tuning,
         loudness,
         trailing_silence,
+        prepared_stretched,
     )
     .await;
 }
@@ -355,6 +403,7 @@ async fn finish_controller_wait(
     filter_tuning: Option<FilterTuning>,
     loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
+    prepared_stretched: Option<StreamingSoundData<AudioDecoderError>>,
 ) {
     let source_path = next_track.source_path.clone();
     let mut beat_target: Option<f64> = None;
@@ -383,26 +432,32 @@ async fn finish_controller_wait(
             tokio::time::sleep(TICK).await;
             continue;
         }
-        let position = {
+        // 当前曲可能以锁调倍率拉伸播放：handle 读数在输出=墙钟秒时间轴，
+        // 等待/拍点目标与状态统一在 A 原曲时间轴，剩余可听时长换算成真实秒。
+        let raw_position = {
             let handle = ctx.handle.lock().await;
             handle.as_ref().map(|h| h.position()).unwrap_or(0.0)
         };
+        let speed_a = ctx.gapless.lock().await.playback_speed();
+        let position = raw_position * speed_a;
         let duration = ctx.state.read().await.duration;
         let remaining = duration.map(|d| d - position).unwrap_or(0.0);
-        let audible_remaining = audible_remaining_secs(remaining, trailing_silence);
+        let audible_remaining = audible_remaining_secs(remaining, trailing_silence) / speed_a;
+        let early_source = BEAT_WAIT_EARLY_SECS * speed_a;
 
         match wait_beat.as_ref() {
             Some(BeatWait::Beat { grid, min_overlap }) => {
                 if beat_target.is_none() && audible_remaining <= plan.overlap_target + 0.01 {
                     let delay = grid.time_to_next_beat(position);
-                    if delay > 0.03 && audible_remaining - delay >= *min_overlap {
+                    let delay_real = delay / speed_a;
+                    if delay_real > 0.03 && audible_remaining - delay_real >= *min_overlap {
                         beat_target = Some(position + delay);
                     } else {
                         break;
                     }
                 }
                 if let Some(target) = beat_target {
-                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                    if position >= target - early_source {
                         break;
                     }
                 }
@@ -412,16 +467,16 @@ async fn finish_controller_wait(
                     beat_target = phrase_boundary_target(
                         grid,
                         position,
-                        audible_remaining,
+                        audible_remaining * speed_a,
                         *stride,
-                        plan.min_overlap,
+                        plan.min_overlap * speed_a,
                     );
                     if beat_target.is_none() && audible_remaining <= plan.overlap_target {
                         break;
                     }
                 }
                 if let Some(target) = beat_target {
-                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                    if position >= target - early_source {
                         break;
                     }
                 }
@@ -431,16 +486,16 @@ async fn finish_controller_wait(
                     beat_target = long_blend_start_target(
                         grid,
                         position,
-                        audible_remaining,
-                        plan.overlap_target,
-                        plan.min_overlap,
+                        audible_remaining * speed_a,
+                        plan.overlap_target * speed_a,
+                        plan.min_overlap * speed_a,
                     );
                     if beat_target.is_none() && audible_remaining <= plan.overlap_target + 0.01 {
                         break;
                     }
                 }
                 if let Some(target) = beat_target {
-                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                    if position >= target - early_source {
                         break;
                     }
                 }
@@ -450,25 +505,31 @@ async fn finish_controller_wait(
                     .map(|tuning| tuning.total_secs)
                     .unwrap_or(CUT_SWEEP_TOTAL_SECS);
                 if beat_target.is_none() {
-                    beat_target = cut_sweep_start_target(grid, position, audible_remaining, lead);
+                    beat_target = cut_sweep_start_target(
+                        grid,
+                        position,
+                        audible_remaining * speed_a,
+                        lead * speed_a,
+                    );
                     if beat_target.is_none() && audible_remaining <= lead {
                         break;
                     }
                 }
                 if let Some(target) = beat_target {
-                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                    if position >= target - early_source {
                         break;
                     }
                 }
             }
             Some(BeatWait::CutBeat(a)) => {
                 if beat_target.is_none() {
-                    if let Some(target) = cut_beat_target(a, position, audible_remaining) {
+                    if let Some(target) = cut_beat_target(a, position, audible_remaining * speed_a)
+                    {
                         beat_target = Some(target);
                     }
                 }
                 if let Some(target) = beat_target {
-                    if position >= target - BEAT_WAIT_EARLY_SECS {
+                    if position >= target - early_source {
                         break;
                     }
                 }
@@ -487,7 +548,7 @@ async fn finish_controller_wait(
             }
         }
         let sleep_for = match beat_target {
-            Some(target) => beat_wait_sleep(target, position, TICK),
+            Some(target) => beat_wait_sleep_scaled(target, position, speed_a, TICK),
             None => TICK,
         };
         tokio::time::sleep(sleep_for).await;
@@ -495,11 +556,13 @@ async fn finish_controller_wait(
 
     // 只在本次确实等待某个拍点目标时采样，供 P0-3 调度精度日志量化拍点偏差。
     let schedule_probe = if let Some(target) = beat_target {
+        let speed_a = ctx.gapless.lock().await.playback_speed();
         let exit_position = {
             let handle = ctx.handle.lock().await;
             handle.as_ref().map(|h| h.position()).unwrap_or(0.0)
         };
-        let probe = transition_schedule_probe(target, exit_position, Instant::now());
+        // probe 统一使用真实/输出秒：目标在 A 原曲时间轴，需除以当前倍率。
+        let probe = transition_schedule_probe(target / speed_a, exit_position, Instant::now());
         if let Some(probe) = probe {
             info!(
                 "AutoMix {} beat wait exit timing: target {:.3}s, exit {:.3}s, exit_late {:+.1}ms",
@@ -568,7 +631,17 @@ async fn finish_controller_wait(
         return;
     }
 
-    match start_transition(&ctx, generation, &next_track, plan, false, schedule_probe).await {
+    match start_transition(
+        &ctx,
+        generation,
+        &next_track,
+        plan,
+        false,
+        schedule_probe,
+        prepared_stretched,
+    )
+    .await
+    {
         Ok(()) => {}
         Err(err @ TransitionAbort::StalePrepared { .. }) => {
             info!("AutoMix {} transition released: {err}", mode.as_str());
@@ -631,7 +704,9 @@ async fn start_filter_overlap_entry(
     let prepared = g
         .take_prepared_matching(next_track)
         .map_err(|err| TransitionAbort::from_take_error(next_track, err))?;
-    let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
+    let speed_a = g.playback_speed();
+    let raw_position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
+    let position = raw_position * speed_a;
     let gain_a = g.current_gain_db;
     let PreparedNext {
         source_path: next_source_path,
@@ -686,7 +761,7 @@ async fn start_filter_overlap_entry(
         return Err("no current sound handle".into());
     };
     *handle_guard = Some(next_handle);
-    g.apply_promoted_track(next_playback_path, gain_b);
+    g.apply_promoted_track(next_playback_path, gain_b, 1.0);
     g.stop_scheduled();
     ctx.settlement
         .advance_session(duration.unwrap_or(position), &next_source_path);
@@ -774,14 +849,16 @@ async fn run_filter_transition(
     if app_state != PlaybackState::Playing {
         return Err("player not playing".into());
     }
-    let actual_position = {
+    let raw_position = {
         let handle = ctx.handle.lock().await;
-        handle.as_ref().map(|h| h.position()).unwrap_or(position)
+        handle.as_ref().map(|h| h.position())
     };
+    let speed_a = ctx.gapless.lock().await.playback_speed();
+    let actual_position = raw_position.map(|raw| raw * speed_a).unwrap_or(position);
     let remaining = duration
         .map(|d| d - actual_position)
-        .unwrap_or(tuning.total_secs);
-    let audible_remaining = audible_remaining_secs(remaining, trailing_silence);
+        .unwrap_or(tuning.total_secs * speed_a);
+    let audible_remaining = audible_remaining_secs(remaining, trailing_silence) / speed_a;
     let total_overlap = effective_overlap_secs_min(
         audible_remaining,
         tuning.total_secs,
@@ -1050,7 +1127,7 @@ async fn run_filter_transition(
                 MIN_FILTER_HANDOFF_SECS,
                 entry_offset,
             );
-    match start_transition(ctx, generation, next_track, plan, true, None).await {
+    match start_transition(ctx, generation, next_track, plan, true, None, None).await {
         Err(err @ TransitionAbort::StalePrepared { .. }) => {
             restore_current_track_volume(ctx, gain_a, TICK).await;
             Err(err)
@@ -1084,12 +1161,16 @@ async fn run_smooth_handoff_transition(
     if app_state != PlaybackState::Playing {
         return Err("player not playing".into());
     }
-    let actual_position = {
+    let raw_position = {
         let handle = ctx.handle.lock().await;
-        handle.as_ref().map(|h| h.position()).unwrap_or(position)
+        handle.as_ref().map(|h| h.position())
     };
-    let remaining = duration.map(|d| d - actual_position).unwrap_or(target_fade);
-    let audible_remaining = audible_remaining_secs(remaining, plan.trailing_silence);
+    let speed_a = ctx.gapless.lock().await.playback_speed();
+    let actual_position = raw_position.map(|raw| raw * speed_a).unwrap_or(position);
+    let remaining = duration
+        .map(|d| d - actual_position)
+        .unwrap_or(target_fade * speed_a);
+    let audible_remaining = audible_remaining_secs(remaining, plan.trailing_silence) / speed_a;
     let fade_secs =
         effective_overlap_secs_min(audible_remaining, target_fade, MIN_SMOOTH_HANDOFF_SECS);
     let gain_a = ctx.gapless.lock().await.current_gain_db;
@@ -1173,7 +1254,7 @@ async fn run_smooth_handoff_transition(
         plan.start_offset_b,
         source_path
     );
-    match start_transition(ctx, generation, next_track, entry_plan, true, None).await {
+    match start_transition(ctx, generation, next_track, entry_plan, true, None, None).await {
         Err(err @ TransitionAbort::StalePrepared { .. }) => {
             restore_current_track_volume(ctx, gain_a, TICK).await;
             Err(err)
@@ -1199,8 +1280,13 @@ async fn start_transition(
     plan: TransitionPlan,
     old_already_silent: bool,
     schedule_probe: Option<TransitionScheduleProbe>,
+    stretched_sound: Option<StreamingSoundData<AudioDecoderError>>,
 ) -> Result<(), TransitionAbort> {
     let source_path = next_track.source_path.as_str();
+    let effective_speed = match (&stretched_sound, plan.next_track_speed) {
+        (Some(_), Some(speed)) if (speed - 1.0).abs() > 1e-6 => speed,
+        _ => 1.0,
+    };
     let _play_guard = ctx.play_lock.lock().await;
     if ctx.automix.generation() != generation {
         return Err("transition superseded".into());
@@ -1217,11 +1303,13 @@ async fn start_transition(
     let prepared = g
         .take_prepared_matching(next_track)
         .map_err(|err| TransitionAbort::from_take_error(next_track, err))?;
-    let position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
+    let speed_a = g.playback_speed();
+    let raw_position = handle_guard.as_ref().map(|h| h.position()).unwrap_or(0.0);
+    let position = raw_position * speed_a;
     let remaining = duration
         .map(|d| d - position)
-        .unwrap_or(plan.overlap_target);
-    let audible_remaining = audible_remaining_secs(remaining, plan.trailing_silence);
+        .unwrap_or(plan.overlap_target * speed_a);
+    let audible_remaining = audible_remaining_secs(remaining, plan.trailing_silence) / speed_a;
     let gain_a = g.current_gain_db;
     let PreparedNext {
         source_path: next_source_path,
@@ -1230,6 +1318,7 @@ async fn start_transition(
         duration: next_duration,
         gain_db: gain_b,
     } = prepared;
+    let mut original_next_sound = Some(next_sound);
 
     // 下一首入场位置不合法（接近结尾）时回到曲首，避免一入场就结束。
     let start_offset = if plan.start_offset_b < 0.02
@@ -1244,7 +1333,7 @@ async fn start_transition(
     let overlap = effective_overlap_with_next_min(
         audible_remaining,
         plan.overlap_target,
-        next_duration.map(|duration| duration - start_offset),
+        next_duration.map(|duration| (duration - start_offset) / effective_speed),
         plan.min_overlap,
     );
     let mix = plan
@@ -1268,7 +1357,9 @@ async fn start_transition(
         g.prepared = Some(PreparedNext {
             source_path: next_source_path,
             playback_path: next_playback_path,
-            sound: next_sound,
+            sound: original_next_sound
+                .take()
+                .expect("original next sound must be preserved before playback starts"),
             duration: next_duration,
             gain_db: gain_b,
         });
@@ -1282,13 +1373,19 @@ async fn start_transition(
         let start_position = handle_guard
             .as_ref()
             .map(|h| h.position())
-            .unwrap_or(position);
+            .unwrap_or(raw_position);
         (probe, start_position, start_at)
     });
+    let play_sound = match stretched_sound {
+        Some(sound) => sound,
+        None => original_next_sound
+            .take()
+            .expect("original next sound must be available without stretch"),
+    };
     let play_result = manager.play_on_other_deck(
-        next_sound
+        play_sound
             .volume(Decibels::SILENCE)
-            .start_position(PlaybackPosition::Seconds(start_offset)),
+            .start_position(PlaybackPosition::Seconds(start_offset / effective_speed)),
     );
     if let Some((probe, start_position, start_at)) = schedule_capture {
         let play_call_ms = start_at.elapsed().as_secs_f64() * 1000.0;
@@ -1335,7 +1432,7 @@ async fn start_transition(
 
     // 提升下一首为当前曲目
     *handle_guard = Some(next_handle);
-    g.apply_promoted_track(next_playback_path, gain_b);
+    g.apply_promoted_track(next_playback_path, gain_b, effective_speed);
     g.stop_scheduled();
     ctx.settlement
         .advance_session(duration.unwrap_or(position), &next_source_path);
@@ -1398,9 +1495,10 @@ async fn start_transition(
             spawn_dry_entry_match_release(ctx, generation, gain_b, dry_entry_trim_db);
         }
         info!(
-            "AutoMix {} transition started (dry entry after silent outgoing, offset {:.2}s, loudness trim {:.2}dB, src {})",
+            "AutoMix {} transition started (dry entry after silent outgoing, offset {:.2}s, speed {:.4}x, loudness trim {:.2}dB, src {})",
             plan.mode.as_str(),
             start_offset,
+            effective_speed,
             dry_entry_trim_db,
             source_path
         );
@@ -1408,10 +1506,11 @@ async fn start_transition(
     }
     let bass_swap = bass_swap_enabled_for_overlap(overlap);
     info!(
-        "AutoMix {} transition started (overlap {:.2}s, offset {:.2}s, vocal_duck {:.2}dB, bass_swap {:.2}dB, src {})",
+        "AutoMix {} transition started (overlap {:.2}s, offset {:.2}s, speed {:.4}x, vocal_duck {:.2}dB, bass_swap {:.2}dB, src {})",
         plan.mode.as_str(),
         overlap,
         start_offset,
+        effective_speed,
         mix.map(|m| m.vocal_duck_db).unwrap_or(VOCAL_DUCK_MAX_DB),
         if bass_swap { BASS_SWAP_CUT_DB } else { 0.0 },
         source_path

@@ -61,7 +61,10 @@ pub(super) struct ScheduledNext {
     pub(super) gain_db: f64,
 }
 
-#[derive(Default)]
+/// 当前曲目允许的锁调播放倍率安全范围（与 WSOLA 拉伸解码能力保持一致）。
+pub(super) const MIN_CURRENT_PLAYBACK_SPEED: f64 = 0.5;
+pub(super) const MAX_CURRENT_PLAYBACK_SPEED: f64 = 2.0;
+
 pub(super) struct GaplessState {
     /// 前端最近一次 prepare 的序号（单调递增；旧请求丢弃）
     pub(super) request_seq: u64,
@@ -71,9 +74,37 @@ pub(super) struct GaplessState {
     pub(super) current_gain_db: f64,
     /// 当前曲目实际播放路径（用于切换 ReplayGain 模式时重读标签）
     pub(super) current_playback_path: Option<String>,
+    /// 当前曲目锁调播放倍率（原速为 1.0；Kira 输出/原曲时间轴换算基准）。
+    /// UI/状态/进度统一使用原曲秒数，底层 handle 使用拉伸后的输出秒数。
+    pub(super) current_speed: f64,
+}
+
+impl Default for GaplessState {
+    fn default() -> Self {
+        Self {
+            request_seq: 0,
+            prepared: None,
+            scheduled: None,
+            current_gain_db: 0.0,
+            current_playback_path: None,
+            current_speed: 1.0,
+        }
+    }
 }
 
 impl GaplessState {
+    /// 当前曲目播放倍率；异常值回退原速。
+    pub(super) fn playback_speed(&self) -> f64 {
+        if self.current_speed.is_finite()
+            && (MIN_CURRENT_PLAYBACK_SPEED..=MAX_CURRENT_PLAYBACK_SPEED)
+                .contains(&self.current_speed)
+        {
+            self.current_speed
+        } else {
+            1.0
+        }
+    }
+
     pub(super) fn stop_scheduled_with_tween(&mut self, tween: Tween) {
         if let Some(mut scheduled) = self.scheduled.take() {
             scheduled.handle.stop(tween);
@@ -84,11 +115,11 @@ impl GaplessState {
         self.stop_scheduled_with_tween(Tween::default());
     }
 
-    /// 作废预解码/已调度下一首并推进 epoch；保留当前曲目的增益与播放路径。
+    /// 作废预解码/已调度下一首并推进 epoch；保留当前曲目的增益、播放路径与锁调倍率。
     ///
-    /// 用于 seek/ReplayGain 选项刷新/切设备提交等「当前曲目不变、只清下一首计划」
-    /// 的场景（S6-08/S6-13）：这些路径不能在清计划时把 current_gain_db 重置为 0，
-    /// 否则后续 set_volume 会用错误增益计算当前曲目音量。
+    /// 用于 seek/暂停/ReplayGain 选项刷新/切设备提交等「当前曲目不变、只清下一首计划」
+    /// 的场景（S6-08/S6-13）：这些路径不能在清计划时把 current_gain_db 重置为 0
+    /// 或把锁调倍率恢复 1.0，否则当前曲的界面/结算音量与时间轴换算会失真。
     pub(super) fn clear_pending(&mut self, gapless_epoch: &AtomicU64) {
         gapless_epoch.fetch_add(1, Ordering::AcqRel);
         self.stop_scheduled();
@@ -96,7 +127,7 @@ impl GaplessState {
         self.request_seq = 0;
     }
 
-    /// 普通播放切到新曲 / stop 清理全部衔接状态并重置当前曲目增益与路径（S6-08）。
+    /// 普通播放切到新曲 / stop 清理全部衔接状态并重置当前曲目增益、路径与倍率（S6-08）。
     pub(super) fn reset_for_track(
         &mut self,
         gapless_epoch: &AtomicU64,
@@ -106,6 +137,7 @@ impl GaplessState {
         self.clear_pending(gapless_epoch);
         self.current_gain_db = gain_db;
         self.current_playback_path = playback_path;
+        self.current_speed = 1.0;
     }
 
     /// 当前 prepared 是否仍与控制器启动时记录的身份一致。
@@ -131,11 +163,24 @@ impl GaplessState {
         }
     }
 
-    /// gapless 已调度下一首提升为当前曲目：继承下一首自己的增益与路径，
-    /// 不能沿用上一首的 ReplayGain（S6-08）。
-    pub(super) fn apply_promoted_track(&mut self, playback_path: String, gain_db: f64) {
+    /// gapless 已调度下一首或 AutoMix 下一首提升为当前曲目：继承下一首自己的增益、路径与
+    /// 播放倍率（普通 gapless 为 1.0，AutoMix 锁调拉伸时为规划倍率）；不能沿用上一首的
+    /// ReplayGain（S6-08）。
+    pub(super) fn apply_promoted_track(
+        &mut self,
+        playback_path: String,
+        gain_db: f64,
+        playback_speed: f64,
+    ) {
         self.current_gain_db = gain_db;
         self.current_playback_path = Some(playback_path);
+        self.current_speed = if playback_speed.is_finite()
+            && (MIN_CURRENT_PLAYBACK_SPEED..=MAX_CURRENT_PLAYBACK_SPEED).contains(&playback_speed)
+        {
+            playback_speed
+        } else {
+            1.0
+        };
         self.prepared = None;
     }
 }
