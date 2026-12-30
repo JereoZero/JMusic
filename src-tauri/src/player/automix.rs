@@ -1629,6 +1629,22 @@ impl AutoMixShared {
         self.set_limiter_enabled(false);
     }
 
+    /// 应用退出前按指定淡出曲线停掉仍在发声的 outgoing 旧曲，并作废过渡控制器令牌。
+    /// 返回是否存在 outgoing 句柄，供调用方决定是否需要等待输出缓冲刷完。
+    pub async fn fade_out_outgoing_for_exit(&self, tween: Tween) -> bool {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.status.store(0, Ordering::Release);
+        self.set_current_fade(1.0);
+        self.set_current_extra_db(0.0);
+        let mut rt = self.runtime.lock().await;
+        let had_outgoing = rt.outgoing.is_some();
+        if let Some(mut outgoing) = rt.outgoing.take() {
+            outgoing.handle.stop(tween);
+        }
+        rt.outgoing_deck = None;
+        had_outgoing
+    }
+
     /// 取消过渡并将当前主句柄恢复为正常音量与 1× 速率（seek / 切档位等场景）。
     pub async fn cancel_with_handle(
         &self,

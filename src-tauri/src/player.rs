@@ -68,6 +68,18 @@ pub use output::{list_output_devices, OutputDeviceInfo};
 pub use state::{PlaybackState, PlayerState};
 
 const GAPLESS_SCHEDULE_LEAD_SECS: f64 = 0.8;
+/// 退出前淡出当前音轨/已调度下一首/AutoMix outgoing 的时长；短淡出可消除波形截断爆音，
+/// 正常退出也不会产生明显延迟。
+const EXIT_AUDIO_FADE_OUT_DURATION: Duration = Duration::from_millis(40);
+/// 淡出结束后等待音频线程刷完输出缓冲的时长，确保释放输出流前已经真正静音。
+const EXIT_AUDIO_FLUSH_WAIT: Duration = Duration::from_millis(100);
+
+fn exit_audio_fade_tween() -> Tween {
+    Tween {
+        duration: EXIT_AUDIO_FADE_OUT_DURATION,
+        ..Default::default()
+    }
+}
 
 /// 主句柄自然结束时如何推进下一首：
 /// - 已按延迟排程的 Gapless 下一首优先；
@@ -1697,9 +1709,56 @@ impl AudioPlayer {
         }
     }
 
-    /// 应用退出前结算当前活跃会话并等待已投递的数据库写入完成（S9-17）。
-    pub async fn settle_on_exit(&self) {
-        let position = self.state.read().await.position;
+    /// 应用退出前淡出并停止当前曲目、已调度下一首和 AutoMix outgoing，等待输出缓冲静音后
+    /// 再释放音频后端，并结算当前活跃会话、等待数据库写入完成（S9-17）。
+    ///
+    /// 若直接随进程退出销毁 Kira 输出流，正在播放的波形会在非零处被截断，产生类似拔设备的
+    /// click/pop 声；先做短淡出并等待输出缓冲刷完，再释放 cpal 流可避免这种退出杂音。
+    pub async fn shutdown_for_exit(&self) {
+        // 先停掉进度循环，防止退出淡出过程中它又检测自然结束并提升 Gapless 下一首开始发声。
+        self.progress_task.abort();
+        self.play_intent.supersede();
+
+        let fade_tween = exit_audio_fade_tween();
+        let _play_guard = self.play_lock.lock().await;
+
+        #[cfg(feature = "pro-formats")]
+        let had_outgoing = self.automix.fade_out_outgoing_for_exit(fade_tween).await;
+        #[cfg(not(feature = "pro-formats"))]
+        let had_outgoing = false;
+
+        let (position, had_active) = {
+            let mut handle_guard = self.handle.lock().await;
+            let had_active = handle_guard.is_some();
+            let position = if let Some(ref mut h) = *handle_guard {
+                let position = h.position();
+                h.stop(fade_tween);
+                position
+            } else {
+                self.state.read().await.position
+            };
+            *handle_guard = None;
+            (position, had_active)
+        };
+
+        let had_scheduled = {
+            let mut g = self.gapless.lock().await;
+            let had_scheduled = g.scheduled.is_some();
+            self.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+            g.stop_scheduled_with_tween(fade_tween);
+            g.prepared = None;
+            g.request_seq = 0;
+            had_scheduled
+        };
+        drop(_play_guard);
+
+        if had_active || had_scheduled || had_outgoing {
+            tokio::time::sleep(EXIT_AUDIO_FLUSH_WAIT).await;
+        }
+        // 已淡出并静音后再释放播放管理器；避免进程退出/析构时强拆仍在发声的 cpal 输出流。
+        drop(self.manager.lock().await.take());
+
+        // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
         self.settlement.settle_active(position, false);
         self.settlement.flush().await;
     }

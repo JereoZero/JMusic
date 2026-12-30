@@ -647,9 +647,9 @@ fn main() {
     };
     app.run(|app_handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {
-            // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
+            // 退出前先淡出/停止音频再结算播放会话，避免音频流被进程退出瞬间截断产生爆音（S9-17）。
             if let Some(player) = app_handle.try_state::<player::AudioPlayer>() {
-                tauri::async_runtime::block_on(player.settle_on_exit());
+                tauri::async_runtime::block_on(player.shutdown_for_exit());
             }
         }
         #[cfg(target_os = "macos")]
