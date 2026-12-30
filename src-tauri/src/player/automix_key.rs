@@ -375,6 +375,6 @@ mod tests {
             })
             .collect();
         let key = estimate_key_from_mono(&noise, 11_025.0);
-        assert!(key.map_or(true, |k| !k.is_reliable()), "noise key {key:?}");
+        assert!(key.is_none_or(|k| !k.is_reliable()), "noise key {key:?}");
     }
 }

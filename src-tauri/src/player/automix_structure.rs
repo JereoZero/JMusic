@@ -466,8 +466,8 @@ mod tests {
         for sec in 0..24 {
             let level = if (8..16).contains(&sec) { 0.5 } else { 0.05 };
             let vocal_level = if (8..16).contains(&sec) { 0.35 } else { 0.001 };
-            full.extend(std::iter::repeat(level).take(100));
-            vocal.extend(std::iter::repeat(vocal_level).take(100));
+            full.extend(std::iter::repeat_n(level, 100));
+            vocal.extend(std::iter::repeat_n(vocal_level, 100));
         }
         let structure = analyze_track_structure(&full, &vocal, rate, &analysis).expect("structure");
         assert_eq!(structure.energy_per_sec.len(), 24);
