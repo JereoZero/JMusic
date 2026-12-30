@@ -135,10 +135,53 @@ describe('主界面侧栏收起 / 展开动效', () => {
       '.sidebar-logo-glass,',
       '.sidebar-logo-row,',
       '.sidebar-nav-primary,',
+      '.sidebar-nav-slot--collapsible,',
       '[data-mac-traffic-zone]',
     ]) {
       expect(reduced, `减少动效规则缺少 ${selector}`).toContain(selector)
     }
     expect(reduced).toContain('transition: none !important;')
+  })
+
+  it('收起时历史 / 隐藏先淡出再回收占位，展开时延迟展开并淡入', async () => {
+    const css = await readFile('src/styles/sidebar.css')
+    expect(css).toContain('.sidebar-nav-slot + .sidebar-nav-slot {')
+    const expandedBlock = css.slice(
+      css.indexOf('.sidebar-nav-slot--collapsible {'),
+      css.indexOf('}', css.indexOf('.sidebar-nav-slot--collapsible {')) + 1
+    )
+    expect(expandedBlock).toContain('height: 3rem;')
+    expect(expandedBlock).toContain('opacity: 1;')
+    expect(expandedBlock).toContain('overflow: visible;')
+    expect(expandedBlock).not.toContain('overflow: hidden;')
+    expect(expandedBlock).toContain('height 160ms var(--sidebar-motion-ease) 40ms')
+    expect(expandedBlock).toContain('opacity 140ms linear 90ms')
+    expect(expandedBlock).toContain('visibility 0s linear 0s')
+
+    const collapsedBlock = css.slice(
+      css.indexOf(".sidebar-shell[data-sidebar-collapsed='true'] .sidebar-nav-slot--collapsible {"),
+      css.indexOf(
+        '}',
+        css.indexOf(
+          ".sidebar-shell[data-sidebar-collapsed='true'] .sidebar-nav-slot--collapsible {"
+        )
+      ) + 1
+    )
+    expect(collapsedBlock).toContain('height: 0;')
+    expect(collapsedBlock).toContain('margin-top: 0;')
+    expect(collapsedBlock).toContain('opacity: 0;')
+    expect(collapsedBlock).toContain('overflow: hidden;')
+    expect(collapsedBlock).toContain('visibility: hidden;')
+    expect(collapsedBlock).toContain('pointer-events: none;')
+    expect(collapsedBlock).toContain('opacity 70ms linear 0s')
+    expect(collapsedBlock).toContain('height 120ms var(--sidebar-motion-ease) 80ms')
+    expect(collapsedBlock).toContain('visibility 0s linear 200ms')
+  })
+
+  it('主导航用 wrapper 管理项间距，历史 / 隐藏收起时保留挂载以承载过渡', async () => {
+    const source = await readFile('src/components/Sidebar.tsx')
+    expect(source).toContain('sidebar-nav-slot--collapsible')
+    expect(source).toContain('data-sidebar-nav-slot')
+    expect(source).not.toContain('sidebar-nav-primary space-y-1')
   })
 })

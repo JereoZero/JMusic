@@ -54,38 +54,40 @@ const PlaylistCard = memo(function PlaylistCard({
         onContextMenu(playlist, e.clientX, e.clientY)
       }}
     >
-      <div className="relative">
-        {isPlaceholder ? (
-          <div className="aspect-square w-full rounded-[16px] border-2 border-dashed border-white/25 bg-white/[0.04]" />
-        ) : (
-          <>
-            <PlaylistCoverArt
-              coverPath={playlist.cover_path}
-              preload={preload}
-              className={cn(
-                'aspect-square w-full rounded-[16px]',
-                'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
-                'dock-hover-group-scale grid-neighbor-cover [--dock-hover-scale:1.05] [--dock-press-scale:0.98]',
-                'group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]'
-              )}
-            />
+      <div className="card-press-scale">
+        <div className="relative">
+          {isPlaceholder ? (
+            <div className="aspect-square w-full rounded-[16px] border-2 border-dashed border-white/25 bg-white/[0.04]" />
+          ) : (
+            <>
+              <PlaylistCoverArt
+                coverPath={playlist.cover_path}
+                preload={preload}
+                className={cn(
+                  'aspect-square w-full rounded-[16px]',
+                  'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
+                  'dock-hover-group-scale grid-neighbor-cover [--dock-hover-scale:1.05] [--dock-press-scale:0.98]',
+                  'group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]'
+                )}
+              />
 
-            {/* 与专辑卡保持一致的悬停反馈：只放大封面，不叠播放按钮
-                （右下角那个圆形播放 FAB 会盖住封面一角，想播放整张歌单进详情用「播放全部」） */}
-          </>
-        )}
-      </div>
+              {/* 与专辑卡保持一致的悬停反馈：只放大封面，不叠播放按钮
+                  （右下角那个圆形播放 FAB 会盖住封面一角，想播放整张歌单进详情用「播放全部」） */}
+            </>
+          )}
+        </div>
 
-      <div className={cn('mt-2.5 px-2 pb-1.5', isPlaceholder && 'opacity-0')}>
-        <p
-          className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
-          title={playlist.name}
-        >
-          {playlist.name}
-        </p>
-        <p className="text-[11px] text-zinc-500 truncate mt-1 tabular-nums">
-          {playlist.song_count} 首
-        </p>
+        <div className={cn('mt-2.5 px-2 pb-1.5', isPlaceholder && 'opacity-0')}>
+          <p
+            className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
+            title={playlist.name}
+          >
+            {playlist.name}
+          </p>
+          <p className="text-[11px] text-zinc-500 truncate mt-1 tabular-nums">
+            {playlist.song_count} 首
+          </p>
+        </div>
       </div>
 
       {/* 整卡点击打开歌单详情 */}

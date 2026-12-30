@@ -50,7 +50,9 @@ describe('通用按钮悬停背景缩放反馈', () => {
     const block = css.slice(start, end)
 
     expect(block).toContain('transform: scale(var(--state-bg-scale, 1));')
-    expect(block).toContain('transform 240ms var(--md-ease-emphasized)')
+    expect(block).toContain(
+      'transform var(--state-bg-duration, 240ms) var(--state-bg-ease, var(--md-ease-emphasized));'
+    )
     expect(block).toContain('transform: scale(var(--state-bg-hover-scale, 1));')
     expect(block).toContain('transform: scale(var(--state-bg-press-scale, 1));')
 
@@ -118,7 +120,9 @@ describe('通用按钮悬停背景缩放反馈', () => {
 
     expect(block).toContain('--hover-pill-scale: 1.045;')
     expect(block).toContain('--hover-pill-press-scale: 0.96;')
-    expect(block).toContain('transform 280ms var(--md-ease-gravity-snap)')
+    expect(block).toContain(
+      'transform var(--hover-pill-duration, 280ms) var(--hover-pill-ease, var(--md-ease-gravity-snap)),'
+    )
     expect(block).toContain('.hover-pill.m3-state::before')
     expect(block).toContain('content: none;')
     expect(block).toContain('transform: scale(var(--hover-pill-scale));')

@@ -69,60 +69,62 @@ const CoverCard = memo(function CoverCard({
       data-context-hint={onContextMenu ? 'true' : undefined}
       onContextMenu={onContextMenu}
     >
-      <div className="relative">
-        {/* hover 反馈只保留「封面放大」：原先右下角的圆形播放 FAB 会盖住封面一角，
-            显得突兀；想播放整张专辑点进详情用「播放全部」即可 */}
-        <CoverArt
-          song={coverSong}
-          fallbackIcon={fallbackIcon}
-          artistName={artistName}
-          customCoverSongPath={customCoverSongPath}
-          preload={preload}
-          className={cn(
-            'aspect-square w-full',
-            shapeClass,
-            'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
-            'dock-hover-group-scale grid-neighbor-cover [--dock-hover-scale:1.05] [--dock-press-scale:0.98]',
-            'group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
-            isCurrent && 'border-white/20'
-          )}
-        />
-
-        {/* 当前播放徽标 */}
-        {isCurrent && (
-          <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 h-6 pl-2 pr-2.5 rounded-full bg-[var(--scrim)] backdrop-blur-xs border border-white/10 text-[10px] font-semibold text-white pointer-events-none">
-            {isPlaying ? (
-              <span className="flex items-end gap-[2px] h-3">
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    className={cn(
-                      'eq-bar',
-                      i === 1 && 'eq-bar-delay-1',
-                      i === 2 && 'eq-bar-delay-2'
-                    )}
-                    style={{ backgroundColor: primaryColor }}
-                  />
-                ))}
-              </span>
-            ) : (
-              <Play size={10} fill="currentColor" style={{ color: primaryColor }} />
+      <div className="card-press-scale">
+        <div className="relative">
+          {/* hover 反馈只保留「封面放大」：原先右下角的圆形播放 FAB 会盖住封面一角，
+              显得突兀；想播放整张专辑点进详情用「播放全部」即可 */}
+          <CoverArt
+            song={coverSong}
+            fallbackIcon={fallbackIcon}
+            artistName={artistName}
+            customCoverSongPath={customCoverSongPath}
+            preload={preload}
+            className={cn(
+              'aspect-square w-full',
+              shapeClass,
+              'border border-[color:var(--hairline)] shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]',
+              'dock-hover-group-scale grid-neighbor-cover [--dock-hover-scale:1.05] [--dock-press-scale:0.98]',
+              'group-hover:border-white/15 group-hover:shadow-[0_20px_40px_-18px_rgba(0,0,0,0.8)]',
+              isCurrent && 'border-white/20'
             )}
-            正在播放
-          </div>
-        )}
-      </div>
+          />
 
-      <div className={cn('mt-2.5 px-2 pb-1.5', round && 'text-center')}>
-        <p
-          className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
-          title={title}
-        >
-          {title}
-        </p>
-        <p className="text-[11px] text-zinc-500 truncate mt-1" title={subtitle}>
-          {subtitle}
-        </p>
+          {/* 当前播放徽标 */}
+          {isCurrent && (
+            <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 h-6 pl-2 pr-2.5 rounded-full bg-[var(--scrim)] backdrop-blur-xs border border-white/10 text-[10px] font-semibold text-white pointer-events-none">
+              {isPlaying ? (
+                <span className="flex items-end gap-[2px] h-3">
+                  {[0, 1, 2].map((i) => (
+                    <span
+                      key={i}
+                      className={cn(
+                        'eq-bar',
+                        i === 1 && 'eq-bar-delay-1',
+                        i === 2 && 'eq-bar-delay-2'
+                      )}
+                      style={{ backgroundColor: primaryColor }}
+                    />
+                  ))}
+                </span>
+              ) : (
+                <Play size={10} fill="currentColor" style={{ color: primaryColor }} />
+              )}
+              正在播放
+            </div>
+          )}
+        </div>
+
+        <div className={cn('mt-2.5 px-2 pb-1.5', round && 'text-center')}>
+          <p
+            className="text-[13px] font-medium text-white leading-snug line-clamp-2 break-words min-h-[36px]"
+            title={title}
+          >
+            {title}
+          </p>
+          <p className="text-[11px] text-zinc-500 truncate mt-1" title={subtitle}>
+            {subtitle}
+          </p>
+        </div>
       </div>
 
       {/* 整卡点击打开详情（覆盖在内容之上、播放按钮之下） */}
