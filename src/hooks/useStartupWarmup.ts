@@ -13,6 +13,7 @@ import {
   type AlbumCoverTarget,
 } from '../utils/albumCoverPrefetch'
 import { albumKeyOfSong } from '../utils/albums'
+import { isUnsupportedPlaceholderSong } from '../utils/audioFormats'
 import type { Artist } from '../utils/artists'
 import { buildLibraryIndex, sortAlbumsList, sortArtistsList } from '../utils/librarySelectors'
 import { sortSongs } from '../utils/songSort'
@@ -72,7 +73,9 @@ function albumTargetsFromSongs(songs: Song[]): AlbumCoverTarget[] {
 
 /** 当前曲库全部专辑键 → 封面代表曲目路径，用于扫描/新增曲目后只预热变化的专辑 */
 function snapshotAlbumCoverPaths(songs: Song[]): Map<string, string> {
-  const { albums } = buildLibraryIndex(songs)
+  const { albums } = buildLibraryIndex(
+    songs.filter((song) => !isUnsupportedPlaceholderSong(song.artist, song.album))
+  )
   const map = new Map<string, string>()
   for (const album of albums) {
     if (album.coverSong?.path) map.set(album.key, album.coverSong.path)
@@ -105,10 +108,16 @@ export function buildCoverWarmupTargets(
   playCounts?: Map<string, number>,
   artistCovers?: Record<string, string>
 ): CoverWarmupTargets {
+  // 不支持格式占位（「无法播放 / 不支持的格式」）不参与任何封面预热/回退：
+  // 既包括隐藏列表目标，也包括用户手动取消隐藏后重新进入可见列表的占位；
+  // 可播放但元数据提取失败（Unknown Artist / Unknown Album）的歌曲保留。
+  const eligibleSongs = songs.filter(
+    (song) => !isUnsupportedPlaceholderSong(song.artist, song.album)
+  )
   const visibleSongs =
     hiddenPaths && hiddenPaths.size > 0
-      ? songs.filter((song) => !hiddenPaths.has(song.path))
-      : songs
+      ? eligibleSongs.filter((song) => !hiddenPaths.has(song.path))
+      : eligibleSongs
   // 与专辑 / 歌手网格使用同一份可见曲库派生分组，避免预热已隐藏专辑的封面
   const { albums, artists } = buildLibraryIndex(visibleSongs)
   const sortedAlbums = sortAlbumsList(albums, 'count')
@@ -131,7 +140,9 @@ export function buildCoverWarmupTargets(
   // 隐藏列表仍走 SongList：把仅含隐藏歌曲的专辑补在小图预热末尾，隐藏页拖动同样不出现占位图
   const hiddenTargets =
     hiddenPaths && hiddenPaths.size > 0
-      ? albumTargetsFromSongs(songs.filter((song) => song.path && hiddenPaths.has(song.path)))
+      ? albumTargetsFromSongs(
+          eligibleSongs.filter((song) => song.path && hiddenPaths.has(song.path))
+        )
       : []
   const localAllTargets = uniqueAlbumTargets([
     ...albumTargetsFromSongs(localSorted),
@@ -413,7 +424,10 @@ export function useStartupWarmup() {
       if (changedKeys.size === 0) return
 
       const visibleSongs = songs.filter(
-        (song) => song.path && !libraryState.hiddenPaths.has(song.path)
+        (song) =>
+          song.path &&
+          !libraryState.hiddenPaths.has(song.path) &&
+          !isUnsupportedPlaceholderSong(song.artist, song.album)
       )
       if (visibleSongs.length === 0) return
       const { artists } = buildLibraryIndex(visibleSongs)

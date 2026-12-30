@@ -3,6 +3,7 @@ import { prefetchAlbumCovers } from './albumCoverPrefetch'
 import { syncAlbumCoverPaths, type AlbumCoverTarget } from './albumCoverCache'
 import { albumKeyOfSong } from './albums'
 import { buildLibraryIndex, sortAlbumsList, sortArtistsList } from './librarySelectors'
+import { isUnsupportedPlaceholderSong } from './audioFormats'
 
 /** 冷启动首屏前等待预取完成的专辑/歌手网格上限：覆盖首屏 + 预取行及常见中小曲库 */
 export const COLD_REVEAL_GRID_ALBUM_LIMIT = 96
@@ -25,7 +26,12 @@ export async function preloadColdRevealCovers(
   hiddenPaths: ReadonlySet<string>,
   artistCovers?: Readonly<Record<string, string>>
 ): Promise<void> {
-  const visibleSongs = songs.filter((song) => song.path && !hiddenPaths.has(song.path))
+  const visibleSongs = songs.filter(
+    (song) =>
+      song.path &&
+      !hiddenPaths.has(song.path) &&
+      !isUnsupportedPlaceholderSong(song.artist, song.album)
+  )
   if (visibleSongs.length === 0) return
 
   // 在歌曲写入 store 前同步专辑代表路径，确保网格卡片与列表行随后命中的是

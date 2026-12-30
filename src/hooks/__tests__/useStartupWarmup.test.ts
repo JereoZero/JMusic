@@ -197,6 +197,57 @@ describe('useStartupWarmup', () => {
     unmount()
   })
 
+  it('不支持格式占位不进入预热目标，可播但标签失败的歌曲仍保留', () => {
+    const placeholderVisible: Song = {
+      ...S1,
+      id: 'p-visible',
+      artist: '无法播放',
+      album: '不支持的格式',
+      path: '/a/p-visible.mflac',
+    }
+    const placeholderHidden: Song = {
+      ...S1,
+      id: 'p-hidden',
+      artist: '无法播放',
+      album: '不支持的格式',
+      path: '/a/p-hidden.mflac',
+    }
+    const taglessVisible: Song = {
+      ...S1,
+      id: 'u-visible',
+      artist: 'Unknown Artist',
+      album: 'Unknown Album',
+      path: '/a/u-visible.mp3',
+    }
+    const taglessHidden: Song = {
+      ...S1,
+      id: 'u-hidden',
+      artist: 'Unknown Artist',
+      album: 'Unknown Album Hidden',
+      path: '/a/u-hidden.mp3',
+    }
+    const hiddenPaths = new Set([placeholderHidden.path, taglessHidden.path])
+    const built = buildCoverWarmupTargets(
+      [S1, placeholderVisible, placeholderHidden, taglessVisible, taglessHidden],
+      hiddenPaths,
+      new Map()
+    )
+    const allTargetPaths = [
+      built.localPreviewTargets,
+      built.localAllTargets,
+      built.albumTargets,
+      built.artistTargets,
+      built.gridAllTargets,
+      built.gridPreviewTargets,
+    ]
+      .flat()
+      .map((target) => target.path)
+    expect(allTargetPaths).not.toContain(placeholderVisible.path)
+    expect(allTargetPaths).not.toContain(placeholderHidden.path)
+    expect(built.localAllTargets.map((target) => target.path)).toContain(taglessVisible.path)
+    expect(built.localAllTargets.map((target) => target.path)).toContain(taglessHidden.path)
+  })
+
   it('歌手自定义头像封面纳入预热目标，忽略不属于该歌手或与默认封面相同的路径', () => {
     const songs: Song[] = [
       { ...S1, id: 'a1', artist: '歌手 A', album: '专辑 A1', path: '/a/1.mp3' },
