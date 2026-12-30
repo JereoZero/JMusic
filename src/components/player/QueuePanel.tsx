@@ -251,6 +251,18 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
     [restoreCapturedQueue]
   )
 
+  // 批量清空 / 仅保留当前：先按将被移除的队列下标克隆可见行浮层，再更新 store，
+  // 避免多行在同一帧一起消失；面板空态由 .queue-empty-state-in 短淡入接管。
+  const spawnQueueRowGhosts = useCallback((shouldRemove: (index: number) => boolean) => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    scroller.querySelectorAll<HTMLElement>('[data-queue-row-index]').forEach((row) => {
+      const index = Number(row.dataset.queueRowIndex)
+      if (!Number.isFinite(index) || !shouldRemove(index)) return
+      spawnQueueRowGhost(row)
+    })
+  }, [])
+
   const handleClearUpcoming = useCallback(() => {
     setMoreOpen(false)
     const captured = captureQueue()
@@ -261,19 +273,23 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
       toast('当前已是队列最后一首')
       return
     }
-    const remaining = captured.snapshot.queue.length - captured.snapshot.currentIndex - 1
+    const current = captured.snapshot.currentIndex
+    spawnQueueRowGhosts((index) => index > current)
+    const remaining = captured.snapshot.queue.length - current - 1
     usePlayQueueStore.getState().clearUpcoming()
     showQueueUndo(`已清空接下来 ${remaining} 首`, captured)
-  }, [captureQueue, showQueueUndo])
+  }, [captureQueue, showQueueUndo, spawnQueueRowGhosts])
 
   const handleKeepCurrentOnly = useCallback(() => {
     setMoreOpen(false)
     const captured = captureQueue()
     if (captured.snapshot.currentIndex < 0 || captured.snapshot.queue.length <= 1) return
+    const current = captured.snapshot.currentIndex
+    spawnQueueRowGhosts((index) => index !== current)
     const removed = captured.snapshot.queue.length - 1
     usePlayQueueStore.getState().keepCurrentOnly()
     showQueueUndo(`已仅保留当前歌曲（移除 ${removed} 首）`, captured)
-  }, [captureQueue, showQueueUndo])
+  }, [captureQueue, showQueueUndo, spawnQueueRowGhosts])
 
   const handleClearQueue = useCallback(async () => {
     if (
@@ -284,10 +300,11 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
       })
     ) {
       const captured = captureQueue()
+      spawnQueueRowGhosts(() => true)
       clearQueue()
       showQueueUndo('已清空播放队列', captured)
     }
-  }, [captureQueue, clearQueue, showQueueUndo])
+  }, [captureQueue, clearQueue, showQueueUndo, spawnQueueRowGhosts])
 
   // 稳定引用，避免破坏 QueueItem 的 memo
   const handleAddToPlaylist = useCallback(
@@ -308,6 +325,7 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
     },
     [removeFromQueue]
   )
+
   // 挂到 body：PlayerBar 在主题壳层内带 backdrop-filter，会成为 fixed 包含块，
   // 把队列面板压成底栏高度；用 portal 脱离后恢复整窗右侧浮层。
   return createPortal(
@@ -388,12 +406,16 @@ function QueuePanel({ open, onClose }: QueuePanelProps) {
           >
             <div key={normalizedFilter} className="queue-list-swap h-full">
               {queue.length === 0 ? (
-                <QueueEmptyGuide />
+                <div className="queue-empty-state-in h-full">
+                  <QueueEmptyGuide />
+                </div>
               ) : filteredEntries.length === 0 ? (
-                <QueueNoMatchState
-                  filterQuery={filterQuery}
-                  onClearFilter={() => setFilterQuery('')}
-                />
+                <div className="queue-empty-state-in h-full">
+                  <QueueNoMatchState
+                    filterQuery={filterQuery}
+                    onClearFilter={() => setFilterQuery('')}
+                  />
+                </div>
               ) : (
                 <div
                   style={{

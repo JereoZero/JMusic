@@ -1,4 +1,13 @@
-import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useEffect } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { toast } from 'sonner'
 import type { Song } from '../types'
@@ -30,7 +39,37 @@ import { useSongListScroll } from '../hooks/useSongListScroll'
 import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import { useSkeletonCrossfade } from '../hooks/useSkeletonCrossfade'
 import { useViewActive } from '../app/viewActivity'
+import { prefersReducedMotionNow } from '../utils/accessibilityPreferences'
 import { cn } from '../utils/cn'
+
+/** 列表项退场保留时长：覆盖 CSS 170ms 退场动画，兜底清理计时器 */
+const SONG_ROW_REMOVAL_MS = 220
+const SONG_ROW_FLIP_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const NOOP = () => {}
+
+function shouldReduceSongListMotion(): boolean {
+  if (
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('low-performance')
+  ) {
+    return true
+  }
+  return prefersReducedMotionNow()
+}
+
+interface SongRowSnapshot {
+  song: Song
+  index: number
+  start: number
+  isCurrent: boolean
+  isLiked: boolean
+  isHidden: boolean
+  playCount?: number
+}
+
+interface LeavingSongRow extends SongRowSnapshot {
+  id: string
+}
 
 export interface SongListHandle {
   /** 滚动到指定路径的歌曲（居中显示）并短暂高亮；不存在时返回 false */
@@ -181,6 +220,117 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   }, [viewActive, uiScale, virtualizer])
 
   const items = virtualizer.getVirtualItems()
+
+  // 列表移除动效：歌曲数组变化时，把被移除的可见行保留成轻量退场浮层（同位置淡出），
+  // 其余可见行用一次性 WAAPI FLIP 补间到新位置；不常驻 transition，避免拖慢虚拟滚动。
+  const [leavingRows, setLeavingRows] = useState<LeavingSongRow[]>([])
+  const leavingTimersRef = useRef<Map<string, number>>(new Map())
+  const leavingSeqRef = useRef(0)
+  const previousVisibleRef = useRef<{
+    songsRef: Song[]
+    pathSet: Set<string>
+    byKey: Map<string, SongRowSnapshot>
+  } | null>(null)
+
+  useLayoutEffect(() => {
+    const nextVisible = new Map<string, SongRowSnapshot>()
+    items.forEach((virtualRow) => {
+      const song = songs[virtualRow.index]
+      if (!song) return
+      nextVisible.set(song.path, {
+        song,
+        index: virtualRow.index,
+        start: virtualRow.start,
+        isCurrent: currentSongPath === song.path,
+        isLiked: likedPaths.has(song.path),
+        isHidden: hiddenPaths.has(song.path),
+        playCount: columnConfig.showPlayCount ? (playCounts?.get(song.path) ?? 0) : undefined,
+      })
+    })
+
+    const previous = previousVisibleRef.current
+    const songsChanged = Boolean(previous && previous.songsRef !== songs)
+    let removedPaths: string[] = []
+    let currentPathSet: Set<string>
+    if (!previous || songsChanged) {
+      currentPathSet = new Set(songs.map((song) => song.path))
+      if (previous) {
+        removedPaths = Array.from(previous.pathSet).filter((path) => !currentPathSet.has(path))
+      }
+    } else {
+      currentPathSet = previous.pathSet
+    }
+
+    if (
+      previous &&
+      songsChanged &&
+      removedPaths.length > 0 &&
+      viewActive &&
+      songs.length > 0 &&
+      !shouldReduceSongListMotion()
+    ) {
+      const ghosts: LeavingSongRow[] = []
+      removedPaths.forEach((path) => {
+        const snapshot = previous.byKey.get(path)
+        if (!snapshot) return
+        leavingSeqRef.current += 1
+        ghosts.push({ ...snapshot, id: `${path}:${leavingSeqRef.current}` })
+      })
+      if (ghosts.length > 0) {
+        setLeavingRows((prev) => [...prev, ...ghosts])
+        ghosts.forEach((ghost) => {
+          const timer = window.setTimeout(() => {
+            leavingTimersRef.current.delete(ghost.id)
+            setLeavingRows((prev) => prev.filter((row) => row.id !== ghost.id))
+          }, SONG_ROW_REMOVAL_MS)
+          leavingTimersRef.current.set(ghost.id, timer)
+        })
+      }
+
+      const scroller = scrollRef.current
+      if (scroller) {
+        scroller.querySelectorAll<HTMLElement>('[data-song-row-key]').forEach((row) => {
+          const key = row.dataset.songRowKey
+          if (!key) return
+          const oldStart = previous.byKey.get(key)?.start
+          const newStart = nextVisible.get(key)?.start
+          if (oldStart === undefined || newStart === undefined || oldStart === newStart) return
+          if (typeof row.animate !== 'function') return
+          const animation = row.animate(
+            [
+              { transform: `translateY(${oldStart}px)` },
+              { transform: `translateY(${newStart}px)` },
+            ],
+            { duration: 180, easing: SONG_ROW_FLIP_EASE }
+          )
+          animation.addEventListener('finish', () => animation.cancel(), { once: true })
+        })
+      }
+    }
+
+    previousVisibleRef.current = {
+      songsRef: songs,
+      pathSet: currentPathSet,
+      byKey: nextVisible,
+    }
+  }, [
+    items,
+    songs,
+    viewActive,
+    currentSongPath,
+    likedPaths,
+    hiddenPaths,
+    columnConfig.showPlayCount,
+    playCounts,
+  ])
+
+  useEffect(
+    () => () => {
+      leavingTimersRef.current.forEach((timer) => window.clearTimeout(timer))
+      leavingTimersRef.current.clear()
+    },
+    []
+  )
 
   const handlePlay = useCallback(
     (song: Song) => {
@@ -403,6 +553,7 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
                 <div
                   key={song.id}
                   data-index={virtualRow.index}
+                  data-song-row-key={song.path}
                   style={{
                     position: 'absolute',
                     top: 0,
@@ -442,6 +593,42 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
                 </div>
               )
             })}
+            {leavingRows.map((row) => (
+              <div
+                key={row.id}
+                data-song-removal-ghost
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  height: songItemHeight,
+                  transform: `translateY(${row.start}px)`,
+                  zIndex: 2,
+                  pointerEvents: 'none',
+                }}
+              >
+                <div className="song-row-remove-ghost-inner">
+                  <SongItem
+                    song={row.song}
+                    index={row.index}
+                    isCurrent={row.isCurrent}
+                    isLiked={row.isLiked}
+                    isHidden={row.isHidden}
+                    isSelected={false}
+                    isLocateTarget={false}
+                    playCount={row.playCount}
+                    selectionMode={false}
+                    columnConfig={columnConfig}
+                    onToggleLike={NOOP}
+                    onToggleHidden={NOOP}
+                    searchQuery={searchQuery}
+                    isActive={false}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </div>

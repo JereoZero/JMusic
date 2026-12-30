@@ -14,6 +14,38 @@ import { cn } from '../utils/cn'
 import { animateElasticScroll } from '../utils/elasticScroll'
 import { useViewActive } from '../app/viewActivity'
 import { GRID_NEIGHBOR_MOTION, computeGridNeighborStrength } from '../utils/gridNeighborHover'
+import { prefersReducedMotionNow } from '../utils/accessibilityPreferences'
+
+/** 卡片移除退场保留时长：覆盖 CSS 170ms 退场动画，兜底清理计时器 */
+const GRID_CARD_REMOVAL_MS = 220
+const GRID_CARD_FLIP_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const TRAILING_GRID_KEY = '__virtual-grid-trailing__'
+
+function shouldReduceGridMotion(): boolean {
+  if (
+    typeof document !== 'undefined' &&
+    document.documentElement.classList.contains('low-performance')
+  ) {
+    return true
+  }
+  return prefersReducedMotionNow()
+}
+
+interface GridLayoutSnapshot {
+  columns: number
+  columnWidth: number
+  rowStride: number
+  gapX: number
+  paddingX: number
+  paddingY: number
+}
+
+interface GridRemovalGhost {
+  id: string
+  key: string
+  node: ReactNode
+  style: CSSProperties
+}
 
 /** 卡片封面下方文字区的固定占位高度（两行标题 + 一行副标题 + 间距），保证虚拟行等高 */
 // 封面下方文字区高度：需容纳 10px 间距 + 两行标题（36px）+ 曲目数/副标题下沿，
@@ -91,6 +123,19 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
     const scrollRef = useRef<HTMLDivElement>(null)
     const [viewport, setViewport] = useState({ width: 0, height: 0 })
     const viewActive = useViewActive()
+
+    // 卡片移除动效：items 删除卡片时保留被移除卡片的旧节点做原位淡出，
+    // 其余卡片用一次性 WAAPI FLIP 从旧槽位滑到新槽位；滚动/拖拽排序期间不触发。
+    const [leavingCards, setLeavingCards] = useState<GridRemovalGhost[]>([])
+    const leavingTimersRef = useRef<Map<string, number>>(new Map())
+    const leavingSeqRef = useRef(0)
+    const currentGridVisibleRef = useRef<Map<string, { index: number; node: ReactNode }>>(new Map())
+    const previousGridRef = useRef<{
+      itemsRef: unknown[]
+      itemKeys: string[]
+      visible: Map<string, { index: number; node: ReactNode }>
+      layout: GridLayoutSnapshot
+    } | null>(null)
 
     // 网格近邻 hover：直接用 rAF 写卡片封面的内联 scale / translate / filter / box-shadow，
     // 不经过 React 状态，指针在网格上滑动时不会触发卡片重渲染或布局重排。
@@ -388,6 +433,131 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
       onPrefetchWindowChange(prefetchStartIndex, prefetchEndIndex)
     }, [viewActive, onPrefetchWindowChange, items.length, prefetchStartIndex, prefetchEndIndex])
 
+    useLayoutEffect(() => {
+      const previous = previousGridRef.current
+      const itemsChanged = Boolean(previous && previous.itemsRef !== items)
+      const currentKeys = previous && !itemsChanged ? previous.itemKeys : items.map(itemKey)
+      const currentLayout: GridLayoutSnapshot = {
+        columns,
+        columnWidth,
+        rowStride,
+        gapX,
+        paddingX,
+        paddingY,
+      }
+      const currentVisible = currentGridVisibleRef.current
+
+      if (previous && itemsChanged) {
+        const currentKeySet = new Set(currentKeys)
+        const removedKeys = previous.itemKeys.filter((key) => !currentKeySet.has(key))
+        const layout = previous.layout
+        const layoutSame =
+          layout.columns === currentLayout.columns &&
+          layout.columnWidth === currentLayout.columnWidth &&
+          layout.rowStride === currentLayout.rowStride &&
+          layout.gapX === currentLayout.gapX &&
+          layout.paddingX === currentLayout.paddingX &&
+          layout.paddingY === currentLayout.paddingY
+
+        if (
+          removedKeys.length > 0 &&
+          items.length > 0 &&
+          viewActive &&
+          layoutSame &&
+          !reorderPreview &&
+          !shouldReduceGridMotion()
+        ) {
+          const ghosts: GridRemovalGhost[] = []
+          removedKeys.forEach((key) => {
+            const snapshot = previous.visible.get(key)
+            if (!snapshot) return
+            const row = Math.floor(snapshot.index / layout.columns)
+            const col = snapshot.index % layout.columns
+            leavingSeqRef.current += 1
+            ghosts.push({
+              id: `${key}:${leavingSeqRef.current}`,
+              key,
+              node: snapshot.node,
+              style: {
+                position: 'absolute',
+                left: layout.paddingX + col * (layout.columnWidth + layout.gapX),
+                top: layout.paddingY + row * layout.rowStride,
+                width: layout.columnWidth,
+                zIndex: 3,
+                pointerEvents: 'none',
+              },
+            })
+          })
+          if (ghosts.length > 0) {
+            setLeavingCards((prev) => [...prev, ...ghosts])
+            ghosts.forEach((ghost) => {
+              const timer = window.setTimeout(() => {
+                leavingTimersRef.current.delete(ghost.id)
+                setLeavingCards((prev) => prev.filter((card) => card.id !== ghost.id))
+              }, GRID_CARD_REMOVAL_MS)
+              leavingTimersRef.current.set(ghost.id, timer)
+            })
+          }
+
+          const gridEl = scrollRef.current
+          if (gridEl) {
+            gridEl.querySelectorAll<HTMLElement>('[data-grid-key]').forEach((el) => {
+              const key = el.dataset.gridKey
+              if (!key) return
+              const oldSnapshot = previous.visible.get(key)
+              const newSnapshot = currentVisible.get(key)
+              if (!oldSnapshot || !newSnapshot || oldSnapshot.index === newSnapshot.index) return
+              const oldRow = Math.floor(oldSnapshot.index / layout.columns)
+              const oldCol = oldSnapshot.index % layout.columns
+              const newRow = Math.floor(newSnapshot.index / layout.columns)
+              const newCol = newSnapshot.index % layout.columns
+              const dx = (oldCol - newCol) * (layout.columnWidth + layout.gapX)
+              const dy = (oldRow - newRow) * layout.rowStride
+              if (dx === 0 && dy === 0) return
+              if (typeof el.animate !== 'function') return
+              const animation = el.animate(
+                [
+                  { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+                  { transform: 'translate3d(0, 0, 0)' },
+                ],
+                { duration: 200, easing: GRID_CARD_FLIP_EASE }
+              )
+              animation.addEventListener('finish', () => animation.cancel(), { once: true })
+            })
+          }
+        }
+      }
+
+      previousGridRef.current = {
+        itemsRef: items,
+        itemKeys: currentKeys,
+        visible: currentVisible,
+        layout: currentLayout,
+      }
+    }, [
+      items,
+      itemKey,
+      columns,
+      columnWidth,
+      rowStride,
+      gapX,
+      paddingX,
+      paddingY,
+      reorderPreview,
+      viewActive,
+    ])
+
+    useEffect(
+      () => () => {
+        leavingTimersRef.current.forEach((timer) => window.clearTimeout(timer))
+        leavingTimersRef.current.clear()
+      },
+      []
+    )
+
+    const currentVisibleNodes = new Map<string, { index: number; node: ReactNode }>()
+    currentGridVisibleRef.current = currentVisibleNodes
+
     return (
       <div
         ref={scrollRef}
@@ -460,32 +630,48 @@ const VirtualCoverGridInner = forwardRef<VirtualCoverGridHandle, VirtualCoverGri
                         }
                       }
                     }
+                    const cardNode = renderItem(item, index, preload)
+                    currentVisibleNodes.set(key, { index, node: cardNode })
                     return (
                       <div
                         key={key}
+                        data-grid-key={key}
                         data-grid-index={index}
                         data-grid-preview-index={previewIndex}
                         className="relative min-w-0"
                         style={wrapperStyle}
                       >
-                        {renderItem(item, index, preload)}
+                        {cardNode}
                       </div>
                     )
                   })}
-                  {trailingInRow && (
-                    <div
-                      key="__virtual-grid-trailing__"
-                      data-grid-trailing
-                      data-grid-index={trailingIndex}
-                      className="relative min-w-0"
-                    >
-                      {trailingItem}
-                    </div>
-                  )}
+                  {trailingInRow &&
+                    (() => {
+                      currentVisibleNodes.set(TRAILING_GRID_KEY, {
+                        index: trailingIndex,
+                        node: trailingItem,
+                      })
+                      return (
+                        <div
+                          key={TRAILING_GRID_KEY}
+                          data-grid-key={TRAILING_GRID_KEY}
+                          data-grid-trailing
+                          data-grid-index={trailingIndex}
+                          className="relative min-w-0"
+                        >
+                          {trailingItem}
+                        </div>
+                      )
+                    })()}
                 </div>
               </div>
             )
           })}
+          {leavingCards.map((card) => (
+            <div key={card.id} data-grid-removal-ghost aria-hidden="true" style={card.style}>
+              <div className="grid-card-remove-ghost-inner">{card.node}</div>
+            </div>
+          ))}
         </div>
       </div>
     )
