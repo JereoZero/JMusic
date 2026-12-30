@@ -1695,8 +1695,8 @@ fn tempo_sync_speed_chain_aligns_to_actual_current_playback_speed() {
         structure: None,
     };
 
-    // 当前曲原速 126，但它是上一轮链式过渡按 128/126 拉伸提升的当前曲：
-    // 实际曲速约 128；下一首 126 应对齐到 128 倍率，而不是因原 BPM 相同误判为 None。
+    // 纯规划兼容非 1.0 当前曲倍率：当前曲原速 126、仍按 128/126 倍率播放时实际曲速约 128；
+    // 下一首 126 应对齐到 128 倍率，而不是因原 BPM 相同误判为 None。
     let current = analysis(126.0);
     let next = analysis(126.0);
     let current_speed = 128.0 / 126.0;
@@ -2871,4 +2871,82 @@ async fn transition_guard_and_cancel_stress_never_leave_busy_or_mix_residue() {
         .expect("final arm");
     automix.mark_failed(generation, None).await;
     assert!(!automix.is_busy());
+}
+
+#[test]
+fn transition_effective_speed_only_stretches_during_mixed_transition() {
+    use super::controller::transition_effective_speed;
+
+    assert_eq!(
+        transition_effective_speed(true, Some(0.9658), false),
+        0.9658
+    );
+    assert_eq!(transition_effective_speed(true, Some(1.022), false), 1.022);
+    // 干声入场没有双轨叠合：即使规划阶段算出倍率，也不使用拉伸流。
+    assert_eq!(transition_effective_speed(true, Some(0.9658), true), 1.0);
+    // 没有拉伸流或规划为原速时保持 1.0×。
+    assert_eq!(transition_effective_speed(false, Some(0.9658), false), 1.0);
+    assert_eq!(transition_effective_speed(true, Some(1.0), false), 1.0);
+    assert_eq!(transition_effective_speed(true, None, false), 1.0);
+    assert_eq!(transition_effective_speed(true, Some(f64::NAN), false), 1.0);
+}
+
+#[test]
+fn original_speed_restore_requires_same_stretched_track_identity_and_speed() {
+    use super::controller::should_restore_original_speed;
+
+    let speed = 0.9658;
+    let path = "song-b.flac";
+    assert!(should_restore_original_speed(
+        7,
+        7,
+        path,
+        Some(path),
+        speed,
+        speed
+    ));
+    // 曲目身份序号变化（已换曲/提升新曲）→ 不能覆盖新当前句柄。
+    assert!(!should_restore_original_speed(
+        7,
+        8,
+        path,
+        Some(path),
+        speed,
+        speed
+    ));
+    // 播放路径变化 → 不恢复。
+    assert!(!should_restore_original_speed(
+        7,
+        7,
+        path,
+        Some("other.flac"),
+        speed,
+        speed
+    ));
+    // 当前倍率已被重置为原速（例如新曲已按 1.0× 提升）→ 不需要恢复。
+    assert!(!should_restore_original_speed(
+        7,
+        7,
+        path,
+        Some(path),
+        speed,
+        1.0
+    ));
+    // 原速或异常规划值不需要恢复。
+    assert!(!should_restore_original_speed(
+        7,
+        7,
+        path,
+        Some(path),
+        1.0,
+        1.0
+    ));
+    assert!(!should_restore_original_speed(
+        7,
+        7,
+        path,
+        Some(path),
+        f64::NAN,
+        f64::NAN
+    ));
 }

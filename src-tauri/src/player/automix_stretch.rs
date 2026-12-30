@@ -15,8 +15,8 @@
 //! 按需读取内部解码器、支持输出时间轴 seek）、锁调倍率规划纯函数以及 AutoMix 播放主链接入：
 //! 规划器输出 `next_track_speed`，控制器在拍点/乐句/长融过渡晋级下一首时以该倍率构建
 //! `WsolaStreamDecoder` 并通过流式 `StreamingSoundData` 播放；播放器状态/进度/歌词保持
-//! 原曲时间轴，Kira 句柄位置和 seek 按倍率换算。拉伸后的下一首会保持该倍率作为当前曲，
-//! 后续链式过渡再基于其实际速度规划；手动播放/停止/普通 gapless 晋级会重置为原速。
+//! 原曲时间轴，Kira 句柄位置和 seek 按倍率换算。拉伸只用于双轨过渡重叠期；过渡结束
+//! （或被取消）时控制器把当前曲目换回保留的原速流，倍率同步回 1.0×，歌曲本体按原速继续。
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::VecDeque;

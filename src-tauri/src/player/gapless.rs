@@ -77,6 +77,9 @@ pub(super) struct GaplessState {
     /// 当前曲目锁调播放倍率（原速为 1.0；Kira 输出/原曲时间轴换算基准）。
     /// UI/状态/进度统一使用原曲秒数，底层 handle 使用拉伸后的输出秒数。
     pub(super) current_speed: f64,
+    /// 当前曲目身份序号：每次换曲/提升曲目递增；清下一首计划、暂停等不改变它。
+    /// AutoMix 过渡结束换回原速流时用它确认当前 handle 仍是本次提升的拉伸曲目。
+    pub(super) current_track_seq: u64,
 }
 
 impl Default for GaplessState {
@@ -88,6 +91,7 @@ impl Default for GaplessState {
             current_gain_db: 0.0,
             current_playback_path: None,
             current_speed: 1.0,
+            current_track_seq: 0,
         }
     }
 }
@@ -138,6 +142,19 @@ impl GaplessState {
         self.current_gain_db = gain_db;
         self.current_playback_path = playback_path;
         self.current_speed = 1.0;
+        self.current_track_seq = self.current_track_seq.wrapping_add(1);
+    }
+
+    /// 更新当前曲目播放倍率；异常值回退原速。
+    /// 过渡期锁调拉伸流在交接完成后会换回原速流，需要把倍率同步回 1.0。
+    pub(super) fn set_current_playback_speed(&mut self, playback_speed: f64) {
+        self.current_speed = if playback_speed.is_finite()
+            && (MIN_CURRENT_PLAYBACK_SPEED..=MAX_CURRENT_PLAYBACK_SPEED).contains(&playback_speed)
+        {
+            playback_speed
+        } else {
+            1.0
+        };
     }
 
     /// 当前 prepared 是否仍与控制器启动时记录的身份一致。
@@ -174,13 +191,8 @@ impl GaplessState {
     ) {
         self.current_gain_db = gain_db;
         self.current_playback_path = Some(playback_path);
-        self.current_speed = if playback_speed.is_finite()
-            && (MIN_CURRENT_PLAYBACK_SPEED..=MAX_CURRENT_PLAYBACK_SPEED).contains(&playback_speed)
-        {
-            playback_speed
-        } else {
-            1.0
-        };
+        self.set_current_playback_speed(playback_speed);
+        self.current_track_seq = self.current_track_seq.wrapping_add(1);
         self.prepared = None;
     }
 }

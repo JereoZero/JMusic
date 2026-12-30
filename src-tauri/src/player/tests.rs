@@ -975,6 +975,32 @@ fn gapless_promotion_tracks_locked_tempo_speed_and_reset_boundaries() {
     }
 }
 
+#[test]
+fn gapless_original_speed_restore_preserves_track_identity_across_pause() {
+    let epoch = AtomicU64::new(20);
+    let mut g = GaplessState::default();
+    let speed = 128.0 / 126.0;
+    g.apply_promoted_track("song-b.flac".to_string(), -3.0, speed);
+    let track_seq = g.current_track_seq;
+
+    // 暂停会清下一首计划并推进 gapless epoch，但不换当前曲目：身份序号必须保持不变，
+    // 否则过渡收尾换回原速流时会被误判成「曲目已变化」而拒绝恢复。
+    g.clear_pending(&epoch);
+    assert_eq!(g.current_track_seq, track_seq);
+    assert!((g.playback_speed() - speed).abs() < 1e-12);
+
+    // 过渡收尾换回原速流：只降倍率，不改变当前曲目身份/路径/增益。
+    g.set_current_playback_speed(1.0);
+    assert_eq!(g.playback_speed(), 1.0);
+    assert_eq!(g.current_track_seq, track_seq);
+    assert_eq!(g.current_playback_path.as_deref(), Some("song-b.flac"));
+    assert_eq!(g.current_gain_db, -3.0);
+
+    // 真正换曲/提升曲目才推进身份序号，让旧过渡的恢复任务失效。
+    g.apply_promoted_track("song-c.flac".to_string(), -2.0, 1.0);
+    assert_ne!(g.current_track_seq, track_seq);
+}
+
 // ===== S6-02：拆出 player.rs 时补齐的纯逻辑边界 =====
 
 #[test]

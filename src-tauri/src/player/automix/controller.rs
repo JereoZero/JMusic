@@ -243,7 +243,8 @@ pub(super) async fn run_controller(
     } else {
         (None, None, None)
     };
-    // 当前曲目可能已被上一轮快接按锁调倍率拉伸；规划下一首倍率时必须对齐 A 的当前实际曲速。
+    // AutoMix 过渡收尾会把当前曲恢复为 1.0×；这里仍读取 gapless 倍率作为规划基准，
+    // 兼容过渡中/设备切换等仍处于非原速倍率的规划场景。
     let current_speed = ctx.gapless.lock().await.playback_speed();
     let PlannedModeTransition {
         plan,
@@ -439,7 +440,7 @@ async fn finish_controller_wait(
             tokio::time::sleep(TICK).await;
             continue;
         }
-        // 当前曲可能以锁调倍率拉伸播放：handle 读数在输出=墙钟秒时间轴，
+        // 兼容当前曲处于锁调倍率的状态：handle 读数在输出=墙钟秒时间轴，
         // 等待/拍点目标与状态统一在 A 原曲时间轴，剩余可听时长换算成真实秒。
         let raw_position = {
             let handle = ctx.handle.lock().await;
@@ -1279,6 +1280,169 @@ fn notify_prepare_failed(ctx: &AutoMixControllerContext, source_path: &str) {
     );
 }
 
+/// 交接完成后从锁调拉伸流换回原速流的短暂交叉淡入时长（毫秒）。
+/// 两条流是同一首歌、位置对齐，只需极短淡入淡出避免硬切爆音。
+const ORIGINAL_SPEED_RESTORE_FADE_MS: u64 = 80;
+const LOCKED_SPEED_EPSILON: f64 = 1e-6;
+
+/// 过渡期拉伸流对应的原速音源与身份信息；过渡结束后据此把当前曲目换回 1.0× 原速。
+struct OriginalSpeedRestore {
+    sound: StreamingSoundData<AudioDecoderError>,
+    stretched_speed: f64,
+    playback_path: String,
+    track_seq: u64,
+}
+
+/// 计算本次过渡实际采用的下一首播放倍率：
+/// 干声入场没有双轨叠合，不需要变速；未构建拉伸流或规划为原速时保持 1.0×。
+pub(super) fn transition_effective_speed(
+    has_stretched_sound: bool,
+    planned_speed: Option<f64>,
+    old_already_silent: bool,
+) -> f64 {
+    if old_already_silent || !has_stretched_sound {
+        return 1.0;
+    }
+    match planned_speed {
+        Some(speed) if speed.is_finite() && (speed - 1.0).abs() > LOCKED_SPEED_EPSILON => speed,
+        _ => 1.0,
+    }
+}
+
+/// 仅当当前句柄仍是本次过渡提升的拉伸曲目、且曲目身份/倍率都未变化时才允许换回原速。
+/// 这里使用曲目身份序号而不是 gapless_epoch：过渡中暂停会清下一首计划并推进 epoch，
+/// 但当前曲目和拉伸流并未换掉，过渡收尾时仍必须恢复原速。
+pub(super) fn should_restore_original_speed(
+    expected_track_seq: u64,
+    current_track_seq: u64,
+    expected_path: &str,
+    current_path: Option<&str>,
+    expected_speed: f64,
+    current_speed: f64,
+) -> bool {
+    (expected_speed - 1.0).abs() > LOCKED_SPEED_EPSILON
+        && expected_track_seq == current_track_seq
+        && current_path == Some(expected_path)
+        && (current_speed - expected_speed).abs() <= LOCKED_SPEED_EPSILON
+}
+
+/// 在当前曲目仍为过渡期拉伸流时，把它换回保留的原速音源（1.0×）并在另一条空闲 Deck 上短淡入。
+/// 需要调用方已持有 play_lock；内部持有 handle/gapless 锁完成切换，避免 pause/seek 穿插到半交换状态。
+async fn restore_original_speed(
+    ctx: &AutoMixControllerContext,
+    restore: OriginalSpeedRestore,
+) -> bool {
+    let OriginalSpeedRestore {
+        sound,
+        stretched_speed,
+        playback_path,
+        track_seq,
+    } = restore;
+    if (stretched_speed - 1.0).abs() <= LOCKED_SPEED_EPSILON {
+        return false;
+    }
+    let mut handle_guard = ctx.handle.lock().await;
+    let mut g = ctx.gapless.lock().await;
+    if !should_restore_original_speed(
+        track_seq,
+        g.current_track_seq,
+        &playback_path,
+        g.current_playback_path.as_deref(),
+        stretched_speed,
+        g.playback_speed(),
+    ) {
+        return false;
+    }
+    let Some(mut stretched_handle) = handle_guard.take() else {
+        return false;
+    };
+    let raw_position = stretched_handle.position() * stretched_speed;
+    let (app_state, volume, duration) = {
+        let st = ctx.state.read().await;
+        (st.state, st.volume, st.duration)
+    };
+    let position = raw_position
+        .max(0.0)
+        .min(duration.unwrap_or(raw_position.max(0.0)));
+    if app_state == PlaybackState::Stopped {
+        *handle_guard = Some(stretched_handle);
+        return false;
+    }
+    // 先释放旧 Deck 上可能残留的 outgoing，给原速流让出另一条 Deck。
+    {
+        let mut rt = ctx.automix.runtime.lock().await;
+        if let Some(mut outgoing) = rt.outgoing.take() {
+            outgoing.handle.stop(Tween::default());
+        }
+        rt.outgoing_deck = None;
+    }
+    let gain_db = g.current_gain_db;
+    let target_volume = effective_decibels(volume, gain_db);
+    let mut manager_guard = ctx.manager.lock().await;
+    let Some(manager) = manager_guard.as_mut() else {
+        drop(manager_guard);
+        *handle_guard = Some(stretched_handle);
+        return false;
+    };
+    let play_result = manager.play_on_other_deck(
+        sound
+            .volume(Decibels::SILENCE)
+            .start_position(PlaybackPosition::Seconds(position.max(0.0))),
+    );
+    let mut original_handle = match play_result {
+        Ok((handle, _, _)) => handle,
+        Err(error) => {
+            warn!("AutoMix 原速恢复失败：无法起播原速流（{error}）");
+            drop(manager_guard);
+            *handle_guard = Some(stretched_handle);
+            return false;
+        }
+    };
+    let playing = app_state == PlaybackState::Playing;
+    if playing {
+        let fade_tween = Tween {
+            duration: Duration::from_millis(ORIGINAL_SPEED_RESTORE_FADE_MS),
+            ..Default::default()
+        };
+        original_handle.set_volume(target_volume, fade_tween);
+        stretched_handle.set_volume(Decibels::SILENCE, fade_tween);
+    } else {
+        original_handle.pause(Tween::default());
+        original_handle.set_volume(target_volume, Tween::default());
+    }
+    drop(manager_guard);
+    if playing {
+        tokio::time::sleep(Duration::from_millis(ORIGINAL_SPEED_RESTORE_FADE_MS)).await;
+    }
+    stretched_handle.stop(Tween::default());
+    *handle_guard = Some(original_handle);
+    g.set_current_playback_speed(1.0);
+    let restored_position = if playing {
+        handle_guard
+            .as_ref()
+            .map(|handle| handle.position())
+            .unwrap_or(position)
+    } else {
+        position
+    };
+    {
+        let mut st = ctx.state.write().await;
+        st.position = restored_position;
+    }
+    let _ = ctx.app_handle.emit(
+        "playback_progress",
+        serde_json::json!({
+            "position": restored_position,
+            "duration": duration.unwrap_or(0.0)
+        }),
+    );
+    info!(
+        "AutoMix restored original speed at {:.2}s ({:.4}x -> 1.0000x, src {})",
+        restored_position, stretched_speed, playback_path
+    );
+    true
+}
+
 /// 启动一次双 deck 过渡：把下一首以静音起播并提升为当前句柄，旧曲移入 outgoing 后按等功率曲线淡化。
 async fn start_transition(
     ctx: &AutoMixControllerContext,
@@ -1290,10 +1454,11 @@ async fn start_transition(
     stretched_sound: Option<StreamingSoundData<AudioDecoderError>>,
 ) -> Result<(), TransitionAbort> {
     let source_path = next_track.source_path.as_str();
-    let effective_speed = match (&stretched_sound, plan.next_track_speed) {
-        (Some(_), Some(speed)) if (speed - 1.0).abs() > 1e-6 => speed,
-        _ => 1.0,
-    };
+    let effective_speed = transition_effective_speed(
+        stretched_sound.is_some(),
+        plan.next_track_speed,
+        old_already_silent,
+    );
     let _play_guard = ctx.play_lock.lock().await;
     if ctx.automix.generation() != generation {
         return Err("transition superseded".into());
@@ -1383,11 +1548,23 @@ async fn start_transition(
             .unwrap_or(raw_position);
         (probe, start_position, start_at)
     });
-    let play_sound = match stretched_sound {
-        Some(sound) => sound,
-        None => original_next_sound
-            .take()
-            .expect("original next sound must be available without stretch"),
+    let use_stretched = !old_already_silent && (effective_speed - 1.0).abs() > LOCKED_SPEED_EPSILON;
+    let (play_sound, original_restore_sound) = if use_stretched {
+        (
+            stretched_sound.expect("effective stretched speed implies stretched sound"),
+            Some(
+                original_next_sound
+                    .take()
+                    .expect("original next sound must be preserved for speed restore"),
+            ),
+        )
+    } else {
+        (
+            original_next_sound
+                .take()
+                .expect("original next sound must be available when not stretched"),
+            None,
+        )
     };
     let play_result = manager.play_on_other_deck(
         play_sound
@@ -1438,12 +1615,20 @@ async fn start_transition(
     };
 
     // 提升下一首为当前曲目
+    let restore_playback_path = next_playback_path.clone();
     *handle_guard = Some(next_handle);
     g.apply_promoted_track(next_playback_path, gain_b, effective_speed);
     g.stop_scheduled();
+    let transition_track_seq = g.current_track_seq;
     ctx.settlement
         .advance_session(duration.unwrap_or(position), &next_source_path);
     ctx.gapless_epoch.fetch_add(1, Ordering::AcqRel);
+    let original_restore = original_restore_sound.map(|sound| OriginalSpeedRestore {
+        sound,
+        stretched_speed: effective_speed,
+        playback_path: restore_playback_path,
+        track_seq: transition_track_seq,
+    });
     {
         let mut st = ctx.state.write().await;
         st.state = PlaybackState::Playing;
@@ -1537,6 +1722,7 @@ async fn start_transition(
         plan.mode,
         mix,
         previous_deck,
+        original_restore,
     )
     .await;
     Ok(())
@@ -1617,6 +1803,7 @@ async fn run_equal_power_fade(
     mode: AutoMixMode,
     mix: Option<TransitionMix>,
     outgoing_deck: u8,
+    original_restore: Option<OriginalSpeedRestore>,
 ) {
     let mut elapsed = 0.0f64;
     let mut last = Instant::now();
@@ -1722,11 +1909,19 @@ async fn run_equal_power_fade(
         }
         rt.outgoing_deck = None;
         drop(rt);
+        ctx.automix.set_current_fade(1.0);
+        // 过渡结束：当前曲目若仍在锁调拉伸倍率上播放，换回保留的原速流（1.0×）。
+        // 保留限幅器到原速流短交叉完成后再关闭，避免换流瞬间削波。
+        if let Some(restore) = original_restore {
+            restore_original_speed(ctx, restore).await;
+        }
         ctx.automix.reset_deck_eq();
         ctx.automix.set_idle();
-        ctx.automix.set_current_fade(1.0);
         ctx.automix.set_limiter_enabled(false);
         info!("AutoMix {} transition finished", mode.as_str());
+    } else if let Some(restore) = original_restore {
+        // 取消/切歌让过渡提前中止：只要当前句柄仍是本次提升的拉伸曲目，也必须换回原速流。
+        restore_original_speed(ctx, restore).await;
     }
 }
 
