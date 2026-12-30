@@ -181,4 +181,36 @@ describe('AppleBackdrop', () => {
       'data:image/jpeg;base64,NEW'
     )
   })
+
+  it('背景最上层始终有一层静态抖动颗粒，切歌与减少动态效果时都不重复叠层', async () => {
+    const media = installMatchMediaMock({ [REDUCED_MOTION_QUERY]: false })
+    const { rerender, container } = render(
+      <AppleBackdrop
+        coverSrc="OLD"
+        coverWash={wash('#ff0000', '#aa0000', '#220000')}
+        panelColor="#101010"
+      />
+    )
+    const grain = container.querySelector('.lyrics-apple-backdrop-grain') as HTMLElement | null
+    expect(grain).not.toBeNull()
+    expect(grain?.style.backgroundImage).toContain('data:image/png;base64,')
+    expect(container.querySelectorAll('.lyrics-apple-backdrop-grain')).toHaveLength(1)
+    expect(grain?.previousElementSibling?.className).toBe('lyrics-apple-backdrop-vignette')
+
+    rerender(
+      <AppleBackdrop
+        coverSrc="NEW"
+        coverWash={wash('#0000ff', '#0000aa', '#000022')}
+        panelColor="#101010"
+      />
+    )
+    expect(container.querySelectorAll('.lyrics-apple-backdrop-scene')).toHaveLength(2)
+    expect(container.querySelectorAll('.lyrics-apple-backdrop-grain')).toHaveLength(1)
+
+    act(() => {
+      media.setMatches(REDUCED_MOTION_QUERY, true)
+    })
+    expect(container.querySelectorAll('.lyrics-apple-backdrop-scene')).toHaveLength(1)
+    expect(container.querySelectorAll('.lyrics-apple-backdrop-grain')).toHaveLength(1)
+  })
 })

@@ -1463,7 +1463,8 @@ describe('LyricsView', () => {
         const classicLine = document
           .querySelector('.lg-lyric-capsule')
           ?.closest('[data-line-index]')
-        expect(classicLine?.className).toContain('px-7')
+        expect(classicLine).toHaveClass('lyrics-p4-line', 'is-current')
+        expect(classicLine?.querySelector('.lyrics-p4-line-inner')).toHaveClass('lg-lyric-capsule')
 
         switchStyleViaContextMenu('3')
         await waitFor(() => {

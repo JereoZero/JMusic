@@ -2,17 +2,23 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { colord } from 'colord'
 import { useReducedMotionPreference } from '../../../hooks/useAccessibilityPreferences'
 import { cn } from '../../../utils/cn'
-import { getCachedPreblurredCover, preblurCover } from '../../../utils/coverPreblur'
+import {
+  getCachedPreblurredCover,
+  preblurCover,
+  type PreblurOptions,
+} from '../../../utils/coverPreblur'
 import type { BlurBackgroundPreset } from '../../../utils/mainBackground'
+import { APPLE_BACKDROP_GRAIN_DATA_URL } from './appleBackdropGrain'
 
 /** 背景场景交叉淡化时长；与 apple-css.css 中的 lyrics-apple-backdrop-scene-in 保持一致 */
 const BACKDROP_FADE_MS = 1000
 const BACKDROP_FADE_CLEANUP_MS = BACKDROP_FADE_MS + 80
 
 /**
- * 背景封面先离屏烘焙成 192×108 小图再放大，不再对整屏原图做 150px CSS blur：
+ * 背景封面先离屏烘焙成 256×144 模糊小图再放大，不再对整屏原图做 150px CSS blur：
  * Chromium/WebView2 会把大面积 blur 分块光栅化，封面色彩平滑时块边缘会露出横/竖拼接缝。
- * 参数与原先 CSS 的 blur(150px) saturate(1.75) brightness(0.92) 对齐。
+ * 参数与原先 CSS 的 blur(150px) saturate(1.75) brightness(0.92) 对齐；输出走 smooth
+ * 档（可分离盒式模糊 + 抖动 + 无损 PNG），避免油画笔触封面放大后出现 JPEG / 低分辨率色带。
  */
 const APPLE_BACKDROP_PREBLUR_PRESET: BlurBackgroundPreset = {
   scale: 1.28,
@@ -22,6 +28,15 @@ const APPLE_BACKDROP_PREBLUR_PRESET: BlurBackgroundPreset = {
   overlayTop: 0,
   overlayBottom: 0,
   tint: 0,
+}
+
+const APPLE_BACKDROP_PREBLUR_OPTIONS: PreblurOptions = {
+  mode: 'smooth',
+  width: 256,
+  height: 144,
+  format: 'png',
+  blurRadius: 15,
+  dither: true,
 }
 
 interface AppleBackdropWash {
@@ -169,6 +184,10 @@ export default function AppleBackdrop({ coverSrc, coverWash, panelColor }: Apple
         )
       })}
       <div className="lyrics-apple-backdrop-vignette" />
+      <div
+        className="lyrics-apple-backdrop-grain"
+        style={{ backgroundImage: `url("${APPLE_BACKDROP_GRAIN_DATA_URL}")` }}
+      />
     </div>
   )
 }
@@ -176,7 +195,13 @@ export default function AppleBackdrop({ coverSrc, coverWash, panelColor }: Apple
 /** 场景封面：读取缓存中的预模糊小图，未命中时异步生成；生成前先只显示 wash / 色团，不回退整屏 CSS blur */
 function BackdropCoverImage({ coverSrc }: { coverSrc: string | null }) {
   const [blurUrl, setBlurUrl] = useState<string | null>(() =>
-    coverSrc ? getCachedPreblurredCover(coverSrc, APPLE_BACKDROP_PREBLUR_PRESET) : null
+    coverSrc
+      ? getCachedPreblurredCover(
+          coverSrc,
+          APPLE_BACKDROP_PREBLUR_PRESET,
+          APPLE_BACKDROP_PREBLUR_OPTIONS
+        )
+      : null
   )
 
   useEffect(() => {
@@ -184,16 +209,22 @@ function BackdropCoverImage({ coverSrc }: { coverSrc: string | null }) {
       setBlurUrl(null)
       return
     }
-    const cached = getCachedPreblurredCover(coverSrc, APPLE_BACKDROP_PREBLUR_PRESET)
+    const cached = getCachedPreblurredCover(
+      coverSrc,
+      APPLE_BACKDROP_PREBLUR_PRESET,
+      APPLE_BACKDROP_PREBLUR_OPTIONS
+    )
     if (cached) {
       setBlurUrl(cached)
       return
     }
     let cancelled = false
     setBlurUrl(null)
-    void preblurCover(coverSrc, APPLE_BACKDROP_PREBLUR_PRESET).then((url) => {
-      if (!cancelled) setBlurUrl(url)
-    })
+    void preblurCover(coverSrc, APPLE_BACKDROP_PREBLUR_PRESET, APPLE_BACKDROP_PREBLUR_OPTIONS).then(
+      (url) => {
+        if (!cancelled) setBlurUrl(url)
+      }
+    )
     return () => {
       cancelled = true
     }

@@ -1,5 +1,7 @@
 import {
   memo,
+  useLayoutEffect,
+  useState,
   type CSSProperties,
   type MouseEventHandler,
   type RefObject,
@@ -14,6 +16,7 @@ import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 import {
   computeLyricTranslationFontSize,
   computeStyle3HeroFontSize,
+  estimateLyricUnits,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
   getLyricTranslationClampLines,
@@ -25,6 +28,35 @@ import { WildLyricsLine } from '@lyrics-wild'
 const CURRENT_LINE_SCALE = 1.25
 /** 正常歌词页当前行相对普通行的放大倍率：与上下歌词接近、只略大一点即可 */
 const NORMAL_CURRENT_LINE_SCALE = 1.18
+
+/**
+ * 歌词一 P4 行字号：按设计稿 1600×1000 的「普通句 35px / 当前句 43px」随面板宽度等比缩放，
+ * 再乘用户字号倍率；单句优先缩小到一行内显示（设计稿是 nowrap 单行），
+ * 只有极长句才允许降级换行，避免真实歌词里常见的长英文句把胶囊撑成两三行的大色块。
+ */
+function computeClassicP4Line(
+  text: string,
+  isCurrent: boolean,
+  viewportWidth: number,
+  lyricFontSize: number
+) {
+  const paneWidth = viewportWidth > 0 ? viewportWidth : 848
+  const fontScale = Math.max(0.6, lyricFontSize / 24)
+  const desiredIdle = Math.min(36, Math.max(19, paneWidth * 0.0413)) * fontScale
+  const desiredCurrent = Math.min(44, Math.max(24, paneWidth * 0.0507)) * fontScale
+  const listWidth = paneWidth * 0.888 // 列表左右 5.6% 留白
+  const available = Math.max(160, isCurrent ? listWidth - 58 : listWidth - 8)
+  const units = estimateLyricUnits(text)
+  const fit = available / (Math.max(units, 1) * (isCurrent ? 1.04 : 1.01))
+  const desired = isCurrent ? desiredCurrent : desiredIdle
+  if (fit < desired * 0.62) {
+    return {
+      fontSize: Math.max(15, Math.round(Math.min(desired * 0.7, Math.max(18, fit * 1.08)))),
+      wrap: true,
+    }
+  }
+  return { fontSize: Math.max(12, Math.round(Math.min(desired, fit))), wrap: false }
+}
 
 export type LyricsPaneVariant = 'normal' | 'classic' | 'windows' | 'flat-fx' | 'wild'
 
@@ -90,14 +122,34 @@ function LyricsPane({
   const winStyle = variant === 'windows' || fxStyle || wildStyle
   // 样式 2/3/4 的 hero 行跟随浏览焦点行；样式 1 / 主界面仍绑定播放行
   const heroIndex = winStyle ? focusLineIndex : lineIndex
+  // P4 行字号按右侧歌词面板实际宽度缩放：全屏切入时 useLyricsScroll 的视口宽度可能尚未回填，
+  // 这里直接量歌词容器宽度兜底，避免在 1200 宽窗口仍按 1600 设计的 848px 面板出 35px 字号而横向溢出。
+  const [classicPaneWidth, setClassicPaneWidth] = useState(0)
+  useLayoutEffect(() => {
+    if (variant !== 'classic') return
+    const el = lyricsContainerRef.current
+    if (!el) return
+    const update = () => {
+      const width = el.clientWidth
+      if (width > 0) setClassicPaneWidth((prev) => (prev === width ? prev : width))
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    if (typeof observer.observe !== 'function') return
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [variant, lyricsContainerRef, lyricLines.length, isLoading])
+  const classicViewportWidth =
+    classicPaneWidth ||
+    style2Viewport.width ||
+    (typeof window !== 'undefined' ? Math.max(320, Math.round(window.innerWidth * 0.51)) : 848)
   // 逐帧颜色由 LyricsView 根节点的 CSS 变量驱动，让本组件的 props 在颜色过渡期间保持稳定，
   // memo 才能真正阻断整棵歌词行列表重渲染；props 里的颜色仅作为变量缺失时的回退值。
   const accent = `var(--lyrics-accent, ${immersiveAccent})`
   const accentGlow = `var(--lyrics-accent-glow, ${immersiveAccentGlow})`
   const accentText = `var(--lyrics-accent-text, ${immersiveAccentText})`
-  const accent06 = `var(--lyrics-accent-06, ${colord(immersiveAccent).alpha(0.06).toRgbString()})`
   const accent09 = `var(--lyrics-accent-09, ${colord(immersiveAccent).alpha(0.09).toRgbString()})`
-  const accent10 = `var(--lyrics-accent-10, ${colord(immersiveAccent).alpha(0.1).toRgbString()})`
   const accent16 = `var(--lyrics-accent-16, ${colord(immersiveAccent).alpha(0.16).toRgbString()})`
   const accent24 = `var(--lyrics-accent-24, ${colord(immersiveAccent).alpha(0.24).toRgbString()})`
   const panel18 = `var(--lyrics-panel-18, ${colord(flatPalette.panel).alpha(0.18).toRgbString()})`
@@ -127,10 +179,14 @@ function LyricsPane({
             : undefined
           : immersive
             ? {
-                backgroundColor: 'rgba(255,255,255,0.035)',
-                backgroundImage: `radial-gradient(90% 70% at 92% 0%, ${accent10} 0%, transparent 56%), radial-gradient(70% 65% at 0% 100%, ${accent06} 0%, transparent 52%), linear-gradient(180deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.026) 100%)`,
-                borderColor: 'rgba(255,255,255,0.16)',
-                boxShadow: `inset 0 1px 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(255,255,255,0.08), 0 30px 72px -32px rgba(0,0,0,0.52), 0 0 84px -56px ${accentGlow}`,
+                // 歌词一 P4 玻璃面板（对齐设计稿 bg-a .lyrics-pane）：
+                // 深色半透明底压住后方光场，顶部左侧微亮边，让歌词和当前胶囊成为主角
+                backgroundColor: 'transparent',
+                backgroundImage:
+                  'radial-gradient(90% 70% at 92% 0%, rgba(114,223,242,0.055) 0%, transparent 56%), radial-gradient(70% 65% at 0% 100%, rgba(255,191,160,0.055) 0%, transparent 52%), linear-gradient(180deg, rgba(9,15,23,0.38) 0%, rgba(6,10,16,0.23) 100%)',
+                borderColor: 'rgba(255,255,255,0.14)',
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,255,255,0.44), inset 0 -1px 0 rgba(255,255,255,0.06), 0 30px 72px -32px rgba(0,0,0,0.52)',
               }
             : undefined
       }
@@ -157,34 +213,6 @@ function LyricsPane({
           />
         </div>
       )}
-      {immersive && !winStyle && (
-        <>
-          {/* 玻璃白细线：顶部回光 + 左侧专辑色光丝 */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-linear-to-r from-transparent via-white/60 to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-16 bottom-0 h-px bg-linear-to-r from-transparent to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-0 top-10 bottom-10 w-px"
-            style={{
-              background: `linear-gradient(to bottom, transparent, ${accent}, transparent)`,
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-0 top-14 h-28 w-[2px]"
-            style={{
-              background: `linear-gradient(to bottom, transparent, ${accent}, transparent)`,
-              boxShadow: `0 0 20px ${accentGlow}`,
-            }}
-          />
-        </>
-      )}
 
       <div
         ref={lyricsContainerRef}
@@ -196,7 +224,9 @@ function LyricsPane({
             : winStyle
               ? 'px-0'
               : immersive
-                ? 'px-4 sm:px-[4.5vw]'
+                ? variant === 'classic'
+                  ? 'px-0'
+                  : 'px-4 sm:px-[4.5vw]'
                 : 'px-4 sm:px-8'
         )}
         onWheel={handleWheel}
@@ -220,7 +250,9 @@ function LyricsPane({
                 : winStyle
                   ? 'lyrics-style2-fade'
                   : immersive
-                    ? 'lyrics-immersive-fade'
+                    ? variant === 'classic'
+                      ? 'lyrics-immersive-fade lyrics-p4-fade'
+                      : 'lyrics-immersive-fade'
                     : 'lyrics-normal-fade'
           )}
         >
@@ -302,7 +334,9 @@ function LyricsPane({
                       ? 'pl-3 pr-6 pt-6 pb-6 text-left sm:pl-5 sm:pr-14 sm:pt-8'
                       : 'px-4 py-8 text-center sm:pl-8 sm:pr-16 sm:py-10'
                     : immersive
-                      ? 'py-24 text-center'
+                      ? variant === 'classic'
+                        ? 'lyrics-p4-list py-24 text-center'
+                        : 'py-24 text-center'
                       : 'py-32 text-center'
               }
             >
@@ -312,7 +346,7 @@ function LyricsPane({
                 const translationClampLines = line.translation
                   ? getLyricTranslationClampLines(
                       line.translation,
-                      style2Viewport.width,
+                      variant === 'classic' ? classicViewportWidth : style2Viewport.width,
                       isCurrent ? 'hero' : 'idle'
                     )
                   : 0
@@ -320,6 +354,61 @@ function LyricsPane({
                   translationClampLines > 0 ? 'lyrics-translation-clamped' : undefined
                 const translationClampAttr = translationClampLines || undefined
                 const translationTitle = translationClampLines > 0 ? line.translation : undefined
+
+                // 歌词一 P4：对齐设计稿的歌词排版——普通句 35/当前句 43 随面板缩放、
+                // 单行 nowrap 优先自动缩放收进面板，当前句是轻玻璃胶囊（不整体放大），
+                // 不再沿用旧版大圆角 + 大内边距 + 自动换行的通用沉浸行。
+                if (variant === 'classic') {
+                  const { fontSize, wrap } = computeClassicP4Line(
+                    line.text,
+                    isCurrent,
+                    classicViewportWidth,
+                    lyricFontSize
+                  )
+                  return (
+                    <div
+                      key={`${line.time}-${index}`}
+                      data-time={line.time}
+                      data-line-index={index}
+                      ref={isCurrent ? currentLineRef : null}
+                      onClick={handleLyricClick}
+                      data-no-drag
+                      className={cn(
+                        'lyrics-p4-line',
+                        isCurrent ? 'is-current' : isPast ? 'is-past' : 'is-future'
+                      )}
+                      style={{ fontSize }}
+                    >
+                      <span
+                        className={cn(
+                          'lyrics-p4-line-inner',
+                          isCurrent && 'lg-lyric-capsule is-current',
+                          wrap && 'is-wrap'
+                        )}
+                      >
+                        <span className="lyrics-p4-line-text">{line.text}</span>
+                        {line.translation && (
+                          <span
+                            title={translationTitle}
+                            data-clamp-lines={translationClampAttr}
+                            className={cn(
+                              'lyrics-translation lyrics-p4-line-trans',
+                              translationClampedClass
+                            )}
+                            style={{
+                              fontSize: Math.max(
+                                isCurrent ? 12 : 11,
+                                Math.round(fontSize * (isCurrent ? 0.32 : 0.42))
+                              ),
+                            }}
+                          >
+                            {line.translation}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  )
+                }
 
                 // 样式2（flat-fx）：平面特效，正在播放的歌词是绝对核心；下方保留 7 句上下文填满舞台空白
                 if (fxStyle) {

@@ -82,7 +82,7 @@
   height: 120%;
   max-width: none;
   object-fit: cover;
-  /* 封面由 AppleBackdrop 预先烘焙成 192×108 模糊小图（饱和度 / 亮度已烘焙），
+  /* 封面由 AppleBackdrop 预先烘焙成 256×144 模糊 PNG（饱和度 / 亮度已烘焙），
      这里只做廉价放大与呼吸，避免整屏 CSS blur 被 WebView2 分块光栅化后出现拼接缝 */
   transform: scale(1.28);
   opacity: 0.78;
@@ -171,6 +171,16 @@
     );
 }
 
+/* 静态抖动颗粒层：打散大面积径向色团 / 色罩在 8bit 暗部产生的同心色带，不参与动画与合成混合 */
+.lyrics-apple-backdrop-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background-repeat: repeat;
+  background-size: 96px 96px;
+}
+
 .lyrics-apple-root[data-lyrics-playing='false']
   .lyrics-apple-backdrop
   [data-lyrics-cover-art='image'],
@@ -220,8 +230,9 @@
   cursor: pointer;
   -webkit-app-region: no-drag;
   /* 播放时保持原尺寸，暂停时常驻缩到 0.86。
-     放大/缩小只走单次阻尼弹簧缓动（linear()），悬停和按压用独立 scale 属性叠加，
-     不再使用多段过冲 keyframes，避免大封面上出现生硬的来回弹跳。 */
+     放大/缩小只走单次阻尼弹簧缓动（linear()）；悬停放大用独立 scale 属性叠加。
+     点击封面不再叠加 :active 的缩放回弹，避免按压反馈与播放/暂停弹簧叠加成
+     「松手先放大一下再缩小」的冲突；点击瞬间只由 transform 弹簧接管。 */
   --apple-cover-spring: linear(
     0,
     0.0523,
@@ -264,14 +275,6 @@
     transform 540ms var(--apple-cover-spring),
     scale 300ms var(--md-ease-gravity),
     box-shadow 360ms var(--md-ease-gravity);
-}
-
-.lyrics-apple-cover:active {
-  scale: 0.988;
-  transition:
-    transform 540ms var(--apple-cover-spring),
-    scale 110ms var(--md-ease-gravity),
-    box-shadow 110ms var(--md-ease-gravity);
 }
 
 .lyrics-apple-root[data-lyrics-playing='true'] .lyrics-apple-cover {

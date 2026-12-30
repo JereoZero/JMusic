@@ -26,12 +26,14 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-a')
     expect(css).toContain('@keyframes lyrics-apple-play-bounce-b')
     expect(css).toContain(".lyrics-apple-root[data-play-flash='a'] .lyrics-apple-play-glyph")
-    // 专辑封面不再走多段过冲 keyframes，改为单次阻尼弹簧 linear() + 独立 scale 悬停/按压过渡
+    // 专辑封面不再走多段过冲 keyframes，改为单次阻尼弹簧 linear() + 独立 scale 悬停过渡；
+    // 点击封面不再叠加 :active 缩放，避免松手回弹与播放/暂停弹簧打架
     expect(css).not.toContain('@keyframes lyrics-apple-cover-')
     expect(css).toContain('--apple-cover-spring: linear(')
     expect(css).toContain('transform 540ms var(--apple-cover-spring)')
     expect(css).toMatch(/\.lyrics-apple-cover:hover \{[^}]*scale: 1\.012;/)
-    expect(css).toMatch(/\.lyrics-apple-cover:active \{[^}]*scale: 0\.988;/)
+    expect(css).not.toMatch(/\.lyrics-apple-cover:active\s*\{/)
+    expect(css).not.toMatch(/\.lyrics-apple-cover:active[^{]*\{[^}]*scale:/)
     // 暂停态常驻缩小到 0.86，播放态回到 1
     expect(css).toMatch(
       /\.lyrics-apple-root\[data-lyrics-playing='false'\] \.lyrics-apple-cover \{[^}]*transform: scale\(0\.86\);/

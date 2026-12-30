@@ -534,23 +534,13 @@ html.platform-macos [data-lyrics-style='classic'] .lg-glass-soft {
 .lg-lyric-capsule {
   position: relative;
   background-color: transparent;
-  backdrop-filter: blur(16px) saturate(150%) brightness(1.02);
-  -webkit-backdrop-filter: blur(16px) saturate(150%) brightness(1.02);
+  -webkit-backdrop-filter: blur(18px) saturate(148%);
+  backdrop-filter: blur(18px) saturate(148%);
 }
 
+/* 胶囊自身的高光渐变已由 .lyrics-p4-line.is-current 精确控制，旧版叠加白层会发灰，停用 */
 .lg-lyric-capsule::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.055) 0%,
-    transparent 30%,
-    transparent 80%,
-    rgba(255, 255, 255, 0.025) 100%
-  );
-  pointer-events: none;
+  content: none;
 }
 
 .lg-cover-sheen {

@@ -64,19 +64,32 @@ export interface LyricsClassicImmersiveProps {
  */
 const P4_FIELD_CROSSFADE_MS = 900
 const P4_COVER_CROSSFADE_MS = 560
-const P4_FIELD_WARM = '#ffbe9b'
 const P4_FIELD_DEFAULT_ACCENT = '#7acbe8'
 
 interface P4FieldPalette {
   accent: string
   warm: string
+  /** 左上主侧光：设计稿中青/紫轨用暖侧光，蓝轨改用浅蓝侧光，避免蓝底叠暖桃发脏 */
+  key: string
+  /** 深色底光：用于底部光池与深色渐变底，避免整屏被亮强调色洗成一片 */
+  deep: string
 }
 
+/**
+ * 对齐设计稿 bg-a 的三组色板关系：
+ * - 冷光保持高饱和的专辑色相（紫/蓝/青分别对应设计稿 track2/3/1 的亮度）；
+ * - 底部光池与渐变底用同色相的深色，而不是亮色叠加，保证画面底部与边角足够深；
+ * - 暖光按冷光色相配对：紫配暖橙、青配暖桃；蓝轨按设计稿 track3 改用浅蓝主侧光 + 暖杏底光，
+ *   避免蓝底顶部覆盖大面积暖桃发灰。
+ */
 function buildP4FieldPalette(input?: string): P4FieldPalette {
   let base = colord(input ?? P4_FIELD_DEFAULT_ACCENT)
   if (!base.isValid()) base = colord(P4_FIELD_DEFAULT_ACCENT)
-  if (base.toHsl().s < 8) base = colord(P4_FIELD_DEFAULT_ACCENT)
-  const hsl = base.toHsl()
+  let hsl = base.toHsl()
+  if (hsl.s < 8) {
+    base = colord(P4_FIELD_DEFAULT_ACCENT)
+    hsl = base.toHsl()
+  }
   let glowHue = hsl.h
   if (glowHue < 85 || glowHue >= 315) {
     // 暖色封面用蓝紫冷光做对比，避免整屏只剩同色系
@@ -84,12 +97,21 @@ function buildP4FieldPalette(input?: string): P4FieldPalette {
   } else if (glowHue < 160) {
     glowHue = (glowHue + 35) % 360
   }
+  const isViolet = glowHue >= 245 && glowHue < 315
+  const isBlue = glowHue >= 200 && glowHue < 245
   const accent = colord({
     h: glowHue,
-    s: Math.min(78, Math.max(58, hsl.s)),
-    l: Math.min(74, Math.max(62, hsl.l)),
+    s: isViolet ? 96 : isBlue ? 94 : Math.min(88, Math.max(78, hsl.s)),
+    l: isViolet ? 80 : isBlue ? 70 : 68,
   }).toHex()
-  return { accent, warm: P4_FIELD_WARM }
+  const deep = colord({
+    h: glowHue,
+    s: isViolet ? 46 : isBlue ? 68 : Math.min(68, Math.max(54, hsl.s * 0.85)),
+    l: isViolet ? 34 : 29,
+  }).toHex()
+  const warm = isViolet ? '#ffaa69' : isBlue ? '#ffd0aa' : '#ffba96'
+  const key = isBlue ? '#82c6ff' : warm
+  return { accent, warm, key, deep }
 }
 
 /** 沉浸歌词 · 样式 1（P4 光场主控前置：封面 / 标题信息 / 大播放主控 / 进度与时间收尾 + 右侧歌词） */
@@ -129,8 +151,16 @@ export default function LyricsClassicImmersive({
   )
   const fieldAccentColor = fieldPalette.accent
   const fieldWarmColor = fieldPalette.warm
+  const fieldKeyColor = fieldPalette.key
+  const fieldDeepColor = fieldPalette.deep
   const [fieldLayers, setFieldLayers] = useState<Array<P4FieldPalette & { id: number }>>(() => [
-    { id: 0, accent: fieldAccentColor, warm: fieldWarmColor },
+    {
+      id: 0,
+      accent: fieldAccentColor,
+      warm: fieldWarmColor,
+      key: fieldKeyColor,
+      deep: fieldDeepColor,
+    },
   ])
   const fieldLayerIdRef = useRef(1)
 
@@ -138,11 +168,24 @@ export default function LyricsClassicImmersive({
   useLayoutEffect(() => {
     setFieldLayers((prev) => {
       const active = prev[prev.length - 1]
-      if (active.accent === fieldAccentColor && active.warm === fieldWarmColor) return prev
-      const next = { id: fieldLayerIdRef.current++, accent: fieldAccentColor, warm: fieldWarmColor }
+      if (
+        active.accent === fieldAccentColor &&
+        active.warm === fieldWarmColor &&
+        active.key === fieldKeyColor &&
+        active.deep === fieldDeepColor
+      ) {
+        return prev
+      }
+      const next = {
+        id: fieldLayerIdRef.current++,
+        accent: fieldAccentColor,
+        warm: fieldWarmColor,
+        key: fieldKeyColor,
+        deep: fieldDeepColor,
+      }
       return [...prev.slice(-1), next]
     })
-  }, [fieldAccentColor, fieldWarmColor])
+  }, [fieldAccentColor, fieldWarmColor, fieldKeyColor, fieldDeepColor])
 
   useEffect(() => {
     if (fieldLayers.length <= 1) return
@@ -212,6 +255,8 @@ export default function LyricsClassicImmersive({
                 {
                   '--p4-accent': layer.accent,
                   '--p4-warm': layer.warm,
+                  '--p4-key': layer.key,
+                  '--p4-deep': layer.deep,
                 } as CSSProperties
               }
             >
@@ -223,7 +268,7 @@ export default function LyricsClassicImmersive({
         })}
       </div>
 
-      {/* 2. 克制的建筑线条 + 胶片颗粒：两道远景弧线 + 一道斜向细光 */}
+      {/* 2. 克制的建筑线条 + 胶片颗粒：两道远景弧线 + 颗粒（对齐设计稿 bg-a） */}
       <div
         aria-hidden="true"
         className="lyrics-classic-field-arc pointer-events-none absolute rounded-full"
@@ -231,10 +276,6 @@ export default function LyricsClassicImmersive({
       <div
         aria-hidden="true"
         className="lyrics-classic-field-arc lyrics-classic-field-arc-2 pointer-events-none absolute rounded-full"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute right-[24vw] -top-[12%] h-[128%] w-px rotate-[20deg] bg-linear-to-b from-transparent via-white/[0.12] to-transparent"
       />
       <div aria-hidden="true" className="lyrics-grain pointer-events-none absolute inset-0" />
 
@@ -267,13 +308,13 @@ export default function LyricsClassicImmersive({
       <div className="lyrics-classic-layout relative z-10 flex h-full items-center">
         <div className="lyrics-classic-stage flex shrink-0 flex-col items-center justify-center">
           <div className="lyrics-classic-cover relative shrink-0">
-            {/* 封面背后的专辑色光晕 */}
+            {/* 封面背后的光晕（对齐设计稿 bg-a：内圈暖、外圈冷，随专辑强调色缓变） */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-[-28%] rounded-full"
+              className="pointer-events-none absolute inset-[-16%] rounded-full"
               style={{
-                background: `radial-gradient(circle, ${accentGlow} 0%, transparent 62%)`,
-                opacity: 0.66,
+                background: `radial-gradient(circle, rgba(255,186,152,0.46) 0%, ${accentGlow} 40%, transparent 68%)`,
+                opacity: 0.75,
               }}
             />
 

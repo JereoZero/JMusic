@@ -385,6 +385,139 @@
   flex: 1 1 0%;
 }
 
+/* P4 右侧歌词玻璃面板（对齐设计稿 bg-a .lyrics-pane）：深色半透明底 + 细腻边线，避免旧版高亮玻璃发白 */
+[data-lyrics-style='classic'] .lyrics-immersive-panel.lg-glass {
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+}
+
+html.platform-macos [data-lyrics-style='classic'] .lyrics-immersive-panel.lg-glass {
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+[data-lyrics-style='classic'] .lyrics-immersive-panel.lg-glass::before {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.08) 18%,
+    transparent 42%,
+    transparent 74%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  opacity: 0.6;
+}
+
+[data-lyrics-style='classic'] .lyrics-p4-fade {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 12%,
+    #000 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 86%, transparent 100%);
+}
+
+/* P4 歌词排版（对齐设计稿 .lyrics-list / .lyric-line / .capsule） */
+.lyrics-p4-list {
+  padding-inline: 5.6%;
+}
+
+.lyrics-p4-line {
+  position: relative;
+  margin: 4px 0;
+  color: rgba(255, 255, 255, 0.62);
+  font-weight: 500;
+  line-height: 1.38;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: color 320ms ease;
+}
+
+.lyrics-p4-line.is-past {
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.lyrics-p4-line.is-future:hover {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.lyrics-p4-line.is-current {
+  margin: 6px 0;
+}
+
+.lyrics-p4-line-inner {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 24px;
+  color: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  vertical-align: top;
+  transition:
+    color 320ms ease,
+    background-color 420ms ease,
+    border-color 420ms ease,
+    box-shadow 420ms ease;
+}
+
+.lyrics-p4-line-inner.is-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lyrics-p4-line.is-current .lyrics-p4-line-inner {
+  padding: 9px 26px 11px;
+  color: #fff;
+  font-weight: 680;
+  border-color: rgba(255, 255, 255, 0.2);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.115) 0%,
+      rgba(255, 255, 255, 0.04) 48%,
+      rgba(255, 255, 255, 0.065) 100%
+    ),
+    color-mix(in srgb, var(--lyrics-accent, #ffffff) 10%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 12px 30px -24px rgba(0, 0, 0, 0.55),
+    0 0 24px -16px var(--lyrics-accent-glow);
+  text-shadow:
+    0 1px 12px rgba(0, 0, 0, 0.22),
+    0 0 20px var(--lyrics-accent-glow);
+  -webkit-backdrop-filter: blur(18px) saturate(148%);
+  backdrop-filter: blur(18px) saturate(148%);
+}
+
+.lyrics-p4-line-text {
+  display: block;
+  white-space: nowrap;
+}
+
+.lyrics-p4-line-inner.is-wrap .lyrics-p4-line-text {
+  white-space: normal;
+}
+
+.lyrics-p4-line-trans {
+  display: block;
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.36);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  white-space: normal;
+}
+
+.lyrics-p4-line.is-current .lyrics-p4-line-trans {
+  margin-top: 3px;
+  color: rgba(255, 255, 255, 0.56);
+}
+
 /* P4 光场背景（对齐设计稿 bg-a）：暖色侧光 + 专辑强调色冷光 + 深色底 + 柔光纱幕。
    切歌换色时旧层留底，新层 900ms 透明度淡入，不做逐帧大面积渐变重绘。 */
 .lyrics-classic-field-stack {
@@ -395,9 +528,9 @@
   background:
     radial-gradient(
       58% 86% at 13% 32%,
-      color-mix(in srgb, var(--p4-warm) 56%, transparent) 0%,
-      color-mix(in srgb, var(--p4-warm) 24%, transparent) 30%,
-      color-mix(in srgb, var(--p4-warm) 5%, transparent) 54%,
+      color-mix(in srgb, var(--p4-key, var(--p4-warm)) 56%, transparent) 0%,
+      color-mix(in srgb, var(--p4-key, var(--p4-warm)) 24%, transparent) 30%,
+      color-mix(in srgb, var(--p4-key, var(--p4-warm)) 5%, transparent) 54%,
       transparent 70%
     ),
     radial-gradient(
@@ -408,13 +541,13 @@
     ),
     radial-gradient(
       80% 66% at 18% 104%,
-      color-mix(in srgb, var(--p4-accent) 36%, transparent) 0%,
+      color-mix(in srgb, var(--p4-deep) 38%, transparent) 0%,
       transparent 70%
     ),
     linear-gradient(
       128deg,
-      color-mix(in srgb, var(--p4-accent) 16%, #070d15) 0%,
-      color-mix(in srgb, var(--p4-accent) 9%, #050a10) 48%,
+      color-mix(in srgb, var(--p4-deep) 22%, #070d15) 0%,
+      color-mix(in srgb, var(--p4-deep) 14%, #050a10) 48%,
       #03060b 100%
     );
 }

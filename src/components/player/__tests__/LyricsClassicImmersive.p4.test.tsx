@@ -37,13 +37,39 @@ describe('歌词一 P4 光场背景与切歌过渡', () => {
     await waitFor(() => {
       const field = container.querySelector('[data-p4-field-layer="active"]') as HTMLElement
       expect(field).toBeInTheDocument()
-      expect(field.style.getPropertyValue('--p4-warm')).toBe('#ffbe9b')
-      // 暖色封面会转成冷色对比光，避免整屏停留在封面同色系
+      // 暖色封面（#ff5a36）转到蓝青冷光，暖光配暖杏，左上主侧光沿用暖色
+      expect(field.style.getPropertyValue('--p4-warm')).toBe('#ffd0aa')
+      // 蓝轨左上主侧光按设计稿 track3 改用浅蓝，而不是暖桃
+      expect(field.style.getPropertyValue('--p4-key')).toBe('#82c6ff')
       expect(field.style.getPropertyValue('--p4-accent')).not.toBe('#ff5a36')
+      // 底部光池与渐变底使用同色相深色，避免整屏被亮色洗成一片
+      expect(field.style.getPropertyValue('--p4-deep')).toMatch(/^#[0-9a-f]{6}$/)
     })
     expect(container.querySelector('.lyrics-immersive-bg-preblur')).toBeNull()
     expect(container.querySelector('.lyrics-immersive-bg')).toBeNull()
     expect(container.querySelector('.lg-liquid-scene')).toBeNull()
+  })
+
+  it('紫色冷光配暖橙侧光，色板关系对齐设计稿 track2', async () => {
+    const { container } = render(<LyricsClassicImmersive {...baseProps} fieldAccent="#9a6ad4" />)
+    await waitFor(() => {
+      const field = container.querySelector('[data-p4-field-layer="active"]') as HTMLElement
+      expect(field.style.getPropertyValue('--p4-warm')).toBe('#ffaa69')
+      expect(field.style.getPropertyValue('--p4-key')).toBe('#ffaa69')
+      expect(field.style.getPropertyValue('--p4-accent')).toBe('#c79bfd')
+      expect(field.style.getPropertyValue('--p4-deep')).toMatch(/^#[0-9a-f]{6}$/)
+    })
+  })
+
+  it('蓝色冷光配浅蓝主侧光与暖杏底光，色板关系对齐设计稿 track3', async () => {
+    const { container } = render(<LyricsClassicImmersive {...baseProps} fieldAccent="#4a90e2" />)
+    await waitFor(() => {
+      const field = container.querySelector('[data-p4-field-layer="active"]') as HTMLElement
+      expect(field.style.getPropertyValue('--p4-warm')).toBe('#ffd0aa')
+      expect(field.style.getPropertyValue('--p4-key')).toBe('#82c6ff')
+      expect(field.style.getPropertyValue('--p4-accent')).toMatch(/^#[0-9a-f]{6}$/)
+      expect(field.style.getPropertyValue('--p4-deep')).toMatch(/^#[0-9a-f]{6}$/)
+    })
   })
 
   it('切歌换光场时保留旧背景在底层，新背景叠在上层淡入，不硬切', async () => {
