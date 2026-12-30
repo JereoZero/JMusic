@@ -1204,6 +1204,12 @@ describe('LyricsView', () => {
 
       const overlay = document.querySelector('[data-lyrics-cover-morph="enter"]') as HTMLElement
       expect(overlay).not.toBeNull()
+      // 覆盖层按目标 280px 大尺寸布局，从 0.17 倍缩小态反放到 1 倍，避免 48px 小层被放大发糊
+      expect(overlay.style.left).toBe('200px')
+      expect(overlay.style.top).toBe('120px')
+      expect(overlay.style.width).toBe('280px')
+      expect(overlay.style.height).toBe('280px')
+      expect(overlay.style.borderRadius).toBe('24px')
       const normalCover = document.querySelector('[data-lyrics-normal-cover]') as HTMLElement
       expect(normalCover).toHaveClass('motion-cover-hidden')
       expect(animations).toHaveLength(1)
@@ -1212,9 +1218,12 @@ describe('LyricsView', () => {
         Array<Record<string, string>>,
         { duration: number; easing: string; fill: string },
       ]
-      expect(frames[1].transform).toContain('translate3d(180px, -520px, 0)')
-      expect(frames[1].transform).toContain('scale(5.8333, 5.8333)')
-      expect(frames[1].borderRadius).toBe('4.114px')
+      expect(frames[0].transform).toContain('translate3d(-180px, 520px, 0)')
+      expect(frames[0].transform).toContain('scale(0.1714, 0.1714)')
+      expect(frames[0].borderRadius).toBe('70px')
+      expect(frames[1].transform).toContain('translate3d(0px, 0px, 0)')
+      expect(frames[1].transform).toContain('scale(1, 1)')
+      expect(frames[1].borderRadius).toBe('24px')
       expect(options).toMatchObject({
         duration: 420,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',

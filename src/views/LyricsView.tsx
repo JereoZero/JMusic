@@ -60,19 +60,14 @@ import { useLyricsLines } from '../hooks/useLyricsLines'
 import { useLyricsScroll } from '../hooks/useLyricsScroll'
 import { playNextWithFeedback, playPrevWithFeedback } from '../utils/playbackFeedback'
 import { toggleSongLike } from '../utils/songActions'
-import {
-  canUseCoverMorph,
-  compensateScaledRadius,
-  computeCoverMorph,
-  shouldAnimateDetailMotion,
-  toRectLike,
-  type RectLike,
-} from '../utils/coverMorph'
+import { canUseCoverMorph, shouldAnimateDetailMotion, toRectLike } from '../utils/coverMorph'
 import {
   consumeLyricsEntryOrigin,
   LYRICS_PLAYERBAR_COVER_SELECTOR,
   LYRICS_VIEW_MOTION,
+  planLyricsCoverMorph,
   resolveLyricsBorderRadius,
+  type LyricsCoverMorphState,
 } from '../utils/lyricsEntryMotion'
 
 /** 样式 2（flat-fx）场景底色 / 当前句滚动也走短过渡，避免切歌时整屏背景被拉长 */
@@ -93,14 +88,6 @@ interface LyricsViewProps {
   immersiveExitLabel?: string
   /** immersiveExitMode='close' 时覆盖退出按钮 aria-label */
   immersiveExitAriaLabel?: string
-}
-
-interface LyricsCoverMorphState {
-  direction: 'enter' | 'leave'
-  from: RectLike
-  to: RectLike
-  fromBorderRadius: string
-  toBorderRadius: string
 }
 
 export default function LyricsView({
@@ -512,22 +499,12 @@ export default function LyricsView({
       return
     }
     const isEnter = morph.direction === 'enter'
-    const metrics = computeCoverMorph(morph.from, morph.to)
     const duration = isEnter ? LYRICS_VIEW_MOTION.cover.enterMs : LYRICS_VIEW_MOTION.cover.leaveMs
     const easing = isEnter
       ? LYRICS_VIEW_MOTION.cover.enterEasing
       : LYRICS_VIEW_MOTION.cover.leaveEasing
-    const round = (value: number) => Number(value.toFixed(4))
-    const frames: Keyframe[] = [
-      {
-        transform: 'translate3d(0px, 0px, 0) scale(1, 1)',
-        borderRadius: morph.fromBorderRadius,
-      },
-      {
-        transform: `translate3d(${round(metrics.dx)}px, ${round(metrics.dy)}px, 0) scale(${round(metrics.scaleX)}, ${round(metrics.scaleY)})`,
-        borderRadius: compensateScaledRadius(morph.toBorderRadius, metrics.scaleX),
-      },
-    ]
+    // 覆盖层按起止矩形中较大的尺寸布局，放大/缩小始终 <=1 倍，避免 48px 小层被 scale 放大发糊
+    const frames: Keyframe[] = planLyricsCoverMorph(morph).frames.map((frame) => ({ ...frame }))
 
     let finished = false
     let fallbackTimer = 0
@@ -1080,30 +1057,33 @@ export default function LyricsView({
 
   const coverMorphPortal =
     coverMorph && typeof document !== 'undefined'
-      ? createPortal(
-          <div
-            ref={morphOverlayRef}
-            aria-hidden="true"
-            data-lyrics-cover-morph={coverMorph.direction}
-            className="lyrics-cover-morph"
-            style={{
-              left: coverMorph.from.left,
-              top: coverMorph.from.top,
-              width: coverMorph.from.width,
-              height: coverMorph.from.height,
-              borderRadius: coverMorph.fromBorderRadius,
-            }}
-          >
-            <LyricsCoverArt
-              coverSrc={coverSrc}
-              title={meta.title}
-              imageClassName="absolute inset-0 h-full w-full object-cover"
-              placeholderIconClassName="w-3/5 h-3/5 text-zinc-700"
-              disableFade
-            />
-          </div>,
-          document.body
-        )
+      ? (() => {
+          const plan = planLyricsCoverMorph(coverMorph)
+          return createPortal(
+            <div
+              ref={morphOverlayRef}
+              aria-hidden="true"
+              data-lyrics-cover-morph={coverMorph.direction}
+              className="lyrics-cover-morph"
+              style={{
+                left: plan.layout.left,
+                top: plan.layout.top,
+                width: plan.layout.width,
+                height: plan.layout.height,
+                borderRadius: plan.layoutBorderRadius,
+              }}
+            >
+              <LyricsCoverArt
+                coverSrc={coverSrc}
+                title={meta.title}
+                imageClassName="absolute inset-0 h-full w-full object-cover"
+                placeholderIconClassName="w-3/5 h-3/5 text-zinc-700"
+                disableFade
+              />
+            </div>,
+            document.body
+          )
+        })()
       : null
 
   return (
