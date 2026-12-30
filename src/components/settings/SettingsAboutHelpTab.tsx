@@ -8,13 +8,15 @@ interface SettingsAboutHelpTabProps extends SettingsUpdatesTabProps {
   libraryPromptItems: readonly LibraryPromptItem[]
   copiedLibraryPromptId: LibraryPromptItem['id'] | null
   handleCopyLibraryPrompt: (item: LibraryPromptItem) => void
+  onShowShortcuts?: () => void
 }
 
-/** 关于与帮助：常用提示词 → 关于 → 软件更新/数据保护/版本历史 → 使用指南 */
+/** 关于与帮助：常用提示词 → 关于 → 软件更新/数据保护/版本历史 → 使用指南与快捷键 */
 export default function SettingsAboutHelpTab({
   libraryPromptItems,
   copiedLibraryPromptId,
   handleCopyLibraryPrompt,
+  onShowShortcuts,
   ...updateProps
 }: SettingsAboutHelpTabProps) {
   return (
@@ -27,7 +29,7 @@ export default function SettingsAboutHelpTab({
       />
       <SettingsAboutCard primaryColor={updateProps.primaryColor} />
       <SettingsUpdatesTab {...updateProps} />
-      <SettingsGuideTab primaryColor={updateProps.primaryColor} />
+      <SettingsGuideTab primaryColor={updateProps.primaryColor} onShowShortcuts={onShowShortcuts} />
     </>
   )
 }

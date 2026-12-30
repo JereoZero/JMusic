@@ -189,9 +189,13 @@ export default function BackgroundSettingsCard() {
         <div className="grid grid-cols-2 gap-3">{visibleOptions.map(renderCard)}</div>
 
         {IS_PRO_EDITION && (
-          <div className="mt-4 space-y-2.5 border-t border-white/[0.065] pt-4">
-            <p className="text-[12.5px] font-medium text-zinc-200">液态玻璃质感（Pre-Alpha）</p>
-            <p className="text-[11px] leading-relaxed text-zinc-500">只影响控件光感，不改背景</p>
+          <div className="mt-4 flex items-center justify-between gap-4 border-t border-white/[0.065] pt-4">
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium text-zinc-200">液态玻璃质感（Pre-Alpha）</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
+                只影响控件光感，不改背景
+              </p>
+            </div>
             <button
               type="button"
               role="switch"

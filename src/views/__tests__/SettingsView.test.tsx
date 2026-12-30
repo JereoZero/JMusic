@@ -618,6 +618,18 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(card.textContent).toContain('了解软件功能')
     // 栏位始终存在，不依赖是否首次启动
     expect(card.querySelector('[data-library-prompt-tab]')?.textContent).toBe('初次使用')
+    // 两个提示词横向并排，修复曲库的复制按钮为主操作
+    expect(card.querySelector('[data-library-prompt-grid]')).toHaveClass('grid-cols-2')
+    expect(screen.getByRole('button', { name: '复制修复曲库提示词' })).toHaveClass('font-semibold')
+    expect(screen.getByRole('button', { name: '复制修复曲库提示词' })).toHaveTextContent(
+      '复制给 AI 修复'
+    )
+    expect(screen.getByRole('button', { name: '复制了解软件功能提示词' })).toHaveClass(
+      'font-medium'
+    )
+    expect(screen.getByRole('button', { name: '复制了解软件功能提示词' })).toHaveTextContent(
+      '复制给 AI 了解功能'
+    )
 
     fireEvent.click(screen.getByRole('button', { name: '复制修复曲库提示词' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
@@ -986,9 +998,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(localStorage.getItem('jlocal-language')).toBe('zh')
   })
 
-  it('通用页提供快捷键设置入口，点击后打开快捷键帮助', async () => {
+  it('关于与帮助页提供快捷键入口，通用页不再显示，点击后打开快捷键帮助', async () => {
     const onShowShortcuts = vi.fn()
     render(<SettingsView onShowShortcuts={onShowShortcuts} />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: '查看快捷键' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '关于与帮助' }))
     const btn = await screen.findByRole('button', { name: '查看快捷键' })
     fireEvent.click(btn)
     expect(onShowShortcuts).toHaveBeenCalledTimes(1)

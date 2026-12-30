@@ -74,7 +74,7 @@ export default function SettingsMaintenanceCard({
           />
         </SettingsInfoRow>
         <SettingsInfoRow title="曲库备份 / 恢复" description="导出或恢复曲库数据" align="start">
-          <div className="flex flex-wrap items-center justify-start gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={() => void handleExportBackup()}
@@ -224,7 +224,7 @@ export default function SettingsMaintenanceCard({
           }
           align="start"
         >
-          <div className="flex flex-wrap items-center justify-start gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
             {missingSongs !== null && missingSongs.length > 0 && (
               <button
                 type="button"

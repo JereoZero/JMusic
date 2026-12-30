@@ -15,7 +15,7 @@ export default function UiScaleSection() {
       description={`整体缩放界面元素（当前 ${UI_SCALE_CONFIG[uiScale].label}）`}
       align="center"
     >
-      <div className="flex flex-wrap items-center justify-start gap-2.5">
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
         {UI_SCALE_ORDER.map((id, index) => {
           const cfg = UI_SCALE_CONFIG[id]
           const isSelected = uiScale === id

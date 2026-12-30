@@ -1,12 +1,21 @@
 import { useState } from 'react'
-import { BookOpen } from 'lucide-react'
+import { BookOpen, Keyboard } from 'lucide-react'
 import { GUIDE_SECTIONS } from '../../config/settingsGuide'
-import { MOD_KEY_LABEL } from '../../utils/platform'
 import { cn } from '../../utils/cn'
-import { SettingsCardHeader, SettingsPanel } from './SettingsContent'
-import { s1SegmentButtonClass, s1SegmentedClass } from './settingsContentClasses'
+import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
+import {
+  s1ButtonSecondaryClass,
+  s1SegmentButtonClass,
+  s1SegmentedClass,
+} from './settingsContentClasses'
 
-export default function SettingsGuideTab({ primaryColor }: { primaryColor: string }) {
+export default function SettingsGuideTab({
+  primaryColor,
+  onShowShortcuts,
+}: {
+  primaryColor: string
+  onShowShortcuts?: () => void
+}) {
   const [activeTitle, setActiveTitle] = useState(GUIDE_SECTIONS[0]?.title ?? '基础使用')
   const section = GUIDE_SECTIONS.find((item) => item.title === activeTitle) ?? GUIDE_SECTIONS[0]
 
@@ -57,9 +66,20 @@ export default function SettingsGuideTab({ primaryColor }: { primaryColor: strin
           ))}
         </ul>
 
-        <p className="mt-4 border-t border-white/[0.07] pt-3.5 text-[11.5px] text-zinc-600">
-          {`完整的键盘快捷键：按 ${MOD_KEY_LABEL} / 打开快捷键帮助。`}
-        </p>
+        <div className="mt-4 border-t border-white/[0.07] pt-4">
+          <SettingsRows>
+            <SettingsInfoRow title="键盘快捷键">
+              <button
+                type="button"
+                onClick={() => onShowShortcuts?.()}
+                className={s1ButtonSecondaryClass}
+              >
+                <Keyboard size={15} />
+                查看快捷键
+              </button>
+            </SettingsInfoRow>
+          </SettingsRows>
+        </div>
       </div>
     </SettingsPanel>
   )

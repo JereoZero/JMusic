@@ -488,7 +488,7 @@ export default function ThemeColorSection() {
     <>
       {/* 主题色：与外层卡片标题合并展示，只保留行内容与取色浮层 */}
       <SettingsInfoRow title="主题色" description="随专辑或自选颜色">
-        <div className="flex flex-wrap items-center justify-start gap-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
           {/* 随专辑：默认主题，排在第一位 */}
           <Tooltip label={ADAPTIVE_THEME_HINT} side="bottom" align="left">
             {(() => {

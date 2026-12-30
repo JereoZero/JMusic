@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Keyboard, Library, SlidersHorizontal, Wrench } from 'lucide-react'
+import { ChevronDown, Library, SlidersHorizontal, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '../../utils/cn'
 import type { useUpdateCheck } from '../../hooks'
@@ -49,7 +49,6 @@ export interface SettingsGeneralTabProps {
   updateError: ReturnType<typeof useUpdateCheck>['error']
   checkUpdate: ReturnType<typeof useUpdateCheck>['checkUpdate']
   clearUpdateInfo: ReturnType<typeof useUpdateCheck>['clearUpdateInfo']
-  onShowShortcuts?: () => void
   setLanguage: (language: 'zh' | 'en') => void
   handleRemoveSecondaryFolder: (index: number) => void
   handleSelectPrimaryFolder: () => void
@@ -96,7 +95,6 @@ export default function SettingsGeneralTab({
   restoreSecondaries,
   missingSongs,
   missingBusy,
-  onShowShortcuts,
   setLanguage,
   handleRemoveSecondaryFolder,
   handleSelectPrimaryFolder,
@@ -185,18 +183,6 @@ export default function SettingsGeneralTab({
               </div>
             </SettingsInfoRow>
 
-            {/* 快捷键：从主界面侧栏移入设置，作为设置里的一个入口 */}
-            <SettingsInfoRow title="键盘快捷键">
-              <button
-                type="button"
-                onClick={() => onShowShortcuts?.()}
-                className={s1ButtonSecondaryClass}
-              >
-                <Keyboard size={15} />
-                查看快捷键
-              </button>
-            </SettingsInfoRow>
-
             {/* 系统集成：托盘 / 开机自启 */}
             <SettingsInfoRow title="关闭窗口时最小化到托盘" description="关闭后继续在托盘运行">
               <ToggleSwitch
@@ -222,31 +208,36 @@ export default function SettingsGeneralTab({
 
       <SettingsPanel>
         <div data-testid="settings-advanced-maintenance-card">
-          <button
-            type="button"
-            aria-expanded={advancedOpen}
-            onClick={() => setAdvancedOpen((open) => !open)}
-            className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex w-full items-center justify-between gap-3 text-left"
-          >
-            <span className="flex min-w-0 items-center gap-2.5">
-              <Wrench size={19} className="shrink-0 text-[color:var(--primary-color)]" />
-              <span className="min-w-0">
-                <span className="block text-[15px] font-semibold leading-tight tracking-[0.005em] text-white">
-                  高级维护
-                </span>
-                <span className="mt-1 block text-[11.5px] font-normal text-zinc-500">
-                  自动监听、备份与清理
-                </span>
+          <div className="flex items-center gap-2.5">
+            <Wrench size={19} className="shrink-0 text-[color:var(--primary-color)]" />
+            <span className="min-w-0">
+              <span className="block text-[15px] font-semibold leading-tight tracking-[0.005em] text-white">
+                高级维护
+              </span>
+              <span className="mt-1 block text-[11.5px] font-normal text-zinc-500">
+                自动监听、备份与清理
               </span>
             </span>
-            <ChevronDown
-              size={18}
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              aria-label={advancedOpen ? '收起高级维护' : '展开高级维护'}
+              onClick={() => setAdvancedOpen((open) => !open)}
               className={cn(
-                'shrink-0 text-zinc-500 transition-transform duration-200',
-                advancedOpen && 'rotate-180'
+                s1ButtonSecondaryClass,
+                'ml-auto h-8 px-3 text-[12px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]'
               )}
-            />
-          </button>
+            >
+              {advancedOpen ? '收起' : '展开'}
+              <ChevronDown
+                size={15}
+                className={cn(
+                  'text-zinc-500 transition-transform duration-200',
+                  advancedOpen && 'rotate-180'
+                )}
+              />
+            </button>
+          </div>
 
           {advancedOpen && (
             <SettingsMaintenanceCard

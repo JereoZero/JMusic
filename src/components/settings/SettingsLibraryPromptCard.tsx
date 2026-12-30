@@ -1,8 +1,9 @@
 import { Check, Copy, Sparkles } from 'lucide-react'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
+import { getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
-import { SettingsCardHeader, SettingsPanel, SettingsRows, SettingsInfoRow } from './SettingsContent'
-import { s1ButtonSecondaryClass } from './settingsContentClasses'
+import { SettingsCardHeader, SettingsPanel, SettingsInfoRow } from './SettingsContent'
+import { s1ButtonPrimaryClass, s1ButtonSecondaryClass } from './settingsContentClasses'
 
 interface SettingsLibraryPromptCardProps {
   primaryColor: string
@@ -38,33 +39,47 @@ export default function SettingsLibraryPromptCard({
             初次使用
           </span>
         </div>
-        <SettingsRows>
-          {libraryPromptItems.map((item) => {
+        <div data-library-prompt-grid className="grid grid-cols-2 gap-5">
+          {libraryPromptItems.map((item, index) => {
             const copied = copiedLibraryPromptId === item.id
+            const isPrimaryAction = index === 0
+            const copyLabel = item.id === 'repair' ? '复制给 AI 修复' : '复制给 AI 了解功能'
             return (
-              <SettingsInfoRow
+              <div
                 key={item.id}
-                title={
-                  <span data-library-prompt={item.id} className="text-[13px]">
-                    {item.title}
-                  </span>
-                }
-                description={item.description}
+                className={cn('min-w-0', index > 0 && 'border-l border-white/[0.07] pl-5')}
               >
-                <button
-                  type="button"
-                  onClick={() => void handleCopyLibraryPrompt(item)}
-                  aria-label={`复制${item.title}提示词`}
-                  data-library-prompt-copy={item.id}
-                  className={cn(s1ButtonSecondaryClass, copied && 'text-emerald-300')}
+                <SettingsInfoRow
+                  title={
+                    <span data-library-prompt={item.id} className="text-[13px]">
+                      {item.title}
+                    </span>
+                  }
+                  description={item.description}
                 >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  {copied ? '已复制' : '复制'}
-                </button>
-              </SettingsInfoRow>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLibraryPrompt(item)}
+                    aria-label={`复制${item.title}提示词`}
+                    data-library-prompt-copy={item.id}
+                    className={cn(
+                      isPrimaryAction ? s1ButtonPrimaryClass : s1ButtonSecondaryClass,
+                      copied && !isPrimaryAction && 'text-emerald-300'
+                    )}
+                    style={
+                      isPrimaryAction
+                        ? { backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }
+                        : undefined
+                    }
+                  >
+                    {copied ? <Check size={14} /> : <Copy size={14} />}
+                    {copied ? '已复制' : copyLabel}
+                  </button>
+                </SettingsInfoRow>
+              </div>
             )
           })}
-        </SettingsRows>
+        </div>
       </div>
     </SettingsPanel>
   )

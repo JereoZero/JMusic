@@ -114,10 +114,10 @@ export function SettingsAboutCard({ primaryColor = '#3b82f6' }: { primaryColor?:
 
         {/* 项目地址：只复制，由用户自行在浏览器打开 */}
         <div
-          className="mt-4 space-y-3 rounded-[16px] border border-white/[0.07] bg-white/[0.03] px-4 py-3.5"
+          className="mt-4 flex items-center justify-between gap-4 rounded-[16px] border border-white/[0.07] bg-white/[0.03] px-4 py-3.5"
           data-testid="repository-section"
         >
-          <div className="space-y-1.5">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] text-zinc-500">
               <GithubMark size={15} />
               GitHub 项目地址
@@ -129,7 +129,7 @@ export function SettingsAboutCard({ primaryColor = '#3b82f6' }: { primaryColor?:
           <button
             type="button"
             onClick={() => void handleCopyRepository()}
-            className={s1ButtonSecondaryClass}
+            className={cn(s1ButtonSecondaryClass, 'shrink-0')}
           >
             <Copy size={15} />
             复制项目地址
@@ -224,7 +224,7 @@ export function SettingsSoftwareUpdateCard({
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5">
           <div data-testid="ai-install-section">
             <button
               type="button"
@@ -309,13 +309,13 @@ export function SettingsDataProtectionCard({
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col items-start gap-3 border-t border-white/[0.07] pt-4">
+        <div className="mt-4 flex flex-col gap-3 border-t border-white/[0.07] pt-4">
           <p className="text-[11.5px] leading-relaxed text-zinc-500">
             {dataStatus?.auto_backup_enabled === false
               ? '自动备份未开启'
               : `升级前自动备份已开启 · 自动保留最近 ${dataStatus?.keep_count ?? 8} 份 · 手动备份不参与轮转`}
           </p>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={handleBackupDatabaseNow}
@@ -397,15 +397,15 @@ export function SettingsVersionHistoryCard({
             </p>
           )}
         </div>
-        <div className="mt-3.5 flex flex-col items-start gap-2.5 border-t border-white/[0.07] pt-3.5">
+        <div className="mt-3.5 flex items-center justify-between gap-3 border-t border-white/[0.07] pt-3.5">
+          <span className="text-[11px] text-zinc-600">保留全部历史条目</span>
           <button
             type="button"
             onClick={() => setExpanded((open) => !open)}
-            className={s1ButtonSecondaryClass}
+            className={cn(s1ButtonSecondaryClass, 'shrink-0')}
           >
             {expanded ? '收起版本历史' : '查看全部版本'}
           </button>
-          <span className="text-[11px] text-zinc-600">保留全部历史条目</span>
         </div>
       </div>
     </SettingsPanel>

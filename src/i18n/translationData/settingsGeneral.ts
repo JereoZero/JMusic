@@ -162,10 +162,10 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   '在「设置 → 通用 → 音乐文件夹」选择主文件夹，可继续添加多个副文件夹并重新扫描；「曲库维护」里可开启音乐文件夹自动监听。':
     'Choose a main folder in Settings → General → Music folders; add secondary folders and rescan if needed, and enable folder watching under Library maintenance.',
   '播放、搜索与快捷键': 'Playback, search & shortcuts',
-  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；⌘K 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；⌘/ 查看全部快捷键。':
-    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. ⌘K opens global search; page search supports Chinese, English, pinyin and multiple keywords; ⌘/ shows all shortcuts.',
-  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；CtrlK 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；Ctrl/ 查看全部快捷键。':
-    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. Ctrl+K opens global search; page search supports Chinese, English, pinyin and multiple keywords; Ctrl+/ shows all shortcuts.',
+  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；⌘K 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；⌘/ 查看常用快捷键。':
+    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. ⌘K opens global search; page search supports Chinese, English, pinyin and multiple keywords; ⌘/ shows common shortcuts.',
+  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；CtrlK 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；Ctrl/ 查看常用快捷键。':
+    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. Ctrl+K opens global search; page search supports Chinese, English, pinyin and multiple keywords; Ctrl+/ shows common shortcuts.',
   '喜欢 / 隐藏': 'Liked / Hidden',
   '行内红心收藏到「我喜欢」，眼睛图标把歌曲从曲库各处过滤，可在「隐藏」页随时恢复。':
     'The inline heart adds a song to Liked, while the eye icon filters it out everywhere in the library; restore hidden songs anytime on the Hidden page.',
