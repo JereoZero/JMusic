@@ -5,6 +5,7 @@ node_modules/
 *.tsbuildinfo
 dist/
 dist-aura/
+dist-pro/
 out/
 src-tauri/target/
 src-tauri/gen/

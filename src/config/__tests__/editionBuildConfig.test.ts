@@ -147,12 +147,45 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
     expect(scripts['check:both']).toBe('npm run check && npm run check:pro')
   })
 
-  it('Aura 产物目录与标准版/Pro 分开，且与 Tauri Aura 配置一致', async () => {
+it('Aura 产物目录与标准版/Pro 分开，且与 Tauri Aura 配置一致', async () => {
     const viteConfig = await readProjectFile('vite.config.ts')
-    expect(viteConfig).toContain("outDir: edition === 'aura' ? 'dist-aura' : 'dist'")
+    expect(viteConfig).toContain(
+      "outDir: edition === 'pro' ? 'dist-pro' : edition === 'aura' ? 'dist-aura' : 'dist'"
+    )
     const auraTauri = JSON.parse(
       await readProjectFile('src-tauri/tauri.aura.conf.json')
     ) as TauriConfig
     expect(auraTauri.build?.frontendDist).toBe('../dist-aura')
+  })
+
+  it('Pro 开发脚本与前端产物目录独立，避免与标准版互相覆盖', async () => {
+    const { scripts = {} } = JSON.parse(await readProjectFile('package.json')) as PackageJson
+
+    expect(scripts['dev:pro']).toBe('vite --mode pro')
+    expect(scripts['tauri:dev:pro']).toBe(
+      'tauri dev --config src-tauri/tauri.pro.conf.json --features pro-formats'
+    )
+    expect(scripts['tauri:build:win-fast:pro']).toContain('windows-fast-build.ps1 -Edition pro')
+
+    const proConfig = JSON.parse(await readProjectFile('src-tauri/tauri.pro.conf.json')) as {
+      build?: {
+        beforeDevCommand?: string
+        beforeBuildCommand?: string
+        frontendDist?: string
+      }
+    }
+    expect(proConfig.build?.beforeDevCommand).toBe('npm run dev:pro')
+    expect(proConfig.build?.beforeBuildCommand).toBe('npm run gen:types && npm run build:pro')
+    expect(proConfig.build?.frontendDist).toBe('../dist-pro')
+
+    const viteConfig = await readProjectFile('vite.config.ts')
+    expect(viteConfig).toContain(
+      "outDir: edition === 'pro' ? 'dist-pro' : edition === 'aura' ? 'dist-aura' : 'dist'"
+    )
+
+    const fastBuild = await readProjectFile('scripts/windows-fast-build.ps1')
+    expect(fastBuild).toContain("[ValidateSet('standard', 'pro')]")
+    expect(fastBuild).toContain("'tauri:build:pro'")
+    expect(fastBuild).toContain("'JlocalMusic Pro'")
   })
 })

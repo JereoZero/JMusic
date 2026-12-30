@@ -73,9 +73,8 @@ export default defineConfig(({ mode }) => {
     },
     envPrefix: ['VITE_', 'TAURI_'],
     build: {
-      target: 'es2021',
-      // Aura 独立输出目录，避免与标准版/Pro 共用 dist 时互相覆盖产物
-      outDir: edition === 'aura' ? 'dist-aura' : 'dist',
+      // 标准版、Pro 与 Aura 的前端产物分开，避免交替构建时互相覆盖
+      outDir: edition === 'pro' ? 'dist-pro' : edition === 'aura' ? 'dist-aura' : 'dist',
       emptyOutDir: true,
       minify: !process.env.TAURI_DEBUG,
       sourcemap: !!process.env.TAURI_DEBUG,
