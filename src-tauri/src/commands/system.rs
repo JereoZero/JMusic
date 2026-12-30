@@ -65,7 +65,7 @@ pub fn get_audio_format_capabilities() -> ApiResponse<AudioFormatCapabilities> {
             .into_iter()
             .map(str::to_string)
             .collect(),
-        pro_formats: cfg!(feature = "pro-formats"),
+        pro_formats: crate::format_switches::PRO_FORMATS_ENABLED,
     })
 }
 

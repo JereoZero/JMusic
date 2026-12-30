@@ -11,15 +11,8 @@ pub const ENCRYPTED_AUDIO_EXTENSIONS: &[&str] = &[
     "mflac0", "mgg", "mgg0", "mgg1", "mggl", "mmp4", "tkm",
 ];
 
-/// 需要外部转码处理的历史不支持格式列表（批量转码工具使用）。
-///
-/// 注意：播放/曲库扫描是否支持应以 `is_library_audio_extension` 为准；
-/// Pro 构建会在运行时开关开启时把 WMA / APE / TAK / MPC / WavPack / TTA / MKA
-/// 与 AC-3 / E-AC-3 / DTS / DTS-HD 裸流纳入正常曲库格式，关闭开关或标准版仍按
-/// 不支持格式占位处理。
-pub const UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &[
-    "wma", "ape", "tak", "mpc", "wv", "wvc", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
-];
+/// 不属于 Pro 开关、任何构建都不支持的附加扩展名（WavPack correction 文件）。
+const NON_PRO_UNSUPPORTED_AUDIO_EXTENSIONS: &[&str] = &["wvc"];
 
 /// 不支持格式占位记录的固定字段值（扫描写入与升级迁移识别共用）。
 pub const UNSUPPORTED_PLACEHOLDER_ARTIST: &str = "无法播放";
@@ -28,10 +21,9 @@ pub const UNSUPPORTED_PLACEHOLDER_ALBUM: &str = "不支持的格式";
 /// 受 Pro 运行时开关控制的全部扩展名（含标准版永远关闭的 Pro 专属格式）。
 ///
 /// 与编译期 `pro-formats` 特性无关；用于入口校验与解码前的显式拒绝，避免
-/// Symphonia 等内建能力在开关关闭时绕过白名单。
-pub const PRO_GATED_AUDIO_EXTENSIONS: &[&str] = &[
-    "wma", "ape", "tak", "mpc", "wv", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
-];
+/// Symphonia 等内建能力在开关关闭时绕过白名单。清单直接复用
+/// `format_switches::PRO_FORMAT_IDS`，新增格式只需改一处。
+pub const PRO_GATED_AUDIO_EXTENSIONS: &[&str] = crate::format_switches::PRO_FORMAT_IDS;
 
 pub fn is_pro_gated_audio_extension(ext: &str) -> bool {
     PRO_GATED_AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str())
@@ -67,7 +59,8 @@ pub fn is_library_audio_extension(ext: &str) -> bool {
 /// 转换器的不支持来源，避免把可播放文件重复转出副本。
 pub fn is_unsupported_audio_extension(ext: &str) -> bool {
     let ext_lower = ext.to_lowercase();
-    UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext_lower.as_str())
+    (is_pro_gated_audio_extension(&ext_lower)
+        || NON_PRO_UNSUPPORTED_AUDIO_EXTENSIONS.contains(&ext_lower.as_str()))
         && !is_library_audio_extension(&ext_lower)
 }
 
