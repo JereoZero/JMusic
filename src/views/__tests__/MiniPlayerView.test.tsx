@@ -12,6 +12,7 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
 import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
+import { useMiniScrimTestStore } from '../../stores/miniScrimTestStore'
 import { toggleMiniLyricsPanel } from '../../stores/miniPanels'
 import type { Song } from '../../types'
 import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
@@ -87,6 +88,7 @@ describe('MiniPlayerView', () => {
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     useMiniLyricsStore.setState({ open: false })
     useMiniQueueStore.setState({ open: false })
+    useMiniScrimTestStore.getState().reset()
     localStorage.clear()
     editionMenuMock.handleContextMenu.mockClear()
     lyric.lines = []
@@ -106,6 +108,66 @@ describe('MiniPlayerView', () => {
     render(<MiniPlayerView />)
 
     expect(coverMock.path).toBe(songA.path)
+  })
+
+  it('临时遮罩测试开启后显示 HUD，可切档位并切换多张本地封面', () => {
+    const songA = makeSong('t1', '白底封面', '歌手甲', '专辑甲', '/music/t1.mp3')
+    const songB = makeSong('t2', '亮黄封面', '歌手乙', '专辑乙', '/music/t2.mp3')
+    syncAlbumCoverPaths([songA, songB])
+    useLibraryStore.setState({ songs: [songA, songB] })
+    useMiniScrimTestStore.setState({ enabled: true, levelIndex: 1, coverIndex: 0 })
+    const { container } = render(<MiniPlayerView />)
+
+    const hud = container.querySelector('[data-mini-scrim-test-hud]') as HTMLElement
+    expect(hud).not.toBeNull()
+    expect(screen.getByText('L2 偏轻')).toBeInTheDocument()
+    expect(container.querySelector('[data-mini-player-root]')).toHaveAttribute(
+      'data-mini-scrim-test',
+      'L2'
+    )
+    expect(coverMock.path).toBe(songA.path)
+
+    fireEvent.click(screen.getByRole('button', { name: '下一档' }))
+    expect(useMiniScrimTestStore.getState().levelIndex).toBe(2)
+    expect(screen.getByText('L3 标准')).toBeInTheDocument()
+    expect(screen.getByText('白底封面')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '下一张封面' }))
+    expect(useMiniScrimTestStore.getState().coverIndex).toBe(1)
+    expect(coverMock.path).toBe(songB.path)
+    expect(screen.getByText('亮黄封面')).toBeInTheDocument()
+    expect(screen.getByText('2/2')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: '[' })
+    expect(useMiniScrimTestStore.getState().levelIndex).toBe(1)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+  })
+
+  it('小窗里 Ctrl+Alt+Shift+T 可以开关临时遮罩测试', () => {
+    const { container } = render(<MiniPlayerView />)
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+    expect(container.querySelector('[data-mini-scrim-test-hud]')).toBeNull()
+
+    fireEvent.keyDown(window, {
+      key: 'T',
+      code: 'KeyT',
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    })
+    expect(useMiniScrimTestStore.getState().enabled).toBe(true)
+    expect(container.querySelector('[data-mini-scrim-test-hud]')).not.toBeNull()
+
+    fireEvent.keyDown(window, {
+      key: 'T',
+      code: 'KeyT',
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    })
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+    expect(container.querySelector('[data-mini-scrim-test-hud]')).toBeNull()
   })
 
   it('只展示当前歌曲：标题与歌手，没有队列', () => {
@@ -363,8 +425,11 @@ describe('MiniPlayerView', () => {
 
       const base = fs.readFileSync(`${cwd}/src/styles/base/base.css`, 'utf8') as string
       expect(base).toContain('.mini-glass-btn')
-      expect(base).toContain('backdrop-filter: blur(18px) saturate(150%)')
-      expect(base).toContain('background: rgba(255, 255, 255, 0.14)')
+      expect(base).toContain('--jlocal-glass-surface-bg: rgba(20, 20, 24, 0.42)')
+      expect(base).toContain(
+        '--jlocal-glass-surface-filter: blur(18px) saturate(1.45) brightness(0.92)'
+      )
+      expect(base).toContain('background: var(--jlocal-glass-surface-bg)')
       expect(base).not.toContain('.mini-aux-btn')
       expect(base).toContain(
         'mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px)'
@@ -372,7 +437,6 @@ describe('MiniPlayerView', () => {
       expect(base).toContain('@keyframes mini-skip-next-out-a')
       expect(base).toContain('@keyframes mini-play-bounce')
       expect(base).toContain('@keyframes mini-aux-pop')
-      expect(base).not.toContain('rgba(20, 20, 24, 0.42)')
     })
 
     it('底部控制与顶部按钮统一使用 Tooltip，不再出现原生 title，且同区域提示方向一致', () => {
@@ -491,7 +555,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
     })
 
-    it('对齐 macOS 原生 Mini：非当前歌词 42% 白细字重，并限制两行', () => {
+    it('对齐默认标准遮罩：非当前歌词 58% 白细字重，并限制两行', () => {
       lyric.lines = ['上一句歌词', '当前句歌词', '下一句歌词']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
@@ -500,7 +564,7 @@ describe('MiniPlayerView', () => {
 
       for (const text of ['上一句歌词', '下一句歌词']) {
         const inactive = screen.getByText(text)
-        expect(inactive).toHaveClass('text-white/[0.42]')
+        expect(inactive).toHaveClass('text-white/[0.58]')
         expect(inactive).toHaveClass('font-normal')
         expect(inactive).toHaveClass('line-clamp-2')
       }
@@ -521,8 +585,8 @@ describe('MiniPlayerView', () => {
       expect(overlay).not.toBeNull()
       const overlayStyle = overlay.getAttribute('style') ?? ''
       expect(overlayStyle).toContain('linear-gradient(to top')
-      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.44) 0%')
-      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.15) 52%')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.6) 0%')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.204) 52%')
       expect(overlayStyle).not.toContain('0.52')
       expect(overlayStyle).not.toContain('0.95')
 
@@ -1107,15 +1171,15 @@ describe('MiniPlayerView', () => {
       const topStyle = topScrim.getAttribute('style') ?? ''
       expect(topStyle).toContain('height: clamp(46px, 20%, 60px)')
       expect(topStyle).toContain('linear-gradient(180deg')
-      expect(topStyle).toContain('rgba(0, 0, 0, 0.35) 0%')
-      expect(topStyle).toContain('rgba(0, 0, 0, 0.11) 62%')
+      expect(topStyle).toContain('rgba(0, 0, 0, 0.5) 0%')
+      expect(topStyle).toContain('rgba(0, 0, 0, 0.157) 62%')
       expect(topStyle).not.toContain('0.43')
 
       const bottomStyle = bottomScrim.getAttribute('style') ?? ''
       expect(bottomStyle).toContain('height: clamp(36px, 19%, 56px)')
       expect(bottomStyle).toContain('linear-gradient(0deg')
-      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.42) 0%')
-      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.14) 62%')
+      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.55) 0%')
+      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.184) 62%')
       expect(bottomStyle).not.toContain('0.46')
 
       expect(hoverLayer.querySelectorAll('[data-mini-hover-scrim]')).toHaveLength(2)

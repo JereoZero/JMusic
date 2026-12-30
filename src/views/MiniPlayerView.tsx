@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
 import { coverDataUrl } from '../utils/coverImage'
 import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
@@ -33,6 +40,15 @@ import MiniQueuePanel from '../components/player/MiniQueuePanel'
 import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { getCachedMiniControlBlur, preblurMiniControlCover } from '../utils/miniControlBlur'
+import { useMiniScrimTestStore } from '../stores/miniScrimTestStore'
+import {
+  DEFAULT_MINI_SCRIM_LEVEL_INDEX,
+  MINI_SCRIM_CUSTOM_INDEX,
+  MINI_SCRIM_LEVELS,
+  buildMiniScrimGradients,
+  collectMiniScrimTestCovers,
+  resolveMiniScrimConfig,
+} from '../utils/miniScrim'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -310,8 +326,47 @@ export default function MiniPlayerView({
   )
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
+  // 临时遮罩测试：启用时用曲库里的多张本地封面覆盖预览，不改变真实播放队列
+  const scrimTestEnabled = useMiniScrimTestStore((s) => s.enabled)
+  const scrimLevelIndex = useMiniScrimTestStore((s) => s.levelIndex)
+  const scrimCoverIndex = useMiniScrimTestStore((s) => s.coverIndex)
+  const scrimCustomTopPeak = useMiniScrimTestStore((s) => s.customTopPeak)
+  const scrimCustomBottomPeak = useMiniScrimTestStore((s) => s.customBottomPeak)
+  const scrimCustomLyricsPeak = useMiniScrimTestStore((s) => s.customLyricsPeak)
+  const stepScrimLevel = useMiniScrimTestStore((s) => s.stepLevel)
+  const stepScrimCover = useMiniScrimTestStore((s) => s.stepCover)
+  const setScrimTestEnabled = useMiniScrimTestStore((s) => s.setEnabled)
+  const librarySongs = useLibraryStore((s) => s.songs)
+  const testCoverSongs = useMemo(
+    () => (scrimTestEnabled ? collectMiniScrimTestCovers(librarySongs) : []),
+    [scrimTestEnabled, librarySongs]
+  )
+  const testCoverPosition = testCoverSongs.length > 0 ? scrimCoverIndex % testCoverSongs.length : 0
+  const testSong = testCoverSongs[testCoverPosition]
+  const scrimConfig = useMemo(
+    () =>
+      resolveMiniScrimConfig(scrimTestEnabled ? scrimLevelIndex : DEFAULT_MINI_SCRIM_LEVEL_INDEX, {
+        topPeak: scrimCustomTopPeak,
+        bottomPeak: scrimCustomBottomPeak,
+        lyricsPeak: scrimCustomLyricsPeak,
+      }),
+    [
+      scrimTestEnabled,
+      scrimLevelIndex,
+      scrimCustomTopPeak,
+      scrimCustomBottomPeak,
+      scrimCustomLyricsPeak,
+    ]
+  )
+  const scrimGradients = useMemo(() => buildMiniScrimGradients(scrimConfig), [scrimConfig])
+  const scrimLevelMeta =
+    scrimTestEnabled && scrimLevelIndex === MINI_SCRIM_CUSTOM_INDEX
+      ? { id: '自定义', name: '手动' }
+      : MINI_SCRIM_LEVELS[scrimTestEnabled ? scrimLevelIndex : DEFAULT_MINI_SCRIM_LEVEL_INDEX]
+
+  const displaySong = scrimTestEnabled && testSong ? testSong : currentSong
   const { cover } = useRetainedSongCover(
-    currentSong ? resolveSongAlbumCoverPath(currentSong) : undefined,
+    displaySong ? resolveSongAlbumCoverPath(displaySong) : undefined,
     'xlarge'
   )
   const { startResize } = useMiniWindowResize()
@@ -558,8 +613,8 @@ export default function MiniPlayerView({
     scrollCurrent()
   }, [showQueue, queueIndex, queue.length])
 
-  const title = currentSong?.title || '未在播放'
-  const subtitle = currentSong?.artist || ''
+  const title = displaySong?.title || '未在播放'
+  const subtitle = displaySong?.artist || ''
 
   // 上一首 / 下一首点击滚动：a/b 交替重启 CSS 动画，360ms 后移除状态；减少动态效果时直接跳过
   const [skipFlash, setSkipFlash] = useState<{
@@ -734,6 +789,39 @@ export default function MiniPlayerView({
     setShowFullTitleTip(false)
   }, [macWindowInactive, clearExitHintTimer, clearTitleTipTimer])
 
+  // 临时遮罩测试快捷键：Ctrl+Alt+Shift+T 开关（小窗里也可直接切换），
+  // 开启后 [ / ] 切档，, / . 切本地封面，Esc 退出测试
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.altKey && event.shiftKey && event.code === 'KeyT') {
+        event.preventDefault()
+        setScrimTestEnabled(!useMiniScrimTestStore.getState().enabled)
+        return
+      }
+      if (!useMiniScrimTestStore.getState().enabled) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const total = testCoverSongs.length
+      if (event.key === '[') {
+        event.preventDefault()
+        stepScrimLevel(-1)
+      } else if (event.key === ']') {
+        event.preventDefault()
+        stepScrimLevel(1)
+      } else if (event.key === ',') {
+        event.preventDefault()
+        stepScrimCover(-1, total)
+      } else if (event.key === '.') {
+        event.preventDefault()
+        stepScrimCover(1, total)
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        setScrimTestEnabled(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [testCoverSongs.length, stepScrimLevel, stepScrimCover, setScrimTestEnabled])
+
   return (
     <div
       className="relative h-screen w-screen select-none overflow-hidden bg-transparent"
@@ -749,6 +837,7 @@ export default function MiniPlayerView({
       data-drag-region
       data-mini-player-root
       data-mini-hover-paused={macWindowInactive ? 'true' : undefined}
+      data-mini-scrim-test={scrimTestEnabled ? scrimLevelMeta.id : undefined}
       onContextMenu={handleContextMenu}
     >
       {/* 专辑框外壳：本身不裁切，让右下角缩放热区能命中；
@@ -945,8 +1034,7 @@ export default function MiniPlayerView({
               className="pointer-events-none absolute inset-x-0 top-0"
               style={{
                 height: 'clamp(46px, 20%, 60px)',
-                background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.26) 30%, rgba(0,0,0,0.11) 62%, rgba(0,0,0,0.02) 86%, rgba(0,0,0,0) 100%)',
+                background: scrimGradients.top,
               }}
             />
             {!showLyricsOverlay && (
@@ -956,8 +1044,7 @@ export default function MiniPlayerView({
                 className="pointer-events-none absolute inset-x-0 bottom-0"
                 style={{
                   height: 'clamp(36px, 19%, 56px)',
-                  background:
-                    'linear-gradient(0deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.32) 28%, rgba(0,0,0,0.14) 62%, rgba(0,0,0,0.03) 86%, rgba(0,0,0,0) 100%)',
+                  background: scrimGradients.bottom,
                 }}
               />
             )}
@@ -1160,6 +1247,66 @@ export default function MiniPlayerView({
           <MiniProgressBar progressRef={progressRef} />
         </div>
       </div>
+
+      {/* 临时遮罩测试 HUD：只在设置里开启测试后显示；支持按钮与 [ ] , . 快捷键 */}
+      {scrimTestEnabled && (
+        <div
+          data-mini-scrim-test-hud
+          data-no-drag
+          role="group"
+          aria-label="小窗遮罩测试"
+          title="[ / ] 切档，, / . 换封面，Esc 退出"
+          className="absolute left-1/2 top-1/2 z-[80] flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2 py-1 text-[10px] font-medium leading-none text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md"
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            aria-label="上一档"
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+            onClick={() => stepScrimLevel(-1)}
+          >
+            ‹
+          </button>
+          <span className="min-w-[58px] whitespace-nowrap text-center">
+            {scrimLevelMeta.id} {scrimLevelMeta.name}
+          </span>
+          <button
+            type="button"
+            aria-label="下一档"
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+            onClick={() => stepScrimLevel(1)}
+          >
+            ›
+          </button>
+          <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-white/20" />
+          <button
+            type="button"
+            aria-label="上一张封面"
+            disabled={testCoverSongs.length <= 1}
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40"
+            onClick={() => stepScrimCover(-1, testCoverSongs.length)}
+          >
+            ‹
+          </button>
+          <span className="min-w-[30px] whitespace-nowrap text-center">
+            {testCoverSongs.length > 0
+              ? `${testCoverPosition + 1}/${testCoverSongs.length}`
+              : '无封面'}
+          </span>
+          <button
+            type="button"
+            aria-label="下一张封面"
+            disabled={testCoverSongs.length <= 1}
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40"
+            onClick={() => stepScrimCover(1, testCoverSongs.length)}
+          >
+            ›
+          </button>
+        </div>
+      )}
 
       {/* 正在播放列表：显示在专辑框正下方，不再占用专辑框内部空间 */}
       {showQueue && (

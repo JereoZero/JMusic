@@ -8,26 +8,35 @@ async function readText(relativePath: string): Promise<string> {
 }
 
 describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () => {
-  it('图标只用单层轻投影，控制键统一为歌词 6 的亮玻璃圆配方', async () => {
+  it('图标只用单层轻投影，控制键与歌词 6 共用深色玻璃 token', async () => {
     const css = await readText('src/styles/base/base.css')
+    const lyricsCss = await readText('src/styles/lyrics/apple-css.css')
     expect(css).toContain('[data-mini-hover-layer] .mini-control-icon-glass {')
     expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));')
     expect(css).toContain('[data-mini-hover-layer] .mini-control-icon {')
     expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.38));')
-    // 旧的双层黑影与深色玻璃配方不得回流
-    expect(css).not.toContain('rgba(20, 20, 24, 0.42)')
+    // 旧的双层黑影不得回流；玻璃材质恢复为深色中性玻璃 token
     expect(css).not.toContain('drop-shadow(0 1px 5px rgba(0, 0, 0, 0.38))')
+    expect(css).toContain('--jlocal-glass-surface-bg: rgba(20, 20, 24, 0.42);')
+    expect(css).toContain('--jlocal-glass-surface-border: rgba(255, 255, 255, 0.16);')
+    expect(css).toContain(
+      '--jlocal-glass-surface-filter: blur(18px) saturate(1.45) brightness(0.92);'
+    )
+    expect(css).toContain('--jlocal-glass-surface-hover-bg: rgba(28, 28, 34, 0.54);')
 
     expect(css).toContain('[data-mini-player-root] .mini-glass-btn {')
-    expect(css).toContain('border: 1px solid rgba(255, 255, 255, 0.16);')
-    expect(css).toContain('background: rgba(255, 255, 255, 0.14);')
-    expect(css).toContain('-webkit-backdrop-filter: blur(18px) saturate(150%);')
-    expect(css).toContain('backdrop-filter: blur(18px) saturate(150%);')
-    expect(css).toContain('0 8px 22px -8px rgba(0, 0, 0, 0.45),')
-    expect(css).toContain('inset 0 1px 0 rgba(255, 255, 255, 0.18);')
+    expect(css).toContain('border: 1px solid var(--jlocal-glass-surface-border);')
+    expect(css).toContain('background: var(--jlocal-glass-surface-bg);')
+    expect(css).toContain('-webkit-backdrop-filter: var(--jlocal-glass-surface-filter);')
+    expect(css).toContain('backdrop-filter: var(--jlocal-glass-surface-filter);')
+    expect(css).toContain('box-shadow: var(--jlocal-glass-surface-shadow);')
     expect(css).toContain('[data-mini-player-root] .mini-glass-btn:hover {')
-    expect(css).toContain('background: rgba(255, 255, 255, 0.22);')
-    expect(css).toContain('border-color: rgba(255, 255, 255, 0.26);')
+    expect(css).toContain('background: var(--jlocal-glass-surface-hover-bg);')
+    expect(css).toContain('border-color: var(--jlocal-glass-surface-hover-border);')
+    // 歌词 6 播放/退出键消费同一组 token，不再各自复制薄白玻璃数值
+    expect(lyricsCss).toContain('border: 1px solid var(--jlocal-glass-surface-border);')
+    expect(lyricsCss).toContain('background: var(--jlocal-glass-surface-bg);')
+    expect(lyricsCss).toContain('backdrop-filter: var(--jlocal-glass-surface-filter);')
   })
 
   it('上一首/下一首均为裸双三角，模式与喜欢改用玻璃圆，旧的暗色圆与上一首玻璃圆已移除', async () => {
@@ -126,12 +135,15 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain("[data-mini-player-root] [data-mini-control='return'],")
   })
 
-  it('完整标题提示使用亮玻璃面板，Windows 标题投影保留', async () => {
+  it('完整标题提示使用深色玻璃面板，所有平台标题投影统一保留', async () => {
     const css = await readText('src/styles/base/base.css')
     expect(css).toContain('[data-mini-full-title-tip].mini-glass-panel {')
-    expect(css).toContain('background: rgba(30, 30, 36, 0.3);')
+    expect(css).toContain('background: rgba(22, 22, 27, 0.58);')
     expect(css).toContain('[data-mini-full-title-tip] p {')
-    expect(css).toContain('html.platform-windows [data-mini-player-root] [data-mini-title-area] {')
+    expect(css).toContain('[data-mini-player-root] [data-mini-title-area] {')
+    expect(css).not.toContain(
+      'html.platform-windows [data-mini-player-root] [data-mini-title-area] {'
+    )
     expect(css).toContain('text-shadow:')
   })
 

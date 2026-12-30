@@ -11,6 +11,7 @@ import SettingsFolderSection from './SettingsFolderSection'
 import SettingsMaintenanceCard from './SettingsMaintenanceCard'
 import SettingsAboutSection from './SettingsAboutSection'
 import SettingsGuideTab from './SettingsGuideTab'
+import MiniScrimTestCard from './MiniScrimTestCard'
 import { settingsButtonSecondaryClass, settingsSectionTitleClass } from './settingsCardStyles'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
 
@@ -214,6 +215,8 @@ export default function SettingsGeneralTab({
           </SettingRow>
         </div>
       </SettingCard>
+
+      <MiniScrimTestCard primaryColor={primaryColor} />
 
       {/* 快捷键：从主界面侧栏移入设置，作为设置里的一个入口 */}
       <SettingCard>
