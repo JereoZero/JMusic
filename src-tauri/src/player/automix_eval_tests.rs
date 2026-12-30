@@ -1306,7 +1306,7 @@ fn eval_automix_variant_plans() {
             .unwrap_or_else(|| "none".into());
         let aligned_plan =
             plan_beat_aligned_entry(Some(a), prev.tail, row.head.as_ref(), b.first_audible);
-        // 2-1 现已改为仅拍点对齐、不变速（rate_b = 1.0），rate 仅作为两首速度接近度的诊断信息。
+        // 2-1 现已改为仅拍点对齐、不变速，rate 仅作为两首速度接近度的诊断信息。
         let beat_ok = aligned_plan.is_some();
         let beat_quick_ok = aligned_plan.is_some();
         let cut_ok = aligned_plan.is_some();
@@ -1384,6 +1384,8 @@ fn eval_model_plan_summary_contracts() {
             strong_entry: 0.4,
             downbeat_index: 0,
             downbeat_confidence: 0.9,
+            key: None,
+            structure: None,
         }
     }
 
@@ -1439,9 +1441,10 @@ fn eval_model_plan_summary_contracts() {
         assert!((summary.handoff_fade_secs.unwrap_or(0.0) - fade_secs).abs() < 1e-6);
     }
 
-    // 轻微拍速差：长融按 0.25 拍相位漂移上限收紧窗口，而不是退回顺序交接。
+    // 轻微拍速差（128→126，约 1.6%）：锁调可把 B 对齐到 A 当前曲速，拍点相位漂移视为零，
+    // 规划保留完整 12s 长融并给出下一首倍率。
     let next_126 = analysis(126.0);
-    let capped = plan_mode_summary(
+    let locked = plan_mode_summary(
         AutoMixMode::SmoothLong,
         Some(&current),
         Some(grid),
@@ -1450,12 +1453,30 @@ fn eval_model_plan_summary_contracts() {
         0.5,
         0.25,
     );
-    assert_eq!(capped.mode, AutoMixMode::SmoothLong);
-    assert_eq!(capped.shape, TransitionShape::EqualPowerCrossfade);
-    assert_eq!(capped.direction, TransitionDirection::Continuous);
-    assert_eq!(capped.fallback_reason, Some("tempo_capped_long_blend"));
-    assert!(capped.overlap_secs < 12.0 && capped.overlap_secs > 3.0);
-    let mismatch = tempo_relative_mismatch(128.0, 126.0).expect("mismatch");
+    assert_eq!(locked.mode, AutoMixMode::SmoothLong);
+    assert_eq!(locked.shape, TransitionShape::EqualPowerCrossfade);
+    assert_eq!(locked.direction, TransitionDirection::Continuous);
+    assert_eq!(locked.fallback_reason, None);
+    assert!((locked.overlap_secs - 12.0).abs() < 1e-6);
+    assert!((locked.next_track_speed.unwrap_or(1.0) - 128.0 / 126.0).abs() < 1e-9);
+
+    // 超出 ±6% 锁调门限但相位漂移不大的曲速差（128→120.6，约 5.8%）：锁调不可用，
+    // 长融按 0.25 拍漂移上限无法保留，降级为相位安全收紧的强拍快接（约 2s）。
+    let next_edge = analysis(120.6);
+    let capped = plan_mode_summary(
+        AutoMixMode::SmoothLong,
+        Some(&current),
+        Some(grid),
+        Some(&next_edge),
+        loudness,
+        0.5,
+        0.25,
+    );
+    assert_eq!(capped.mode, AutoMixMode::BeatQuick);
+    assert_eq!(capped.fallback_reason, Some("tempo_fallback_to_beat_quick"));
+    assert_eq!(capped.next_track_speed, None);
+    assert!(capped.overlap_secs >= 2.0 && capped.overlap_secs < 3.0);
+    let mismatch = tempo_relative_mismatch(128.0, 120.6).expect("mismatch");
     let drift_beats = mismatch * capped.overlap_secs * 128.0 / 60.0;
     assert!(
         drift_beats <= 0.25 + 1e-6,

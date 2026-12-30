@@ -1,7 +1,10 @@
 use kira::Decibels;
 
 use super::coordination::{decide_device_switch_commit, DeviceSwitchCommitDecision};
-use super::gapless::{decide_gapless_prepare, GaplessPrepareAction, GaplessState, PreparedNext};
+use super::gapless::{
+    decide_gapless_prepare, GaplessPrepareAction, GaplessState, PreparedNext, PreparedNextIdentity,
+    TakePreparedError,
+};
 use super::intent::{decide_play_commit, PlayCommit, PlayIntent};
 use super::state::{
     amplitude_to_decibels, effective_volume, file_name_for_log, PlaybackState, PlayerState,
@@ -812,6 +815,73 @@ async fn device_switch_decode_failure_preserves_gapless_plan() {
     assert_eq!(epoch.load(Ordering::Acquire), 3);
 }
 
+fn prepared_next_with_identity(
+    wav_path: &std::path::Path,
+    source_path: &str,
+    playback_path: &str,
+) -> PreparedNext {
+    let decoder =
+        AudioDecoder::open(wav_path.to_str().expect("utf8 path")).expect("tiny wav decodes");
+    PreparedNext {
+        source_path: source_path.to_string(),
+        playback_path: playback_path.to_string(),
+        sound: StreamingSoundData::from_decoder(decoder),
+        duration: Some(0.01),
+        gain_db: 0.0,
+    }
+}
+
+#[test]
+fn prepared_identity_distinguishes_playback_path_for_same_source() {
+    let expected = PreparedNextIdentity::new("song.flac", "song.play.wav");
+    assert_ne!(
+        expected,
+        PreparedNextIdentity::new("song.flac", "song-old.play.wav")
+    );
+    assert_ne!(
+        expected,
+        PreparedNextIdentity::new("other.flac", "song.play.wav")
+    );
+}
+
+#[tokio::test]
+async fn prepared_identity_mismatch_keeps_replacement_for_replan() {
+    let wav = create_tiny_wav();
+    let mut g = test_gapless_with_path(Some("current.flac"));
+    let old = prepared_next_with_identity(wav.path(), "old-next.flac", "old-next.play.wav");
+    let old_identity = old.identity();
+    g.prepared = Some(old);
+    assert!(g.prepared_matches(&old_identity));
+
+    let replacement = prepared_next_with_identity(wav.path(), "new-next.flac", "new-next.play.wav");
+    let replacement_identity = replacement.identity();
+    g.prepared = Some(replacement);
+
+    assert!(!g.prepared_matches(&old_identity));
+    let err = g
+        .take_prepared_matching(&old_identity)
+        .err()
+        .expect("stale identity must not take");
+    assert_eq!(
+        err,
+        TakePreparedError::IdentityMismatch {
+            expected: old_identity,
+            actual: replacement_identity.clone(),
+        }
+    );
+    assert!(
+        g.prepared_matches(&replacement_identity),
+        "replacement must remain intact for next controller"
+    );
+    assert!(g.take_prepared_matching(&replacement_identity).is_ok());
+    assert!(g.prepared.is_none());
+    let err = g
+        .take_prepared_matching(&replacement_identity)
+        .err()
+        .expect("missing prepared");
+    assert_eq!(err, TakePreparedError::Missing);
+}
+
 // ===== S6-08：ReplayGain / gapless / 普播衔接与切换边界 =====
 
 #[test]
@@ -869,11 +939,66 @@ fn gapless_promotion_inherits_scheduled_track_gain() {
     let mut g = test_gapless_with_path(Some("song-a.flac"));
     g.current_gain_db = -9.0;
 
-    g.apply_promoted_track("song-b.flac".to_string(), -2.5);
+    g.apply_promoted_track("song-b.flac".to_string(), -2.5, 1.0);
 
     assert_eq!(g.current_gain_db, -2.5);
     assert_eq!(g.current_playback_path.as_deref(), Some("song-b.flac"));
+    assert_eq!(g.playback_speed(), 1.0);
     assert!(g.prepared.is_none());
+}
+
+#[test]
+fn gapless_promotion_tracks_locked_tempo_speed_and_reset_boundaries() {
+    let epoch = AtomicU64::new(10);
+    let mut g = GaplessState::default();
+    assert_eq!(g.playback_speed(), 1.0);
+
+    // AutoMix 锁调提升：随后 seek/暂停/切设备清计划时必须保留当前倍率。
+    g.apply_promoted_track("song-b.flac".to_string(), -3.0, 128.0 / 126.0);
+    let expected = 128.0 / 126.0;
+    assert!((g.playback_speed() - expected).abs() < 1e-12);
+    g.clear_pending(&epoch);
+    assert!((g.playback_speed() - expected).abs() < 1e-12);
+
+    // 连续下一首重新继承新的规划倍率，而不是保留上一首倍率。
+    g.apply_promoted_track("song-c.flac".to_string(), -1.5, 0.97);
+    assert!((g.playback_speed() - 0.97).abs() < 1e-12);
+
+    // 普通播放/停止重置为原速。
+    g.reset_for_track(&epoch, Some("manual.flac".to_string()), -4.0);
+    assert_eq!(g.playback_speed(), 1.0);
+
+    // 异常倍率统一回退原速，避免除零/越界破坏时间轴换算。
+    for invalid in [0.0, -0.5, 0.49, 2.01, f64::NAN, f64::INFINITY] {
+        g.apply_promoted_track("song-d.flac".to_string(), 0.0, invalid);
+        assert_eq!(g.playback_speed(), 1.0, "invalid speed {invalid}");
+    }
+}
+
+#[test]
+fn gapless_original_speed_restore_preserves_track_identity_across_pause() {
+    let epoch = AtomicU64::new(20);
+    let mut g = GaplessState::default();
+    let speed = 128.0 / 126.0;
+    g.apply_promoted_track("song-b.flac".to_string(), -3.0, speed);
+    let track_seq = g.current_track_seq;
+
+    // 暂停会清下一首计划并推进 gapless epoch，但不换当前曲目：身份序号必须保持不变，
+    // 否则过渡收尾换回原速流时会被误判成「曲目已变化」而拒绝恢复。
+    g.clear_pending(&epoch);
+    assert_eq!(g.current_track_seq, track_seq);
+    assert!((g.playback_speed() - speed).abs() < 1e-12);
+
+    // 过渡收尾换回原速流：只降倍率，不改变当前曲目身份/路径/增益。
+    g.set_current_playback_speed(1.0);
+    assert_eq!(g.playback_speed(), 1.0);
+    assert_eq!(g.current_track_seq, track_seq);
+    assert_eq!(g.current_playback_path.as_deref(), Some("song-b.flac"));
+    assert_eq!(g.current_gain_db, -3.0);
+
+    // 真正换曲/提升曲目才推进身份序号，让旧过渡的恢复任务失效。
+    g.apply_promoted_track("song-c.flac".to_string(), -2.0, 1.0);
+    assert_ne!(g.current_track_seq, track_seq);
 }
 
 // ===== S6-02：拆出 player.rs 时补齐的纯逻辑边界 =====

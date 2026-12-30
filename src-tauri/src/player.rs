@@ -31,11 +31,19 @@ mod automix_analysis;
 #[cfg(all(test, feature = "pro-formats"))]
 mod automix_eval_tests;
 #[cfg(feature = "pro-formats")]
+mod automix_key;
+#[cfg(feature = "pro-formats")]
 mod automix_limiter;
 #[cfg(feature = "pro-formats")]
 mod automix_producer;
 #[cfg(all(test, feature = "pro-formats"))]
 mod automix_render_tests;
+#[cfg(feature = "pro-formats")]
+mod automix_scoring;
+#[cfg(feature = "pro-formats")]
+mod automix_stretch;
+#[cfg(feature = "pro-formats")]
+mod automix_structure;
 mod coordination;
 mod gapless;
 mod intent;
@@ -281,7 +289,7 @@ impl AudioPlayer {
             #[cfg(feature = "pro-formats")]
             {
                 let (manager, filters, limiter) = built.into_parts();
-                let decks = manager.deck_vocal_handles();
+                let decks = manager.deck_eq_handles();
                 initial_manager = Some(manager);
                 initial_handles = Some((filters, limiter, decks));
             }
@@ -428,7 +436,7 @@ impl AudioPlayer {
                                             duration,
                                             gain_db,
                                         } = scheduled;
-                                        g.apply_promoted_track(playback_path, gain_db);
+                                        g.apply_promoted_track(playback_path, gain_db, 1.0);
                                         (handle, source_path, duration)
                                     })
                                 }
@@ -447,7 +455,11 @@ impl AudioPlayer {
                                             let target_db = effective_decibels(volume, gain_db);
                                             match mgr.play(sound.volume(target_db)) {
                                                 Ok(handle) => {
-                                                    g.apply_promoted_track(playback_path, gain_db);
+                                                    g.apply_promoted_track(
+                                                        playback_path,
+                                                        gain_db,
+                                                        1.0,
+                                                    );
                                                     info!(
                                                         "AutoMix prepared fallback started next track ({source_path})"
                                                     );
@@ -549,6 +561,9 @@ impl AudioPlayer {
                         continue;
                     }
                     ProgressLoopStep::Tick { emit } => {
+                        // handle.position()/调度延迟使用 Kira 输出时间（真实墙钟秒）；状态与界面
+                        // 进度始终使用原曲时间。整 Tick 持有 handle 锁期间当前曲倍率不会变化。
+                        let playback_speed = gapless.lock().await.playback_speed();
                         #[cfg(feature = "pro-formats")]
                         if kira_state == KiraPlaybackState::Playing
                             && automix.mode() != AutoMixMode::Off
@@ -556,12 +571,10 @@ impl AudioPlayer {
                         {
                             let prepared = {
                                 let g = gapless.lock().await;
-                                g.prepared
-                                    .as_ref()
-                                    .map(|p| (p.source_path.clone(), p.playback_path.clone()))
+                                g.prepared.as_ref().map(|p| p.identity())
                             };
-                            if let Some((prepared_source_path, _)) = prepared {
-                                let position = sound_handle.position();
+                            if let Some(prepared) = prepared {
+                                let position = sound_handle.position() * playback_speed;
                                 let duration = state.read().await.duration;
                                 let ctx = AutoMixControllerContext {
                                     automix: automix.clone(),
@@ -574,13 +587,9 @@ impl AudioPlayer {
                                     settlement: settlement.clone(),
                                     app_handle: app_handle.clone(),
                                 };
-                                let _ = automix::maybe_arm_and_spawn(
-                                    ctx,
-                                    position,
-                                    duration,
-                                    prepared_source_path,
-                                )
-                                .await;
+                                let _ =
+                                    automix::maybe_arm_and_spawn(ctx, position, duration, prepared)
+                                        .await;
                             }
                         }
 
@@ -603,10 +612,10 @@ impl AudioPlayer {
                             && gapless_enabled.load(Ordering::Acquire)
                             && !automix_owns
                         {
-                            let position = sound_handle.position();
+                            let position = sound_handle.position() * playback_speed;
                             let duration = state.read().await.duration;
                             if let Some(duration) = duration.filter(|d| *d > 0.0) {
-                                let remaining = duration - position;
+                                let remaining = ((duration - position) / playback_speed).max(0.0);
                                 if remaining <= GAPLESS_SCHEDULE_LEAD_SECS {
                                     let mut g = gapless.lock().await;
                                     if g.scheduled.is_none() && g.prepared.is_some() {
@@ -673,7 +682,7 @@ impl AudioPlayer {
                         // 仅 Playing 周期 emit；先释放 handle 锁再 emit，避免持锁 IPC 拉长 pause/seek 等待
                         if emit {
                             last_emit = tokio::time::Instant::now();
-                            let position = sound_handle.position();
+                            let position = sound_handle.position() * playback_speed;
                             {
                                 let mut st = state.write().await;
                                 st.position = position;
@@ -832,10 +841,12 @@ impl AudioPlayer {
         // 导致新音轨仍以旧音量开始播放（UI 显示的音量与实际输出不一致）。
         let volume = self.state.read().await.volume;
         let previous_position = self.state.read().await.position;
+        let previous_speed = self.gapless.lock().await.playback_speed();
         if let Some(ref mut h) = *handle_guard {
             // 旧 handle 一旦真正停止，旧会话就应结算一次（completed=false）；
             // 若本次新播放最终失败，旧曲也不会再继续，因此这里立即结算。
-            let position = h.position();
+            // handle.position() 是输出去速后的时间，结算写库统一使用原曲秒数。
+            let position = h.position() * previous_speed;
             h.stop(Tween::default());
             self.settlement.settle_active(position, false);
         } else {
@@ -863,7 +874,7 @@ impl AudioPlayer {
                     #[cfg(feature = "pro-formats")]
                     {
                         let (manager, filters, limiter) = built.into_parts();
-                        let decks = manager.deck_vocal_handles();
+                        let decks = manager.deck_eq_handles();
                         *manager_guard = Some(manager);
                         self.automix.replace_output_handles(filters, limiter, decks);
                     }
@@ -1078,11 +1089,12 @@ impl AudioPlayer {
             h.pause(Tween::default());
             #[cfg(feature = "pro-formats")]
             self.automix.pause_outgoing().await;
-            let position = h.position();
+            let playback_speed = self.gapless.lock().await.playback_speed();
+            let position = h.position() * playback_speed;
 
             // 已调度/已预解码的下一首都不能跨暂停保留：scheduled 无法可靠保持延迟启动，
             // prepared 若在恢复后新 prepare 失败时仍可能被调度（C-23）。统一清空并推进
-            // epoch，恢复播放后由前端重新 prepare。
+            // epoch，恢复播放后由前端重新 prepare；当前曲目倍率由 clear_pending 保留。
             {
                 let mut g = self.gapless.lock().await;
                 g.clear_pending(&self.gapless_epoch);
@@ -1196,7 +1208,9 @@ impl AudioPlayer {
             #[cfg(feature = "pro-formats")]
             self.automix.cancel_transition_only().await;
             let position = if let Some(ref mut h) = *handle_guard {
-                let position = h.position();
+                // 会话结算/状态保存统一使用原曲秒数；handle.position() 是拉伸后的输出秒。
+                let playback_speed = self.gapless.lock().await.playback_speed();
+                let position = h.position() * playback_speed;
                 h.stop(Tween::default());
                 position
             } else {
@@ -1235,21 +1249,22 @@ impl AudioPlayer {
         let current_duration = self.state.read().await.duration;
         validate_seek_time(time, current_duration)?;
         if let Some(ref mut h) = *handle_guard {
-            h.seek_to(time);
             // 进度基准改变，已调度/预解码的下一首时间不再准确 → 作废，由前端重新 prepare；
-            // 当前曲目的 ReplayGain 与路径保持不变。
+            // 当前曲目的 ReplayGain、路径与锁调倍率保持不变。
+            let playback_speed = {
+                let mut g = self.gapless.lock().await;
+                let speed = g.playback_speed();
+                g.clear_pending(&self.gapless_epoch);
+                speed
+            };
+            // seek 参数是原曲/歌词时间，Kira 需要拉伸后的输出秒。
+            h.seek_to(time / playback_speed);
             #[cfg(feature = "pro-formats")]
             {
-                let mut g = self.gapless.lock().await;
-                g.clear_pending(&self.gapless_epoch);
+                let g = self.gapless.lock().await;
                 let volume = self.state.read().await.volume;
                 let base = effective_decibels(volume, g.current_gain_db);
                 self.automix.cancel_with_handle(Some(h), base).await;
-            }
-            #[cfg(not(feature = "pro-formats"))]
-            {
-                let mut g = self.gapless.lock().await;
-                g.clear_pending(&self.gapless_epoch);
             }
 
             let duration = {
@@ -1572,6 +1587,9 @@ impl AudioPlayer {
             // S6-13：快照当前曲目并在锁外解码；解码期间 pause/seek/resume 与进度轮询
             // 不再被 handle/gapless/play_lock 阻塞。解码完成后在提交锁内复核目标曲目，
             // 若被切歌/停止改变则丢弃本次解码并重试，避免用旧曲目覆盖新状态。
+            // 切换设备重建解码器时若当前曲目处于锁调拉伸倍率，需要恢复同样的倍率与
+            // 源曲时间位置；倍率快照在锁外解码前读取，提交锁内复核倍率未变。
+            let restore_speed = self.gapless.lock().await.playback_speed();
             let prepared = prepare_device_switch_playback(
                 &self.play_lock,
                 &self.handle,
@@ -1589,7 +1607,23 @@ impl AudioPlayer {
                             } else {
                                 None
                             };
-                            Ok((StreamingSoundData::from_decoder(decoder), duration))
+                            #[cfg(feature = "pro-formats")]
+                            let sound = if (restore_speed - 1.0).abs() > 1e-6 {
+                                let stretched =
+                                    automix_stretch::WsolaStreamDecoder::new(decoder, restore_speed)
+                                        .map_err(|e| {
+                                            format!("无法恢复锁调播放倍率 {restore_speed:.4}x: {e:?}")
+                                        })?;
+                                StreamingSoundData::from_decoder(stretched)
+                            } else {
+                                StreamingSoundData::from_decoder(decoder)
+                            };
+                            #[cfg(not(feature = "pro-formats"))]
+                            let sound = {
+                                let _ = restore_speed;
+                                StreamingSoundData::from_decoder(decoder)
+                            };
+                            Ok((sound, duration))
                         },
                     )
                     .await
@@ -1612,11 +1646,15 @@ impl AudioPlayer {
             } else {
                 g.current_playback_path.clone()
             };
+            let current_speed = g.playback_speed();
+            let speed_changed =
+                snapshot_path.is_some() && (current_speed - restore_speed).abs() > 1e-6;
             if decide_device_switch_commit(
                 snapshot_path.as_deref(),
                 prev_state,
                 current_path.as_deref(),
             ) == DeviceSwitchCommitDecision::Retry
+                || speed_changed
             {
                 drop(g);
                 drop(handle_guard);
@@ -1630,10 +1668,12 @@ impl AudioPlayer {
             g.clear_pending(&self.gapless_epoch);
             #[cfg(feature = "pro-formats")]
             self.automix.cancel_transition_only().await;
+            // 状态与结算统一用原曲秒数；起播 seek 用输出秒（源位置 / 恢复倍率）。
             let position = handle_guard
                 .as_ref()
-                .map(|h| h.position())
+                .map(|h| h.position() * current_speed)
                 .unwrap_or(state_position);
+            let restore_output_position = position / current_speed;
             let gain_db = g.current_gain_db;
 
             if let Some(mut old_handle) = handle_guard.take() {
@@ -1642,7 +1682,7 @@ impl AudioPlayer {
             #[cfg(feature = "pro-formats")]
             if let Some(built) = new_manager.take() {
                 let (manager, filters, limiter) = built.into_parts();
-                let decks = manager.deck_vocal_handles();
+                let decks = manager.deck_eq_handles();
                 {
                     let mut manager_guard = self.manager.lock().await;
                     *manager_guard = Some(manager);
@@ -1662,7 +1702,7 @@ impl AudioPlayer {
             let mut manager_guard = self.manager.lock().await;
             let play_result = match manager_guard.as_mut() {
                 Some(manager) => {
-                    let sound = sound.start_position(position.max(0.0));
+                    let sound = sound.start_position(restore_output_position.max(0.0));
                     manager
                         .play(sound)
                         .map_err(|e| format!("恢复播放失败: {e}"))
@@ -1729,11 +1769,14 @@ impl AudioPlayer {
         #[cfg(not(feature = "pro-formats"))]
         let had_outgoing = false;
 
+        // 进度任务已中止且持 play_lock，当前曲锁调倍率在退出淡出期间不会再变化；
+        // 先取出倍率，把 handle 的输出秒换算回结算使用的原曲秒。
+        let playback_speed = self.gapless.lock().await.playback_speed();
         let (position, had_active) = {
             let mut handle_guard = self.handle.lock().await;
             let had_active = handle_guard.is_some();
             let position = if let Some(ref mut h) = *handle_guard {
-                let position = h.position();
+                let position = h.position() * playback_speed;
                 h.stop(fade_tween);
                 position
             } else {

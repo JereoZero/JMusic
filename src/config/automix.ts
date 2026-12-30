@@ -2,10 +2,10 @@
  *
  * 档位按“过渡家族 + 细分档位”组织，存储仍是单个字符串（兼容旧值：
  * smooth=smooth 1-1、beat=beat 2-1、filter=filter 3-1）：
- * - 柔滑：smooth（1-1 标准）、smooth_short（1-2 短叠）、smooth_natural（1-3 自然）、smooth_long（1-4 长融）
- * - 节拍：beat（2-1 贴拍）、beat_quick（2-2 快接）、beat_phrase（2-3 乐句长混）、beat_phrase_quick（2-4 乐句快接）
- * - 滤波：filter（3-1 标准）、filter_fast（3-2 快切）、filter_light（3-3 轻量长扫）
- * - 切点：cut_beat（4-1 直切）、cut_sweep（4-2 短扫切）
+ * - 淡出/叠合：smooth（1-1 2.4s淡出）、smooth_short（1-2 1.4s淡出）、smooth_natural（1-3 0.7s淡出）、smooth_long（1-4 12s叠合）
+ * - 拍点/乐句：beat（2-1 8s拍点叠合）、beat_quick（2-2 3s拍点叠合）、beat_phrase（2-3 8s乐句叠合）、beat_phrase_quick（2-4 3s强拍叠合）
+ * - 低通扫频：filter（3-1 7.4s扫频→520Hz）、filter_fast（3-2 2.4s扫频→700Hz）、filter_light（3-3 12s扫频→560Hz）
+ * - 直切/扫切：cut_beat（4-1 0.3s直切）、cut_sweep（4-2 1.5s扫切→720Hz）
  */
 export type AutoMixMode =
   | 'off'

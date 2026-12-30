@@ -2,9 +2,13 @@ import { useLayoutEffect, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, Minus, Plus, RotateCcw } from 'lucide-react'
+import { toast } from 'sonner'
 import Tooltip from '../Tooltip'
 import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import LyricsFullscreenIcon from './lyrics/LyricsFullscreenIcon'
+import { IS_PRO_EDITION } from '../../config/edition'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
+import { usePlayerStore } from '../../stores/playerStore'
 import { cn } from '../../utils/cn'
 import {
   formatLyricOffset,
@@ -98,6 +102,8 @@ export default function LyricsFontMenu({
   onChangeFontSize,
 }: LyricsFontMenuProps) {
   const [offsetStepMs, setOffsetStepMs] = useState<LyricOffsetStepMs>(readOffsetStepMs)
+  const producerMode = usePlayerStore((s) => s.producerMode)
+  const [producerPending, setProducerPending] = useState(false)
   const { value: visibleMenu, leaving } = useOverlayPresence(menu)
 
   // 打开后按真实渲染尺寸把菜单夹回视口内，避免 Pro 多歌词样式换行或窄窗口时被底边裁切。
@@ -122,6 +128,21 @@ export default function LyricsFontMenu({
       localStorage.setItem(OFFSET_STEP_STORAGE_KEY, String(step))
     } catch {
       // 持久化失败不影响本次会话内调节
+    }
+  }
+
+  const handleToggleProducerMode = async () => {
+    if (producerPending) return
+    const next = !usePlayerStore.getState().producerMode
+    setProducerPending(true)
+    try {
+      await usePlayerStore.getState().setProducerMode(next)
+      toast.success(next ? '制作人模式已开启' : '制作人模式已关闭')
+    } catch (error) {
+      console.error('[切换制作人模式]', error)
+      toast.error('切换制作人模式失败')
+    } finally {
+      setProducerPending(false)
     }
   }
 
@@ -340,6 +361,34 @@ export default function LyricsFontMenu({
             })}
           </div>
         </div>
+
+        {IS_PRO_EDITION && (
+          <div className="mt-1.5 flex h-8 items-center justify-between gap-2 border-t border-white/[0.08] pl-1 pt-1.5">
+            <span className="min-w-0 truncate text-[11px] font-medium text-white/70">
+              制作人模式（beta）
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={producerMode}
+              aria-label="制作人模式（beta）"
+              onClick={() => void handleToggleProducerMode()}
+              disabled={producerPending}
+              className={cn(
+                'relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50',
+                !producerMode && 'bg-white/20'
+              )}
+              style={producerMode ? { backgroundColor: PRIMARY_COLOR_CSS_VAR } : undefined}
+            >
+              <span
+                className={cn(
+                  'absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                  producerMode && 'translate-x-4'
+                )}
+              />
+            </button>
+          </div>
+        )}
       </div>
     </div>,
     document.body

@@ -167,7 +167,14 @@ export async function prepareGaplessNext(): Promise<void> {
         if (pick?.path && queueStore.queue.some((song) => song.path === pick.path)) {
           nextPath = pick.path
           keySuffix = '|producer'
-          log('制作人选曲', `${pick.reason} · ${pick.bpmA ?? '?'} → ${pick.bpmB ?? '?'} BPM`)
+          const keyNote =
+            pick.keyCompatibility != null
+              ? ` · 和声 ${Math.round(pick.keyCompatibility * 100)}%`
+              : ''
+          log(
+            '制作人选曲',
+            `${pick.reason} · ${pick.bpmA ?? '?'} → ${pick.bpmB ?? '?'} BPM${keyNote}`
+          )
         }
       } else if (
         gaplessPreparedKey !== pendingKey ||
