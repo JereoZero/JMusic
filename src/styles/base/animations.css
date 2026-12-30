@@ -707,8 +707,25 @@ html.low-performance .song-selection-toolbar-inner {
 }
 
 html.low-performance .queue-list-swap,
-html.low-performance .queue-row-ghost {
+html.low-performance .queue-row-ghost,
+html.low-performance .queue-empty-state-in {
   animation: none;
+}
+
+/* 队列清空 / 仅保留当前后，空态与筛选无匹配态短淡入上移，避免瞬间替换 */
+@keyframes queue-empty-state-in {
+  from {
+    opacity: 0.55;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.queue-empty-state-in {
+  animation: queue-empty-state-in 180ms var(--md-ease-gravity) backwards;
 }
 
 /* 冷启动骨架屏 → 真实内容短交叉淡入：旧骨架浮层淡出，内容轻亮起，不改变首屏挂载时机 */
@@ -809,6 +826,107 @@ html.low-performance .play-mode-icon-layer {
   animation: none;
 }
 
+/* 歌曲列表 / 封面网格：移除项用原位浮层淡出上移，剩余项由 JS WAAPI FLIP 补间，不引入常驻过渡 */
+@keyframes song-row-remove-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+.song-row-remove-ghost-inner {
+  animation: song-row-remove-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+@keyframes grid-card-remove-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+.grid-card-remove-ghost-inner {
+  animation: grid-card-remove-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+html.low-performance .song-row-remove-ghost-inner,
+html.low-performance .grid-card-remove-ghost-inner {
+  animation: none;
+}
+
+/* 文件拖入导入遮罩：拖入 150ms 淡入 + 中心卡片轻抬，离开/松手保留 120ms closing 淡出 */
+@keyframes drop-import-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drop-import-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes drop-import-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drop-import-card-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.drop-import-overlay {
+  animation: drop-import-overlay-in 150ms ease-out both;
+}
+
+.drop-import-overlay .drop-import-overlay-card {
+  animation: drop-import-card-in 160ms var(--md-ease-gravity) both;
+  transform-origin: center;
+}
+
+.drop-import-overlay[data-state='closing'] {
+  animation: drop-import-overlay-out 120ms ease-in both;
+}
+
+.drop-import-overlay[data-state='closing'] .drop-import-overlay-card {
+  animation: drop-import-card-out 120ms ease-in both;
+}
+
+html.low-performance .drop-import-overlay,
+html.low-performance .drop-import-overlay .drop-import-overlay-card {
+  animation: none;
+}
+
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
    避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
    主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
@@ -856,10 +974,15 @@ html.low-performance .play-mode-icon-layer {
   .song-select-check,
   .queue-list-swap,
   .queue-row-ghost,
+  .queue-empty-state-in,
   .skeleton-crossfade-overlay,
   .skeleton-crossfade-in,
   .clear-control-pop,
   .play-mode-icon-layer,
+  .song-row-remove-ghost-inner,
+  .grid-card-remove-ghost-inner,
+  .drop-import-overlay,
+  .drop-import-overlay-card,
   .overlay-dialog-scrim-in,
   .overlay-dialog-in {
     animation: none !important;

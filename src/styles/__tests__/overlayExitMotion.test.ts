@@ -31,4 +31,26 @@ describe('右键菜单 / 歌单浮层统一退场动效契约', () => {
       /\.overlay-dialog-scrim-in\[data-state='closing'\] \.overlay-dialog-in\s*\{[\s\S]*?animation:\s*overlay-dialog-sink 150ms cubic-bezier\(0\.4, 0, 1, 1\) both;/
     )
   })
+
+  it('队列更多菜单、歌词菜单、主题色取色器与 Aura 兜底菜单统一接入退场 presence', async () => {
+    const queueMore = await readProjectFile('src/components/player/QueueMoreMenu.tsx')
+    expect(queueMore).toContain('useOverlayPresence(open ? true : null)')
+    expect(queueMore).toContain("data-state={leaving ? 'closing' : 'open'}")
+    expect(queueMore).toContain('animate-menu-in')
+
+    const lyricsFont = await readProjectFile('src/components/player/LyricsFontMenu.tsx')
+    expect(lyricsFont).toContain('useOverlayPresence(menu)')
+    expect(lyricsFont).toContain("data-state={leaving ? 'closing' : 'open'}")
+    expect(lyricsFont).toContain('visibleMenu.x')
+
+    const themeColor = await readProjectFile('src/components/settings/ThemeColorSection.tsx')
+    expect(themeColor).toContain('useOverlayPresence(freePickerOpen ? true : null)')
+    expect(themeColor).toContain('useOverlayPresence(customPickerOpen ? true : null)')
+    expect(themeColor).toContain("data-state={freePickerPresence.leaving ? 'closing' : 'open'}")
+    expect(themeColor).toContain("data-state={customPickerPresence.leaving ? 'closing' : 'open'}")
+
+    const auraMenu = await readProjectFile('src/aura/mini/AuraSongContextMenu.tsx')
+    expect(auraMenu).toContain('useOverlayPresence(activeMenu)')
+    expect(auraMenu).toContain('leaving={leaving}')
+  })
 })

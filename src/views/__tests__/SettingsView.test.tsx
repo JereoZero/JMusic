@@ -718,14 +718,26 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     // Esc 关闭浮层
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
     expect(customBtn).toHaveAttribute('aria-expanded', 'false')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    })
 
     // 再打开后点击外部也会关闭
     fireEvent.click(customBtn)
     expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toBeInTheDocument()
     fireEvent.pointerDown(document.body)
-    expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    })
   })
 
   it('第 6 个选项自由选色：拖动色盘或色相实时应用并自动显示色号', async () => {
@@ -770,8 +782,14 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     // Esc 关闭浮层
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: '自由选色主题色取色' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '自由选色主题色取色' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
     expect(freeBtn).toHaveAttribute('aria-expanded', 'false')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '自由选色主题色取色' })).toBeNull()
+    })
   })
 
   it('日志与诊断卡片只保留复制日志按钮，不再展示日志列表与筛选控件', async () => {

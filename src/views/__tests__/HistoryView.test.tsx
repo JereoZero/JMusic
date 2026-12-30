@@ -181,7 +181,8 @@ describe('HistoryView 正在播放置顶', () => {
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
 
     await waitFor(() => expect(screen.getByText('新歌')).toBeInTheDocument())
-    expect(screen.queryByText('旧歌')).not.toBeInTheDocument()
+    // 旧行会保留约 220ms 做原位退场浮层，随后从 DOM 清理
+    await waitFor(() => expect(screen.queryByText('旧歌')).not.toBeInTheDocument())
     expect(refreshMock).toHaveBeenCalledWith(
       expect.arrayContaining(['/music/old.mp3', '/music/current.mp3']),
       expect.anything()

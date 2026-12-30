@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import { MoreHorizontal } from 'lucide-react'
 import Tooltip from '../Tooltip'
+import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 
 interface QueueMoreMenuProps {
   /** 菜单是否展开；状态与 Esc 分层登记仍由 QueuePanel 持有 */
@@ -24,6 +25,8 @@ export function QueueMoreMenu({
   disabledClearUpcoming,
   disabledKeepCurrentOnly,
 }: QueueMoreMenuProps) {
+  const { value: menuVisible, leaving } = useOverlayPresence(open ? true : null)
+
   return (
     <div ref={containerRef} className="relative">
       <Tooltip label="更多队列操作" align="right">
@@ -38,11 +41,12 @@ export function QueueMoreMenu({
           <MoreHorizontal size={16} />
         </button>
       </Tooltip>
-      {open && (
+      {menuVisible && (
         <div
           role="menu"
           aria-label="队列操作"
-          className="theme-overlay absolute right-0 top-[calc(100%+6px)] z-30 w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
+          data-state={leaving ? 'closing' : 'open'}
+          className="theme-overlay animate-menu-in absolute right-0 top-[calc(100%+6px)] z-30 w-48 p-1.5 rounded-[16px] bg-[var(--surface-2)] border border-[color:var(--hairline)] shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)] select-none"
         >
           <button
             type="button"

@@ -17,6 +17,7 @@ import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlaylistStore } from '../../stores/playlistStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { useAnchoredOverlay } from '../../hooks/useAnchoredOverlay'
+import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import OverlayShell from '../../components/OverlayShell'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from '../../utils/songActions'
 import { switchMiniPlaylist, selectMiniMusicFolder } from './actions'
@@ -40,7 +41,8 @@ const SUBMENU_CLASS =
  * 仅处理 Aura 的 compact 菜单状态；标准版 / Pro 仍挂载共享 SongContextMenu。
  */
 export default function AuraSongContextMenu() {
-  const menu = useAuraFallbackMenuStore((s) => s.menu)
+  const activeMenu = useAuraFallbackMenuStore((s) => s.menu)
+  const { value: menu, leaving } = useOverlayPresence(activeMenu)
   const close = useAuraFallbackMenuStore((s) => s.close)
   const likedPaths = useLibraryStore((s) => s.likedPaths)
   const playlists = usePlaylistStore((s) => s.playlists)
@@ -146,6 +148,7 @@ export default function AuraSongContextMenu() {
       role="menu"
       ariaLabel="mini 播放器操作"
       className={COMPACT_MENU_CLASS}
+      leaving={leaving}
       style={menuStyle}
     >
       {menu.onToggleMiniLyrics && (
