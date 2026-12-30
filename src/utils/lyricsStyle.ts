@@ -68,8 +68,8 @@ export function getImmersiveLyricsStyleByNumber(
   return IMMERSIVE_STYLE_BY_NUMBER[styleNumber]
 }
 
-/** 当前构建支持的全屏歌词样式编号上限（标准版 6，Pro 版 7；5 号跳过不可用） */
-export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = IS_PRO_EDITION ? 7 : 6
+/** 当前构建支持的全屏歌词样式编号上限（含 12 黑胶测试档；5 号及 8–11 空缺不可用） */
+export const MAX_IMMERSIVE_LYRICS_STYLE_NUMBER = 12
 /** 界面说明用的编号范围文案 */
 export const IMMERSIVE_STYLE_RANGE_LABEL = IS_PRO_EDITION ? '1–4、6–7' : '1、6'
 
