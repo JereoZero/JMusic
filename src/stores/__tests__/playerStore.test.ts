@@ -42,6 +42,7 @@ const { mockApi } = vi.hoisted(() => ({
     clearMediaControls: vi.fn().mockResolvedValue(undefined),
     prepareNextSong: vi.fn().mockResolvedValue(undefined),
     pickProducerNextTrack: vi.fn(),
+    setProducerMode: vi.fn().mockResolvedValue(undefined),
     getPlaybackSettings: vi.fn().mockResolvedValue({
       gapless: true,
       replay_gain_mode: 'off',
@@ -1698,5 +1699,43 @@ describe('playerStore - 制作人模式随机热播选曲', () => {
     await vi.waitFor(() => {
       expect(mockApi.prepareNextSong).toHaveBeenCalledWith(expectedNext, expect.any(Number))
     })
+  })
+
+  it('播放中开启制作人模式会作废旧预解码并立即按制作人规则重新准备下一首', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    usePlayerStore.setState({ producerMode: false })
+    mockApi.pickProducerNextTrack.mockResolvedValue(pick('/c.mp3'))
+
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    await vi.waitFor(() => expect(mockApi.prepareNextSong).toHaveBeenCalled())
+    mockApi.prepareNextSong.mockClear()
+
+    await usePlayerStore.getState().setProducerMode(true)
+
+    expect(mockApi.setProducerMode).toHaveBeenCalledWith(true)
+    expect(usePlayerStore.getState().producerMode).toBe(true)
+    // 先向清掉后端已准备的普通下一首，再请求制作人选曲并预解码
+    expect(mockApi.prepareNextSong).toHaveBeenNthCalledWith(1, null, expect.any(Number))
+    await vi.waitFor(() => {
+      expect(mockApi.pickProducerNextTrack).toHaveBeenCalled()
+      expect(mockApi.prepareNextSong).toHaveBeenCalledWith('/c.mp3', expect.any(Number))
+    })
+  })
+
+  it('关闭制作人模式失败时保持开启状态且不触发重新预解码', async () => {
+    const songs = [song('1', '/a.mp3'), song('2', '/b.mp3'), song('3', '/c.mp3')]
+    usePlayerStore.setState({ producerMode: true })
+    mockApi.pickProducerNextTrack.mockResolvedValue(pick('/c.mp3'))
+    mockApi.setProducerMode.mockRejectedValueOnce(new Error('写入失败'))
+
+    await usePlayerStore.getState().playSong(songs[0], songs, 'local')
+    await vi.waitFor(() =>
+      expect(mockApi.prepareNextSong).toHaveBeenCalledWith('/c.mp3', expect.any(Number))
+    )
+    mockApi.prepareNextSong.mockClear()
+
+    await expect(usePlayerStore.getState().setProducerMode(false)).rejects.toThrow('写入失败')
+    expect(usePlayerStore.getState().producerMode).toBe(true)
+    expect(mockApi.prepareNextSong).not.toHaveBeenCalled()
   })
 })

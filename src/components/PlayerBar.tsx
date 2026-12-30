@@ -1,4 +1,4 @@
-import { memo, useCallback, lazy, Suspense } from 'react'
+import { memo, useCallback, lazy, Suspense, useState } from 'react'
 import { coverDataUrl } from '../utils/coverImage'
 import type { MouseEvent } from 'react'
 import { usePlayerStore } from '../stores/playerStore'
@@ -8,8 +8,11 @@ import CrossfadeImage from './CrossfadeImage'
 import { useCoverStore } from '../stores/coverStore'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { APP_CONFIG } from '../config'
+import { IS_PRO_EDITION } from '../config/edition'
 import { ProgressBar, VolumeControl, PlaybackControls } from './player'
+import PlayModeMenu from './player/PlayModeMenu'
 import { Heart, Eye, EyeOff, ListMusic, Plus } from 'lucide-react'
+import { toast } from 'sonner'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useSongMenuStore } from '../stores/songMenuStore'
 import { useUiStore } from '../stores/uiStore'
@@ -52,6 +55,9 @@ function PlayerBar({
   )
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
+  const applyPlayMode = usePlayQueueStore((s) => s.applyPlayMode)
+  const producerMode = usePlayerStore((s) => s.producerMode)
+  const [modeMenuPoint, setModeMenuPoint] = useState<{ x: number; y: number } | null>(null)
   const openAddToPlaylist = usePlaylistDialogStore((s) => s.openAdd)
   const openSongMenu = useSongMenuStore((s) => s.open)
   const primaryColor = PRIMARY_COLOR_CSS_VAR
@@ -68,6 +74,34 @@ function PlayerBar({
   const handleCycleMode = useCallback(() => {
     cyclePlayMode()
   }, [cyclePlayMode])
+
+  const handleModeContextMenu = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setModeMenuPoint({ x: event.clientX, y: event.clientY })
+  }, [])
+
+  const handleCloseModeMenu = useCallback(() => setModeMenuPoint(null), [])
+
+  const handleSelectPlayMode = useCallback(
+    (mode: Parameters<typeof applyPlayMode>[0]) => {
+      setModeMenuPoint(null)
+      applyPlayMode(mode)
+    },
+    [applyPlayMode]
+  )
+
+  const handleToggleProducerMode = useCallback(async () => {
+    setModeMenuPoint(null)
+    const next = !usePlayerStore.getState().producerMode
+    try {
+      await usePlayerStore.getState().setProducerMode(next)
+      toast.success(next ? '制作人模式已开启' : '制作人模式已关闭')
+    } catch (error) {
+      console.error('[切换制作人模式]', error)
+      toast.error('切换制作人模式失败')
+    }
+  }, [])
 
   const handlePlayPrev = useCallback(() => {
     void playPrevWithFeedback()
@@ -218,6 +252,7 @@ function PlayerBar({
               onPlayPrev={handlePlayPrev}
               onPlayNext={handlePlayNext}
               onCycleMode={handleCycleMode}
+              onModeContextMenu={IS_PRO_EDITION ? handleModeContextMenu : undefined}
             />
             <Tooltip label={isLiked ? '取消喜欢' : '添加到喜欢'}>
               <button
@@ -319,6 +354,16 @@ function PlayerBar({
         <Suspense fallback={null}>
           <QueuePanel open={showQueue} onClose={handleCloseQueue} />
         </Suspense>
+        {IS_PRO_EDITION && (
+          <PlayModeMenu
+            point={modeMenuPoint}
+            playMode={playMode}
+            producerMode={producerMode}
+            onClose={handleCloseModeMenu}
+            onSelectMode={handleSelectPlayMode}
+            onToggleProducerMode={() => void handleToggleProducerMode()}
+          />
+        )}
       </div>
     </div>
   )

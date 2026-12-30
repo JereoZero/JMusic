@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act, createEvent } from '../../test/utils'
 import PlayerBar from '../PlayerBar'
 import { usePlayerStore } from '../../stores/playerStore'
-import { usePlayQueueStore } from '../../stores/playQueueStore'
+import { usePlayQueueStore, usePlayerSettingsStore } from '../../stores/playQueueStore'
+import { IS_PRO_EDITION } from '../../config/edition'
 import { useUiStore } from '../../stores/uiStore'
 import { useSongMenuStore } from '../../stores/songMenuStore'
 import { useLibraryStore } from '../../stores/libraryStore'
@@ -32,6 +33,9 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     useUiStore.setState({ sidebarCollapsed: false, queuePanelOpen: false })
     useSongMenuStore.setState({ menu: null })
     useLibraryStore.setState({ likedPaths: new Set() })
+    usePlayerSettingsStore.setState({
+      settings: { ...usePlayerSettingsStore.getState().settings, playMode: 'list' },
+    })
   })
 
   it('未喜欢时底栏爱心使用更亮的浅灰而非暗灰', () => {
@@ -170,6 +174,26 @@ describe('PlayerBar · 左下角封面互动与歌曲信息点击区域', () => 
     const lyricAfter = nextInfoBtn.querySelector('.pb-lyric-line-swap') as HTMLElement
     expect(lyricAfter).toHaveTextContent('还记得你说家是唯一的城堡')
     expect(lyricAfter).not.toBe(lyricBefore)
+  })
+
+  it('Pro 版右键播放模式按钮打开播放模式菜单并可直接切换模式，标准版不弹出该菜单', () => {
+    render(<PlayerBar onToggleLyrics={vi.fn()} />)
+    const modeBtn = screen.getByRole('button', { name: '顺序播放' })
+    const event = createEvent.contextMenu(modeBtn, { clientX: 360, clientY: 690 })
+    fireEvent(modeBtn, event)
+
+    if (!IS_PRO_EDITION) {
+      expect(event.defaultPrevented).toBe(false)
+      expect(screen.queryByRole('menu', { name: '播放模式' })).toBeNull()
+      return
+    }
+
+    expect(event.defaultPrevented).toBe(true)
+    const menu = screen.getByRole('menu', { name: '播放模式' })
+    expect(menu).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '单曲循环' }))
+    expect(usePlayerSettingsStore.getState().settings.playMode).toBe('loop')
+    expect(screen.queryByRole('menu', { name: '播放模式' })).toBeNull()
   })
 
   it('底栏左下角右键阻止 WebView 原生菜单，并打开当前歌曲的全局右键菜单', () => {

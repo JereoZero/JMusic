@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, type MouseEvent } from 'react'
 import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
 import { Play, Pause, SkipBack, SkipForward } from 'lucide-react'
 import type { PlayMode } from '../../types'
@@ -15,6 +15,8 @@ interface PlaybackControlsProps {
   onPlayNext: () => void
   // 合并档位：点击循环切换 list → loop → shuffle → hot → list
   onCycleMode: () => void
+  /** Pro 版右键播放模式按钮：打开播放模式/制作人模式菜单 */
+  onModeContextMenu?: (event: MouseEvent<HTMLButtonElement>) => void
 }
 
 /**
@@ -42,6 +44,7 @@ function PlaybackControls({
   onPlayPrev,
   onPlayNext,
   onCycleMode,
+  onModeContextMenu,
 }: PlaybackControlsProps) {
   const primaryColor = PRIMARY_COLOR_CSS_VAR
   // 顺序播放是默认档，不需要高亮；只有用户主动切到单曲循环/随机才强调
@@ -68,6 +71,7 @@ function PlaybackControls({
             ...flashStyle,
           }}
           aria-label={meta.label}
+          onContextMenu={onModeContextMenu}
         >
           <span aria-hidden="true" className="hit-proxy [--hit-expand:2px]" />
           <PlayModeIcon mode={playMode} size={16} />

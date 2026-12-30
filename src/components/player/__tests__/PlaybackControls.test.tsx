@@ -78,6 +78,13 @@ describe('PlaybackControls 随机热播', () => {
     expect(play.style.backgroundColor).toBe('var(--primary-color)')
   })
 
+  it('播放模式按钮右键触发 onModeContextMenu 回调', () => {
+    const onModeContextMenu = vi.fn()
+    render(<PlaybackControls {...baseProps} playMode="hot" onModeContextMenu={onModeContextMenu} />)
+    fireEvent.contextMenu(screen.getByRole('button', { name: '随机热播' }))
+    expect(onModeContextMenu).toHaveBeenCalledTimes(1)
+  })
+
   it('悬停 350ms 显示标签，再停留 600ms 追加权重解释', () => {
     vi.useFakeTimers()
     try {

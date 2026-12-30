@@ -13,6 +13,7 @@ import { debounce } from 'es-toolkit'
 import { useOperationLogStore, type OperationLogMeta } from './operationLogStore'
 import {
   bindPlayerQueueSupport,
+  invalidateGaplessBackend,
   prepareGaplessNext,
   primeQueueChangeSignature,
   resetGaplessPrepare,
@@ -87,6 +88,8 @@ export interface PlayerStore {
   ) => Promise<void>
   playExternalPaths: (paths: string[]) => Promise<void>
   refreshPlaybackSettings: () => Promise<void>
+  /** 切换制作人模式：持久化并作废旧预解码，播放中按新状态重新准备下一首 */
+  setProducerMode: (enabled: boolean) => Promise<void>
   playSongAtIndex: (index: number) => Promise<void>
   togglePlay: () => Promise<void>
   pause: () => Promise<void>
@@ -139,6 +142,21 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     } catch (e) {
       log('读取播放设置失败', e instanceof Error ? e.message : String(e))
     }
+  },
+
+  setProducerMode: async (enabled) => {
+    const write = api.setProducerMode
+    if (typeof write !== 'function') {
+      throw new Error('当前版本不支持制作人模式')
+    }
+    if (get().producerMode === enabled) return
+    await write(enabled)
+    set({ producerMode: enabled })
+    log('修改制作人模式', enabled ? '开启' : '关闭')
+    // 旧预解码可能来自普通热播/制作人选曲，必须连同后端已准备曲目一起作废；
+    // 播放中立即按新模式重新准备，暂停时等恢复播放后的进度事件触发。
+    invalidateGaplessBackend()
+    if (get().isPlaying) void prepareGaplessNext()
   },
 
   playSongAtIndex: (index) => playerSession.playSongAtIndex(index),

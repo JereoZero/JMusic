@@ -11,6 +11,7 @@ import { cn } from '../../utils/cn'
 import { SettingCard, SettingRow } from './index'
 import { handleSettingsError } from './settingsError'
 import { settingsSectionTitleClass } from './settingsCardStyles'
+import ToggleSwitch from './ToggleSwitch'
 
 type EnabledMode = Exclude<AutoMixMode, 'off'>
 
@@ -184,12 +185,14 @@ export default function AutoMixSettingsCard({
   disabled = false,
 }: AutoMixSettingsCardProps) {
   const automixMode = usePlayerStore((s) => s.automixMode)
+  const producerMode = usePlayerStore((s) => s.producerMode)
   const [saving, setSaving] = useState(false)
+  const [savingProducer, setSavingProducer] = useState(false)
   const activeFamily = automixMode === 'off' ? null : AUTOMIX_FAMILY_BY_MODE[automixMode]
   const activeMeta = automixMode === 'off' ? null : MODE_META[automixMode]
   const ActiveIcon = activeMeta?.icon
   const activeVariants = activeFamily ? MODE_VARIANTS[activeFamily] : []
-  const buttonsDisabled = disabled || saving
+  const buttonsDisabled = disabled || saving || savingProducer
 
   const handleChange = async (mode: AutoMixMode) => {
     if (saving || mode === automixMode) return
@@ -226,6 +229,33 @@ export default function AutoMixSettingsCard({
   const handleFamilyChange = (family: (typeof FAMILY_OPTIONS)[number]) => {
     if (activeFamily === family.id) return
     void handleChange(family.defaultMode)
+  }
+
+  const handleProducerToggle = async () => {
+    if (disabled || saving || savingProducer) return
+    const next = !producerMode
+    const startedAt = Date.now()
+    setSavingProducer(true)
+    try {
+      await usePlayerStore.getState().setProducerMode(next)
+      useOperationLogStore.getState().log('修改制作人模式', next ? '开启' : '关闭', undefined, {
+        fields: { producerMode: next },
+        durationMs: Date.now() - startedAt,
+      })
+      toast.success(next ? '制作人模式已开启' : '制作人模式已关闭')
+    } catch (error) {
+      useOperationLogStore
+        .getState()
+        .log(
+          '保存制作人模式失败',
+          next ? '开启' : '关闭',
+          error instanceof Error ? error.message : String(error),
+          { fields: { producerMode: next } }
+        )
+      handleSettingsError(error, '保存制作人模式', '保存制作人模式失败')
+    } finally {
+      setSavingProducer(false)
+    }
   }
 
   return (
@@ -379,6 +409,19 @@ export default function AutoMixSettingsCard({
               </div>
             </div>
           )}
+
+          <SettingRow
+            title="制作人模式"
+            description="仅随机热播生效：按当前曲 BPM 与和声兼容挑选下一首，节奏匹配优先于热度；其他播放模式保持不变。"
+          >
+            <ToggleSwitch
+              checked={producerMode}
+              onChange={() => void handleProducerToggle()}
+              disabled={buttonsDisabled}
+              color={primaryColor}
+              label="制作人模式"
+            />
+          </SettingRow>
         </div>
       </div>
     </SettingCard>
