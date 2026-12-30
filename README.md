@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.4** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.16.0** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -336,6 +336,14 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.16.0 (2026-12-30)
+
+- Lyrics: the standard full-screen lyrics menu is streamlined to 1 (Light Field), 12 (Vinyl, test tier) and 6 (Apple style); Pro keeps its existing styles and adds 12 (Vinyl, test tier), which Agent can also switch to.
+- Lyrics & cover motion: continuous cover transitions now connect the standard lyrics page with full-screen lyrics and Aura mini with full-screen lyrics, and the blurry large-cover flight on the standard lyrics page is fixed; song-row hover actions fade in and out, and playlist pickers wait for context menus to exit before opening to avoid a brief overlay flash.
+- Library & covers: sidebar, album detail and playlist covers reuse cached fallback images, and cover warmup/fallback skips songs with unsupported placeholder formats so first loads show fewer missing covers.
+- Settings: keyboard shortcuts move to About & Help → Usage Guide with a trimmed list of 8 common shortcuts; the two first-use prompts now sit side by side, the "Copy for AI to fix" button stands out more, controls align to the right, and Advanced on Playback plus Advanced maintenance on General become buttons.
+- Test builds use the window title "测<编号>-<序号>" to tell multiple test instances apart (release builds keep the normal title).
 
 ### v1.15.8 (2026-12-30)
 

@@ -933,7 +933,14 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const logsCard = screen.getByTestId('logs-card')
     const buttons = Array.from(logsCard.querySelectorAll('button'))
     expect(buttons.map((btn) => btn.textContent?.trim())).toEqual(['复制日志'])
-    for (const cls of ['flex', 'items-center', 'gap-2', 'whitespace-nowrap', 'shrink-0', 'h-10']) {
+    for (const cls of [
+      'inline-flex',
+      'items-center',
+      'gap-2',
+      'whitespace-nowrap',
+      'shrink-0',
+      'h-8',
+    ]) {
       expect(buttons[0]).toHaveClass(cls)
     }
     expect(screen.queryByTestId('unified-log-timeline')).toBeNull()

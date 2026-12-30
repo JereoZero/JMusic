@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.16.0 (2026-12-30)
+
+> 1.16.0 大版本（第二段 15→16）：按用户指令本地推进并只打 tag，不打包、不安装、不 push。先 fast-forward 合入 9号大检查候选 `accept/9-20261230-10s-2-8-bigcheck @ 0bc58fae`（保留 6 个候选提交历史，含 3号 `session/3-lyrics-10s @ 63b5ba62`、2号 `fix/2-lyrics-cover-blur @ 7e97b4ed`、2号 `fix/2-mac-mini-mode-motion @ 4d34083a`、8号 `fix/8-p14-rail-albums-covers @ 8f012ae7` 与 9号集成修复 `ff638426`/`0bc58fae`），再合入设置细调 `fix/settings-help-shortcut @ b6eb11c5`（merge `2c054ad3`）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；用户要求不打包，因此未构建安装包、未安装。
+
+### ✨ 歌词与封面动效
+
+- `ca4db641` / `63b5ba62`：标准版全屏歌词菜单精简为 1 光场版 / 12 黑胶测试档 / 6（Apple 风格）；Pro 保留 1/2/3/4/6/7-1/7-2 并新增 12；测试版窗口标题改为 `测<编号>-<序号>`（正式版标题不变）。
+- `1a22f195` / `7e97b4ed`：修复普通歌词页大封面飞行发糊，补齐普通歌词页与全屏歌词之间的封面连续转场；保留 2号 portal/morph 结构并兼容 3号 classic variant。
+- `b4c78124` / `a85728c2` / `4d34083a`：歌曲行悬停操作按钮加入 opacity 过渡；右键菜单退场后再打开歌单浮层；补齐 Aura Mini 与全屏歌词封面连续转场及「加入歌单」二级菜单时序。
+- `61a9a2b9` / `8f012ae7`：侧栏、专辑详情与歌单封面复用已缓存兜底图；过滤不支持格式占位歌曲的封面预热与回退。
+- `0bc58fae`：Agent 歌词样式范围校验接入 12，标准/Pro 白名单同步；`ff638426` 为纯 Prettier 格式整理。
+
+### ✨ 设置页细调
+
+- 快捷键入口从「通用」移到「关于与帮助 → 使用指南」，弹窗精简为 8 条常用快捷键；原全局热键未删除。
+- 「初次使用」两条提示词改为横向并排；「复制给 AI 修复」使用主按钮样式更醒目，两个按钮均标明用途，点击后可复制。
+- 设置项控件统一靠右；播放页「高级」与通用页「高级维护」改为标题行右侧胶囊按钮；调试页开发者模式、复制日志等控制同步靠右。
+- 修复 Pro 设置页测试中对旧「复制日志」按钮 class 的断言（更新为 `inline-flex` / `h-8` 新样式）。
+
+### ✅ 验证与版本
+
+- 9号大检查（`0bc58fae`，详见 `acceptance/handoffs/v1.15.9-推进交接.md`）：三版前端全量、三版 dist 构建、Rust fmt/clippy/test 与隔离 UI 全通过；未在 macOS 构建/实机运行。
+- 0号合入后复验（日志 `E:\AI-dev-app\JLocal\logs\v1.16.0-local-verify\`）：`npm run check` 通过（290 passed + 1 skipped 文件 / 2297 passed / 20 skipped）；`npm run check:pro` 通过（291 passed 文件 / 2308 passed / 9 skipped）；`git diff --check` 与 `cargo metadata --locked --offline --no-deps` 通过。未重新执行三版构建或 Rust 全量测试，未打包/安装。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.16.0`；设置页中英文版本历史新增 `src/config/versionHistory/v1_16.ts` 并接入，README、README-zh 与 CHANGELOG 同步；发版前复核 AI 提示词与设置说明无需改动（12 为测试档，不展开写入标准提示词范围）。
+
 ## v1.15.8 (2026-12-30)
 
 > 1.15.8 小版本：按用户指令推进累计大检查与设置页 S1 改版。先 fast-forward 合入 9号累计大检查候选 `accept/9-20261230-7-6-bigcheck @ c3937373`（含 7号 `fix/7-base-formats @ 49722a0f` 与 6号 `session/6-automix-stage4 @ 7a850178`），再合入正常检查通过的 5号 `fix/5-toast-slim @ 1178abfd`（merge `47a4f267`），并合入设置页 S1 改版 `feat/settings-layout-s1 @ 4e00d658`（merge `a884d2ec`，解决 AutoMix 卡片/测试冲突并保留直白档位命名与 PRE-ALPHA 标记）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
