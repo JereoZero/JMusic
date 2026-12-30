@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import {
   CheckCircle,
   Copy,
   FileText,
   FolderOpen,
   Info,
+  Music2,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -22,8 +24,8 @@ import {
 import { getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
 import { copyTextToClipboard } from '../../utils/clipboard'
-import { SettingCard } from './index'
-import { settingsSectionTitleClass } from './settingsCardStyles'
+import { SettingsCardHeader, SettingsPanel } from './SettingsContent'
+import { s1ButtonPrimaryClass, s1ButtonSecondaryClass } from './settingsContentClasses'
 
 function GithubMark({ size = 16 }: { size?: number }) {
   return (
@@ -40,7 +42,7 @@ function formatBackupSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-interface SettingsAboutSectionProps {
+export interface SettingsAboutSectionProps {
   primaryColor: string
   language: 'zh' | 'en'
   updateInfo: {
@@ -64,6 +66,360 @@ interface SettingsAboutSectionProps {
   handleOpenBackupFolder: () => void
 }
 
+export function SettingsAboutCard({ primaryColor = '#3b82f6' }: { primaryColor?: string }) {
+  const handleCopyRepository = async () => {
+    const ok = await copyTextToClipboard(APP_CONFIG.repository)
+    if (ok) {
+      toast.success('已复制项目地址，请粘贴到浏览器打开')
+    } else {
+      toast.error('复制失败')
+    }
+  }
+
+  return (
+    <SettingsPanel>
+      <div data-testid="about-card">
+        <SettingsCardHeader icon={Info} title="关于" hint="应用信息与项目地址" />
+
+        <div className="flex items-start gap-3.5">
+          <div
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] text-white shadow-[0_8px_20px_rgba(0,0,0,0.3)]"
+            style={{
+              background: `linear-gradient(135deg, color-mix(in srgb, ${primaryColor} 82%, white), ${primaryColor})`,
+            }}
+            aria-hidden="true"
+          >
+            <Music2 size={21} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-[16px] font-semibold tracking-[-0.01em] text-white">
+                {EDITION_PROFILE.displayName}
+              </p>
+              <span
+                className="rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${primaryColor} 16%, transparent)`,
+                  color: primaryColor,
+                }}
+              >
+                v{APP_CONFIG.version}
+              </span>
+            </div>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-500">
+              本地音乐播放器，支持歌词、mini 模式与 AI 白名单控制。
+            </p>
+          </div>
+        </div>
+
+        {/* 项目地址：只复制，由用户自行在浏览器打开 */}
+        <div
+          className="mt-4 space-y-3 rounded-[16px] border border-white/[0.07] bg-white/[0.03] px-4 py-3.5"
+          data-testid="repository-section"
+        >
+          <div className="space-y-1.5">
+            <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] text-zinc-500">
+              <GithubMark size={15} />
+              GitHub 项目地址
+            </span>
+            <p className="break-all text-[12px] leading-relaxed text-zinc-300">
+              {APP_CONFIG.repository}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleCopyRepository()}
+            className={s1ButtonSecondaryClass}
+          >
+            <Copy size={15} />
+            复制项目地址
+          </button>
+        </div>
+
+        <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-white/[0.07] pt-3.5 text-[11.5px]">
+          <div className="min-w-0">
+            <dt className="text-zinc-600">版本</dt>
+            <dd className="mt-0.5 text-zinc-300">v{APP_CONFIG.version}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-zinc-600">技术栈</dt>
+            <dd className="mt-0.5 truncate text-zinc-300" title="Rust + Tauri 2 + React 19">
+              Rust + Tauri 2 + React 19
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </SettingsPanel>
+  )
+}
+
+export function SettingsSoftwareUpdateCard({
+  primaryColor,
+  updateInfo,
+  isChecking,
+  updateError,
+  checkUpdate,
+}: Pick<
+  SettingsAboutSectionProps,
+  'primaryColor' | 'updateInfo' | 'isChecking' | 'updateError' | 'checkUpdate'
+>) {
+  const handleCopyUpdatePrompt = async () => {
+    const ok = await copyTextToClipboard(UPDATE_PROMPT)
+    if (ok) {
+      toast.success('已复制更新指令，请粘贴给 AI')
+    } else {
+      toast.error('复制失败')
+    }
+  }
+
+  return (
+    <SettingsPanel accent>
+      <div data-testid="software-update-card">
+        <SettingsCardHeader icon={RefreshCw} title="软件更新" hint="版本检查与 AI 更新" />
+
+        <div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-white">
+              v{APP_CONFIG.version}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/20 bg-emerald-400/[0.08] px-2.5 py-1 text-[11px] text-emerald-300">
+              {isChecking && !updateInfo ? (
+                '正在检查更新…'
+              ) : updateInfo?.hasUpdate ? (
+                <>
+                  <Sparkles size={12} />
+                  发现新版本
+                </>
+              ) : updateInfo ? (
+                <>
+                  <CheckCircle size={12} />
+                  已是最新版本 v{updateInfo.currentVersion}
+                </>
+              ) : (
+                '启动时自动检查更新'
+              )}
+            </span>
+          </div>
+          <p className="mt-2.5 text-[11.5px] leading-relaxed text-zinc-500">
+            <span>当前版本 v{APP_CONFIG.version}</span>
+            <span className="mx-1.5 text-zinc-700">·</span>
+            <span>启动时自动检查更新，发现新版本时只提示、不自动安装</span>
+          </p>
+
+          {updateInfo?.hasUpdate && (
+            <div
+              className="mt-3 flex flex-wrap items-center gap-2 rounded-[14px] border border-amber-400/20 bg-amber-400/[0.07] px-4 py-3 text-[12px]"
+              data-testid="update-available"
+            >
+              <Sparkles size={15} className="text-yellow-400" />
+              <span className="font-medium text-white">
+                发现新版本 v{updateInfo.latestVersion}
+              </span>
+              <span className="text-zinc-500">(当前 v{updateInfo.currentVersion})</span>
+            </div>
+          )}
+
+          {updateError && (
+            <p className="mt-2.5 text-[11.5px] text-zinc-500" data-testid="update-error-hint">
+              暂时无法联网检查更新，可直接用下方的 AI 更新。
+            </p>
+          )}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <div data-testid="ai-install-section">
+            <button
+              type="button"
+              onClick={() => void handleCopyUpdatePrompt()}
+              className={s1ButtonPrimaryClass}
+              style={{
+                backgroundColor: primaryColor,
+                color: getOnPrimary(primaryColor),
+              }}
+            >
+              <Copy size={15} />
+              复制给 AI 更新
+            </button>
+          </div>
+          <div data-testid="update-section">
+            <button
+              type="button"
+              onClick={() => void checkUpdate(true)}
+              disabled={isChecking}
+              className={s1ButtonSecondaryClass}
+            >
+              <RefreshCw size={15} className={cn(isChecking && 'animate-spin')} />
+              {isChecking ? '检查中...' : updateInfo ? '重新检查' : '检查更新'}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 border-t border-white/[0.07] pt-3.5">
+          <p className="text-[12px] font-medium text-zinc-300">
+            让 AI 检查最新版本并帮你更新
+          </p>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-500">
+            复制后粘贴给 AI：它会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。
+          </p>
+        </div>
+      </div>
+    </SettingsPanel>
+  )
+}
+
+export function SettingsDataProtectionCard({
+  language,
+  dataStatus,
+  latestDataBackup,
+  dataBackupBusy,
+  dataFolderBusy,
+  handleBackupDatabaseNow,
+  handleOpenBackupFolder,
+}: Pick<
+  SettingsAboutSectionProps,
+  | 'language'
+  | 'dataStatus'
+  | 'latestDataBackup'
+  | 'dataBackupBusy'
+  | 'dataFolderBusy'
+  | 'handleBackupDatabaseNow'
+  | 'handleOpenBackupFolder'
+>) {
+  return (
+    <SettingsPanel>
+      <div data-testid="data-protection-card">
+        <SettingsCardHeader
+          icon={ShieldCheck}
+          title="更新与数据保护"
+          hint="升级前自动备份"
+        />
+        <p className="text-[11.5px] leading-relaxed text-zinc-500">
+          检测到新版本时只提示、不自动安装；安装新版本（版本号变化或有数据库结构迁移）前会自动备份现有曲库数据，迁移失败时隔离异常数据库并尝试恢复最近一份自动备份。
+        </p>
+
+        <div className="mt-4 space-y-2 rounded-[16px] border border-white/[0.065] bg-white/[0.025] px-4 py-3.5 text-[11.5px]">
+          <div className="flex gap-2">
+            <span className="w-16 shrink-0 text-zinc-600">备份位置</span>
+            <span className="min-w-0 break-all text-zinc-400">
+              {dataStatus?.backup_dir ?? '音乐文件夹/.jlocal/backups'}
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <span className="w-16 shrink-0 text-zinc-600">最近备份</span>
+            <span className="min-w-0 break-all text-zinc-400">
+              {latestDataBackup
+                ? language === 'en'
+                  ? `${latestDataBackup.file_name} (${formatBackupSize(latestDataBackup.size_bytes)}, ${latestDataBackup.created_at})`
+                  : `${latestDataBackup.file_name}（${formatBackupSize(latestDataBackup.size_bytes)}，${latestDataBackup.created_at}）`
+                : '暂无备份'}
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col items-start gap-3 border-t border-white/[0.07] pt-4">
+          <p className="text-[11.5px] leading-relaxed text-zinc-500">
+            {dataStatus?.auto_backup_enabled === false
+              ? '自动备份未开启'
+              : `升级前自动备份已开启 · 自动保留最近 ${dataStatus?.keep_count ?? 8} 份 · 手动备份不参与轮转`}
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleBackupDatabaseNow}
+              disabled={dataBackupBusy}
+              className={s1ButtonSecondaryClass}
+            >
+              <Save size={15} />
+              {dataBackupBusy ? '备份中...' : '立即备份'}
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenBackupFolder}
+              disabled={dataFolderBusy}
+              className={s1ButtonSecondaryClass}
+            >
+              <FolderOpen size={15} />
+              打开备份目录
+            </button>
+          </div>
+        </div>
+      </div>
+    </SettingsPanel>
+  )
+}
+
+export function SettingsVersionHistoryCard({
+  primaryColor,
+  language,
+}: Pick<SettingsAboutSectionProps, 'primaryColor' | 'language'>) {
+  const [expanded, setExpanded] = useState(false)
+
+  return (
+    <SettingsPanel>
+      <div data-testid="version-history-card">
+        <SettingsCardHeader
+          icon={FileText}
+          title="版本历史"
+          hint={language === 'en' ? '用户可见更新' : '仅记录用户可见更新'}
+        />
+        <div
+          className={cn(
+            'relative space-y-3 overflow-y-auto text-sm',
+            expanded ? 'max-h-[420px]' : 'max-h-[184px] overflow-hidden'
+          )}
+        >
+          {(language === 'en' ? VERSION_HISTORY_EN : VERSION_HISTORY).map((entry, index) => (
+            <div
+              key={`${entry.version}-${index}`}
+              className="border-l-2 pl-3.5"
+              style={{ borderLeftColor: primaryColor }}
+            >
+              <div className="flex flex-wrap items-baseline gap-2">
+                <p className="text-[12.5px] font-medium text-white">{entry.version}</p>
+                <p className="text-[10.5px] text-zinc-600">{entry.date}</p>
+              </div>
+              <ul className="mt-1 space-y-0.5 text-[11px] leading-relaxed text-zinc-500">
+                {entry.changes.map((change, i) => (
+                  <li key={i} className="flex gap-1.5">
+                    <span className="text-zinc-700">·</span>
+                    <span>{change}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {language === 'zh' &&
+            BRIEF_VERSION_HISTORY.map((entry, index) => (
+              <div
+                key={`${entry.version}-${index}`}
+                className="border-l-2 border-[color:var(--hairline)] pl-3"
+              >
+                <span className="text-xs text-zinc-500">{entry.version}</span>
+                <span className="ml-2 text-xs text-zinc-600">— {entry.description}</span>
+              </div>
+            ))}
+          {language === 'en' && (
+            <p className="text-[11px] leading-relaxed text-zinc-600">
+              Older release notes are documented in CHANGELOG.md and README.md.
+            </p>
+          )}
+        </div>
+        <div className="mt-3.5 flex flex-col items-start gap-2.5 border-t border-white/[0.07] pt-3.5">
+          <button
+            type="button"
+            onClick={() => setExpanded((open) => !open)}
+            className={s1ButtonSecondaryClass}
+          >
+            {expanded ? '收起版本历史' : '查看全部版本'}
+          </button>
+          <span className="text-[11px] text-zinc-600">保留全部历史条目</span>
+        </div>
+      </div>
+    </SettingsPanel>
+  )
+}
+
+/** 兼容旧调用：关于 + 软件更新 + 数据保护 + 版本历史完整组合 */
 export default function SettingsAboutSection({
   primaryColor,
   language,
@@ -78,265 +434,26 @@ export default function SettingsAboutSection({
   handleBackupDatabaseNow,
   handleOpenBackupFolder,
 }: SettingsAboutSectionProps) {
-  const sectionTitleClass = settingsSectionTitleClass
-  const handleCopyUpdatePrompt = async () => {
-    const ok = await copyTextToClipboard(UPDATE_PROMPT)
-    if (ok) {
-      toast.success('已复制更新指令，请粘贴给 AI')
-    } else {
-      toast.error('复制失败')
-    }
-  }
-  const handleCopyRepository = async () => {
-    const ok = await copyTextToClipboard(APP_CONFIG.repository)
-    if (ok) {
-      toast.success('已复制项目地址，请粘贴到浏览器打开')
-    } else {
-      toast.error('复制失败')
-    }
-  }
   return (
     <>
-      {/* 关于 */}
-      <SettingCard>
-        <div className="p-6">
-          <h3 className={sectionTitleClass}>
-            <Info size={20} className="text-blue-400" />
-            关于
-          </h3>
-          <div className="space-y-3 text-sm">
-            <div className="flex gap-2">
-              <span className="text-zinc-600 w-20">应用名称</span>
-              <span className="text-white font-medium">{EDITION_PROFILE.displayName}</span>
-            </div>
-            <div className="flex gap-2">
-              <span className="text-zinc-600 w-20">版本</span>
-              <span className="text-white">v{APP_CONFIG.version}</span>
-            </div>
-            <div className="flex gap-2">
-              <span className="text-zinc-600 w-20">技术栈</span>
-              <span className="text-white">Rust + Tauri 2 + React 19</span>
-            </div>
-
-            {/* 项目地址：只复制，由用户自行在浏览器打开 */}
-            <div className="pt-2 space-y-2" data-testid="repository-section">
-              <div className="flex items-center gap-2 text-xs text-zinc-500">
-                <GithubMark size={14} />
-                <span>GitHub 项目地址</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs text-zinc-300 break-all">{APP_CONFIG.repository}</span>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyRepository()}
-                  className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-xs"
-                >
-                  <Copy size={14} />
-                  复制项目地址
-                </button>
-              </div>
-            </div>
-
-            <p className="text-zinc-600 pt-2">
-              本地音乐播放器，支持歌词、mini 模式与 AI 白名单控制。
-            </p>
-          </div>
-        </div>
-      </SettingCard>
-
-      {/* 软件更新 */}
-      <SettingCard>
-        <div className="p-6" data-testid="software-update-card">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className={sectionTitleClass}>
-              <RefreshCw size={20} className="text-orange-400" />
-              软件更新
-            </h3>
-            <span className="text-xs text-zinc-500">当前版本 v{APP_CONFIG.version}</span>
-          </div>
-          <div className="mt-4 space-y-3 text-sm">
-            <p className="text-zinc-300">让 AI 检查最新版本并帮你更新</p>
-            <div data-testid="ai-install-section">
-              <button
-                type="button"
-                onClick={() => void handleCopyUpdatePrompt()}
-                className={cn(
-                  'm3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-5 h-11 rounded-full text-sm font-semibold'
-                )}
-                style={{
-                  backgroundColor: primaryColor,
-                  color: getOnPrimary(primaryColor),
-                }}
-              >
-                <Copy size={16} />
-                复制给 AI 更新
-              </button>
-            </div>
-            <p className="text-xs leading-relaxed text-zinc-500">
-              复制后粘贴给
-              AI：它会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。
-            </p>
-
-            <div
-              className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/10 pt-3"
-              data-testid="update-section"
-            >
-              {!updateInfo ? (
-                <>
-                  <button
-                    onClick={() => checkUpdate(true)}
-                    disabled={isChecking}
-                    className={cn(
-                      'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full text-sm',
-                      'bg-white/[0.06] hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-50'
-                    )}
-                  >
-                    <RefreshCw size={15} className={cn(isChecking && 'animate-spin')} />
-                    {isChecking ? '检查中...' : '检查更新'}
-                  </button>
-                  {!isChecking && !updateError && (
-                    <span className="text-xs text-zinc-600">也可以点这里联网检查版本</span>
-                  )}
-                </>
-              ) : updateInfo.hasUpdate ? (
-                <div
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm"
-                  data-testid="update-available"
-                >
-                  <Sparkles size={16} className="text-yellow-400" />
-                  <span className="text-white font-medium">
-                    发现新版本 v{updateInfo.latestVersion}
-                  </span>
-                  <span className="text-zinc-600">(当前 v{updateInfo.currentVersion})</span>
-                  <button
-                    type="button"
-                    onClick={() => checkUpdate(true)}
-                    disabled={isChecking}
-                    className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06] disabled:opacity-50"
-                  >
-                    <RefreshCw size={14} className={cn(isChecking && 'animate-spin')} />
-                    {isChecking ? '检查中...' : '重新检查'}
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">
-                  <CheckCircle size={16} className="text-green-400" />
-                  <span>已是最新版本 v{updateInfo.currentVersion}</span>
-                  <button
-                    onClick={() => checkUpdate(true)}
-                    disabled={isChecking}
-                    className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-1 rounded-full h-8 px-3 text-xs text-zinc-500 hover:text-zinc-200 bg-white/[0.04] disabled:opacity-50"
-                  >
-                    <RefreshCw size={12} className={cn(isChecking && 'animate-spin')} />
-                    {isChecking ? '检查中...' : '重新检查'}
-                  </button>
-                </div>
-              )}
-            </div>
-            {updateError && (
-              <p className="text-xs text-zinc-500" data-testid="update-error-hint">
-                暂时无法联网检查更新，可直接用上面的 AI 更新。
-              </p>
-            )}
-          </div>
-        </div>
-      </SettingCard>
-
-      {/* 更新与数据保护 */}
-      <SettingCard>
-        <div className="p-6" data-testid="data-protection-card">
-          <h3 className={sectionTitleClass}>
-            <ShieldCheck size={20} className="text-emerald-400" />
-            更新与数据保护
-          </h3>
-          <div className="space-y-3 text-sm">
-            <p className="text-zinc-400 leading-relaxed">
-              检测到新版本时只提示、不自动安装。安装新版本（版本号变化或有数据库结构迁移）前，会先自动备份现有曲库数据；如果迁移失败，会隔离异常数据库并尝试恢复最近一份自动备份。
-            </p>
-            <div className="flex gap-2">
-              <span className="text-zinc-600 w-20 shrink-0">备份位置</span>
-              <span className="text-zinc-400 break-all">
-                {dataStatus?.backup_dir ?? '音乐文件夹/.jlocal/backups'}
-              </span>
-            </div>
-            <div className="flex gap-2">
-              <span className="text-zinc-600 w-20 shrink-0">最近备份</span>
-              <span className="text-zinc-400 break-all">
-                {latestDataBackup
-                  ? language === 'en'
-                    ? `${latestDataBackup.file_name} (${formatBackupSize(latestDataBackup.size_bytes)}, ${latestDataBackup.created_at})`
-                    : `${latestDataBackup.file_name}（${formatBackupSize(latestDataBackup.size_bytes)}，${latestDataBackup.created_at}）`
-                  : '暂无备份'}
-              </span>
-            </div>
-            <p className="text-xs text-zinc-600">
-              {dataStatus?.auto_backup_enabled === false
-                ? '自动备份未开启'
-                : `升级前自动备份已开启 · 自动保留最近 ${dataStatus?.keep_count ?? 8} 份 · 手动备份不参与轮转`}
-            </p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                onClick={handleBackupDatabaseNow}
-                disabled={dataBackupBusy}
-                className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm disabled:opacity-50"
-              >
-                <Save size={15} />
-                {dataBackupBusy ? '备份中...' : '立即备份'}
-              </button>
-              <button
-                onClick={handleOpenBackupFolder}
-                disabled={dataFolderBusy}
-                className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm disabled:opacity-50"
-              >
-                <FolderOpen size={15} />
-                打开备份目录
-              </button>
-            </div>
-          </div>
-        </div>
-      </SettingCard>
-
-      {/* 版本历史 */}
-      <SettingCard>
-        <div className="p-6">
-          <h3 className={sectionTitleClass}>
-            <FileText size={20} className="text-green-400" />
-            版本历史
-          </h3>
-          <div className="space-y-4 text-sm max-h-80 overflow-y-auto">
-            {(language === 'en' ? VERSION_HISTORY_EN : VERSION_HISTORY).map((entry, index) => (
-              <div
-                key={`${entry.version}-${index}`}
-                className="border-l-2 pl-4"
-                style={{ borderLeftColor: primaryColor }}
-              >
-                <p className="text-white font-medium">{entry.version}</p>
-                <p className="text-xs text-zinc-600 mb-2">{entry.date}</p>
-                <ul className="space-y-1 text-zinc-500">
-                  {entry.changes.map((change, i) => (
-                    <li key={i}>{change}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            {language === 'zh' &&
-              BRIEF_VERSION_HISTORY.map((entry, index) => (
-                <div
-                  key={`${entry.version}-${index}`}
-                  className="border-l-2 border-[color:var(--hairline)] pl-3"
-                >
-                  <span className="text-zinc-500 text-xs">{entry.version}</span>
-                  <span className="text-zinc-700 text-xs ml-2">— {entry.description}</span>
-                </div>
-              ))}
-            {language === 'en' && (
-              <p className="text-[11px] text-zinc-600 leading-relaxed">
-                Older release notes are documented in CHANGELOG.md and README.md.
-              </p>
-            )}
-          </div>
-        </div>
-      </SettingCard>
+      <SettingsAboutCard primaryColor={primaryColor} />
+      <SettingsSoftwareUpdateCard
+        primaryColor={primaryColor}
+        updateInfo={updateInfo}
+        isChecking={isChecking}
+        updateError={updateError}
+        checkUpdate={checkUpdate}
+      />
+      <SettingsDataProtectionCard
+        language={language}
+        dataStatus={dataStatus}
+        latestDataBackup={latestDataBackup}
+        dataBackupBusy={dataBackupBusy}
+        dataFolderBusy={dataFolderBusy}
+        handleBackupDatabaseNow={handleBackupDatabaseNow}
+        handleOpenBackupFolder={handleOpenBackupFolder}
+      />
+      <SettingsVersionHistoryCard primaryColor={primaryColor} language={language} />
     </>
   )
 }

@@ -84,18 +84,21 @@ describe('通用按钮悬停背景缩放反馈', () => {
       'src/components/settings/ToggleSwitch.tsx',
       'src/components/settings/SettingsGeneralTab.tsx',
       'src/components/settings/SettingsMaintenanceCard.tsx',
-      'src/components/settings/SettingsAboutSection.tsx',
       'src/components/settings/SettingsDebugTab.tsx',
       'src/components/settings/SettingsAgentTab.tsx',
       'src/components/settings/SettingsFolderSection.tsx',
       'src/components/settings/StandardHiddenFeatureSwitches.tsx',
       'src/components/settings/ThemeColorSection.tsx',
       'src/components/settings/UiScaleSection.tsx',
+      'src/components/settings/settingsContentClasses.ts',
     ]
     for (const file of files) {
       const source = await readFile(file)
       expect(source, `${file} 缺少设置页统一悬停缩放`).toContain(sharedMotion)
     }
+    // 关于与帮助页的按钮已统一收口到共享按钮样式类
+    const aboutSource = await readFile('src/components/settings/SettingsAboutSection.tsx')
+    expect(aboutSource).toContain("from './settingsContentClasses'")
     const buttonStyles = await readFile('src/components/settings/settingsCardStyles.ts')
     expect(buttonStyles.match(/dock-hover-scale \[--dock-hover-scale:1\.05\]/g)?.length).toBe(3)
     expect(buttonStyles).not.toContain('active:scale-[0.98]')

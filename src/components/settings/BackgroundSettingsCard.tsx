@@ -12,7 +12,7 @@ import {
   type MainBackgroundMode,
 } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
-import { SettingCard } from './SettingCard'
+import { SettingsCardHeader, SettingsPanel } from './SettingsContent'
 import Tooltip from '../Tooltip'
 
 function ThemePreview({
@@ -105,7 +105,7 @@ function ThemePreview({
   return null
 }
 
-/** 设置 → 视听 → 主题设置：平面 / 渐变 / 模糊；Pro 版额外显示 Mac 液态玻璃主题与独立液态玻璃开关 */
+/** 设置 → 界面 → 背景主题：平面 / 渐变 / 模糊；Pro 版额外显示 Mac 液态玻璃主题与独立液态玻璃开关 */
 export default function BackgroundSettingsCard() {
   const mode = useBackgroundStore((s) => s.mode)
   const setMode = useBackgroundStore((s) => s.setMode)
@@ -129,7 +129,7 @@ export default function BackgroundSettingsCard() {
   const glassOptions = IS_PRO_EDITION
     ? MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'glass')
     : []
-  // 去掉「平面 / 渐变 / 模糊」分组小标题后，所有可见主题放进同一个紧凑网格；
+  // 去掉「平面 / 渐变 / 模糊」分组小标题后，所有可见主题按原布局排成两列长条；
   // 每个选项自己的名称仍保留在卡片内。Pro 版「Mac 液态玻璃」作为最后一个可见主题排在最后。
   const visibleOptions = [...planeOptions, ...gradientOptions, ...blurOptions, ...glassOptions]
 
@@ -142,28 +142,28 @@ export default function BackgroundSettingsCard() {
         aria-pressed={selected}
         aria-label={`主题：${option.groupLabel} · ${option.label}`}
         className={cn(
-          'm3-state gravity-press-soft dock-hover-scale group relative h-full w-full overflow-hidden rounded-[14px] border p-1.5 text-left transition-[border-color] duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+          'm3-state gravity-press-soft dock-hover-scale group relative h-full w-full overflow-hidden rounded-[18px] border p-2.5 text-left transition-[border-color] duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
           selected
             ? 'border-white/60 bg-white/[0.08]'
             : 'border-[color:var(--hairline)] bg-white/[0.025] hover:border-white/25'
         )}
       >
-        <div className="relative h-14 w-full overflow-hidden rounded-[10px] border border-white/10">
+        <div className="relative h-20 w-full overflow-hidden rounded-[13px] border border-white/10">
           <ThemePreview mode={option.id} accent={accent} base={base} />
           {selected && (
-            <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-black shadow-[0_4px_12px_rgba(0,0,0,0.4)]">
+            <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-black shadow-[0_4px_12px_rgba(0,0,0,0.4)]">
               <Check size={12} strokeWidth={3} />
             </span>
           )}
         </div>
-        <div className="mt-1.5 px-0.5">
-          <p className="truncate text-[11px] font-semibold text-white/85">
+        <div className="mt-2.5 px-1">
+          <p className="truncate text-[12.5px] font-semibold text-white/85">
             {option.id === 'liquid-glass'
-              ? `${option.label}（开发中）`
-              : `${option.label}（调试中）`}
+              ? `${option.label}（Pre-Alpha）`
+              : `${option.label}（Beta）`}
           </p>
           {option.group === 'plane' && (
-            <p className="mt-0.5 truncate text-[10px] text-zinc-400">{option.description}</p>
+            <p className="mt-0.5 truncate text-[10.5px] text-zinc-400">{option.description}</p>
           )}
         </div>
       </button>
@@ -183,51 +183,39 @@ export default function BackgroundSettingsCard() {
   }
 
   return (
-    <SettingCard>
-      <div className="p-6">
-        <h3 className="mb-1 flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em] text-white">
-          <Layers size={20} style={{ color: primaryColor }} />
-          主题设置
-        </h3>
-        <p className="mb-4 text-[11px] text-zinc-400">
-          {IS_PRO_EDITION
-            ? '整屏主题随专辑色与封面变化；首次默认「渐变 1」。液态玻璃质感开关独立控制按键与侧栏光感；「Mac 液态玻璃」主题控制整屏背景，macOS 用原生材质、Windows 用 Win11 风格背景。'
-            : '整屏主题随专辑色与封面变化；首次默认「渐变 1」。'}
-        </p>
-        <div role="group" aria-label="界面主题设置" className="space-y-4">
-          <div className="grid grid-cols-2 gap-2.5">{visibleOptions.map(renderCard)}</div>
+    <SettingsPanel>
+      <SettingsCardHeader icon={Layers} title="背景主题" hint="整屏背景" />
+      <div role="group" aria-label="界面主题设置">
+        <div className="grid grid-cols-2 gap-3">{visibleOptions.map(renderCard)}</div>
 
-          {IS_PRO_EDITION && (
-            <div className="flex items-center justify-between gap-4 rounded-[16px] border border-[color:var(--hairline)] bg-white/[0.025] px-4 py-3">
-              <div className="min-w-0">
-                <p className="text-[12px] font-semibold text-white/90">液态玻璃质感（调试中）</p>
-                <p className="mt-0.5 text-[11px] text-zinc-500">
-                  仅控制按键、侧栏、底栏与卡片的玻璃光感，不影响整屏背景
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={glass}
-                aria-label="液态玻璃质感"
-                onClick={() => setGlass(!glass)}
+        {IS_PRO_EDITION && (
+          <div className="mt-4 space-y-2.5 border-t border-white/[0.065] pt-4">
+            <p className="text-[12.5px] font-medium text-zinc-200">液态玻璃质感（Pre-Alpha）</p>
+            <p className="text-[11px] leading-relaxed text-zinc-500">
+              只影响控件光感，不改背景
+            </p>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={glass}
+              aria-label="液态玻璃质感"
+              onClick={() => setGlass(!glass)}
+              className={cn(
+                'relative h-8 w-14 shrink-0 rounded-full transition-colors duration-200 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                !glass && 'bg-[var(--surface-3)]'
+              )}
+              style={glass ? { backgroundColor: primaryColor } : undefined}
+            >
+              <span
                 className={cn(
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
-                  !glass && 'bg-[var(--surface-3)]'
+                  'absolute left-0.5 top-0.5 h-7 w-7 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                  glass && 'translate-x-6'
                 )}
-                style={glass ? { backgroundColor: primaryColor } : undefined}
-              >
-                <span
-                  className={cn(
-                    'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                    glass && 'translate-x-5'
-                  )}
-                />
-              </button>
-            </div>
-          )}
-        </div>
+              />
+            </button>
+          </div>
+        )}
       </div>
-    </SettingCard>
+    </SettingsPanel>
   )
 }

@@ -36,16 +36,13 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     if (!IS_PRO_EDITION) {
       expect(container).toBeEmptyDOMElement()
       expect(screen.queryByText('AutoMix 自动混音')).not.toBeInTheDocument()
-      expect(screen.queryByText('BETA')).not.toBeInTheDocument()
+      expect(screen.queryByText('PRE-ALPHA')).not.toBeInTheDocument()
       return
     }
 
     expect(screen.getByText('AutoMix 自动混音')).toBeInTheDocument()
     expect(screen.getByText('PRO')).toBeInTheDocument()
-    expect(screen.getByText('BETA')).toBeInTheDocument()
-    expect(
-      screen.getByText(/档位名直接写时长、手法和关键频率；适合风格放在说明里/)
-    ).toBeInTheDocument()
+    expect(screen.getByText('PRE-ALPHA')).toBeInTheDocument()
     for (const family of ['关闭', '淡出/叠合', '拍点/乐句', '低通扫频', '直切/扫切']) {
       expect(screen.getByRole('button', { name: family })).toBeInTheDocument()
     }

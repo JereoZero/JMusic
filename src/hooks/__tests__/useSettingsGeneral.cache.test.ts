@@ -53,12 +53,10 @@ vi.mock('../../hooks', () => ({
 
 vi.mock('../useSettingsPlayback', () => ({
   useSettingsPlayback: () => ({
-    gaplessEnabled: true,
     replayGainMode: 'off',
     outputDevice: null,
     outputDevices: [],
     playbackBusy: false,
-    handleToggleGapless: vi.fn(),
     handleChangeReplayGain: vi.fn(),
     handleChangeOutputDevice: vi.fn(),
     handleRefreshOutputDevices: vi.fn(),

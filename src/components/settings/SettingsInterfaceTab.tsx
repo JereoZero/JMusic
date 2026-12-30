@@ -1,27 +1,28 @@
-import SettingsAutoMixCard from '@automix-settings'
+import { Palette } from 'lucide-react'
 import BackgroundSettingsCard from './BackgroundSettingsCard'
 import ThemeColorSection from './ThemeColorSection'
 import UiScaleSection from './UiScaleSection'
+import { SettingsCardHeader, SettingsPanel, SettingsRows } from './SettingsContent'
 
-interface SettingsInterfaceTabProps {
-  primaryColor: string
-  playbackBusy?: boolean
-}
-
-export default function SettingsInterfaceTab({
-  primaryColor,
-  playbackBusy = false,
-}: SettingsInterfaceTabProps) {
+/** 设置 → 界面：背景主题、主题色与界面缩放 */
+export default function SettingsInterfaceTab() {
   return (
     <>
-      {/* 主题设置放在视听页最前面（视觉），AutoMix 作为听觉选项放在底部 */}
       <BackgroundSettingsCard />
 
-      <ThemeColorSection />
-
-      <UiScaleSection />
-
-      <SettingsAutoMixCard primaryColor={primaryColor} disabled={playbackBusy} />
+      <SettingsPanel>
+        <div data-testid="appearance-card">
+          <SettingsCardHeader
+            icon={Palette}
+            title="主题色与界面缩放"
+            hint="主题色与缩放"
+          />
+          <SettingsRows>
+            <ThemeColorSection />
+            <UiScaleSection />
+          </SettingsRows>
+        </div>
+      </SettingsPanel>
     </>
   )
 }

@@ -23,15 +23,15 @@ export default function ToggleSwitch({
       onClick={onChange}
       disabled={disabled}
       className={cn(
-        'relative w-11 h-6 rounded-full transition-colors duration-200 disabled:opacity-50 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]',
+        'relative w-14 h-8 rounded-full transition-colors duration-200 disabled:opacity-50 dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]',
         !checked && 'bg-[var(--surface-3)]'
       )}
       style={checked ? { backgroundColor: color } : undefined}
     >
       <span
         className={cn(
-          'absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-          checked && 'translate-x-5'
+          'absolute top-0.5 left-0.5 w-7 h-7 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+          checked && 'translate-x-6'
         )}
       />
     </button>

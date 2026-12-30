@@ -28,12 +28,12 @@ export function HiddenFeatureSwitchRow({
     <div
       data-hidden-feature={featureId}
       className={cn(
-        'flex items-center justify-between gap-4 rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-0)] px-4 py-3 transition-opacity',
+        'flex items-center justify-between gap-3 rounded-[11px] border border-white/[0.06] bg-white/[0.025] px-3 py-2 transition-opacity',
         disabled && 'opacity-55'
       )}
     >
       <div className="min-w-0">
-        <p className="text-[13px] font-medium text-zinc-200">
+        <p className="text-[12px] font-medium text-zinc-200">
           {label}
           {badge && (
             <span className="ml-2 inline-flex items-center rounded-full border border-[color:var(--hairline)] px-1.5 py-0.5 align-middle text-[10px] font-normal text-zinc-500">
@@ -41,7 +41,7 @@ export function HiddenFeatureSwitchRow({
             </span>
           )}
         </p>
-        <p className="mt-0.5 text-[11px] text-zinc-500">{description}</p>
+        <p className="mt-0.5 text-[10.5px] leading-relaxed text-zinc-500">{description}</p>
       </div>
       <button
         type="button"
@@ -55,15 +55,15 @@ export function HiddenFeatureSwitchRow({
           onChange()
         }}
         className={cn(
-          'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
+          'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-8 w-14 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed',
           !checked && 'bg-[var(--surface-3)]'
         )}
         style={checked ? { backgroundColor: primaryColor } : undefined}
       >
         <span
           className={cn(
-            'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-            checked && 'translate-x-5'
+            'absolute left-0.5 top-0.5 h-7 w-7 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+            checked && 'translate-x-6'
           )}
         />
       </button>
@@ -96,7 +96,7 @@ export default function StandardHiddenFeatureSwitches({
       <HiddenFeatureSwitchRow
         featureId="liquid-glass-theme"
         label="Mac 液态玻璃主题"
-        description="标准版已隐藏该主题入口；旧版本遗留的液态玻璃主题可在此关闭，关闭后回退默认「渐变 1」"
+        description="旧版本遗留入口，可在此关闭"
         checked={isGlassTheme}
         disabled={!advancedSwitch}
         primaryColor={primaryColor}
@@ -105,7 +105,7 @@ export default function StandardHiddenFeatureSwitches({
       <HiddenFeatureSwitchRow
         featureId="liquid-glass-control"
         label="液态玻璃质感"
-        description="标准版已隐藏液态玻璃质感开关；旧版本遗留的开启状态可在此关闭"
+        description="旧版本遗留状态，可在此关闭"
         checked={glass}
         disabled={!advancedSwitch}
         primaryColor={primaryColor}

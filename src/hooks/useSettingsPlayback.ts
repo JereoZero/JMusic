@@ -7,7 +7,6 @@ import { handleError } from '../utils/errorHandler'
 import { handleSettingsError } from '../components/settings/settingsError'
 
 export function useSettingsPlayback() {
-  const [gaplessEnabled, setGaplessEnabled] = useState(true)
   const [replayGainMode, setReplayGainMode] = useState<'off' | 'track' | 'album'>('off')
   const [outputDevice, setOutputDevice] = useState('')
   const [outputDevices, setOutputDevices] = useState<api.OutputDeviceInfo[]>([])
@@ -31,7 +30,6 @@ export function useSettingsPlayback() {
       try {
         const playback = await api.getPlaybackSettings()
         if (cancelled || !playback) return
-        setGaplessEnabled(Boolean(playback.gapless))
         setReplayGainMode(playback.replay_gain_mode ?? 'off')
         setOutputDevice(playback.output_device ?? '')
       } catch (error) {
@@ -45,35 +43,30 @@ export function useSettingsPlayback() {
     }
   }, [])
 
-  const applyPlaybackOptions = async (
-    nextGapless: boolean,
-    nextMode: 'off' | 'track' | 'album'
-  ) => {
+  const applyPlaybackOptions = async (nextMode: 'off' | 'track' | 'album') => {
     const startedAt = Date.now()
-    const previousGapless = gaplessEnabled
     const previousMode = replayGainMode
     setPlaybackBusy(true)
     try {
-      await api.setPlaybackOptions(nextGapless, nextMode)
-      setGaplessEnabled(nextGapless)
+      // 无缝播放固定开启，仅 ReplayGain 可调
+      await api.setPlaybackOptions(true, nextMode)
       setReplayGainMode(nextMode)
       useOperationLogStore
         .getState()
         .log(
           '修改播放设置',
-          `Gapless ${previousGapless} → ${nextGapless}，ReplayGain ${previousMode} → ${nextMode}`,
+          `ReplayGain ${previousMode} → ${nextMode}`,
           undefined,
           {
             fields: {
-              gaplessFrom: previousGapless,
-              gaplessTo: nextGapless,
+              gaplessTo: true,
               replayGainFrom: previousMode,
               replayGainTo: nextMode,
             },
             durationMs: Date.now() - startedAt,
           }
         )
-      // 让正在播放的 store 立刻同步 Gapless 开关并重新预解码下一首
+      // 让正在播放的 store 立刻同步设置并重新预解码下一首
       void usePlayerStore.getState().refreshPlaybackSettings()
       toast.success('播放设置已保存')
     } catch (error) {
@@ -81,9 +74,9 @@ export function useSettingsPlayback() {
         .getState()
         .log(
           '保存播放设置失败',
-          `Gapless ${nextGapless}，ReplayGain ${nextMode}`,
+          `ReplayGain ${nextMode}`,
           error instanceof Error ? error.message : String(error),
-          { fields: { gapless: nextGapless, replayGain: nextMode } }
+          { fields: { gapless: true, replayGain: nextMode } }
         )
       handleSettingsError(error, '保存播放设置', '保存播放设置失败')
     } finally {
@@ -91,14 +84,9 @@ export function useSettingsPlayback() {
     }
   }
 
-  const handleToggleGapless = () => {
-    if (playbackBusy) return
-    void applyPlaybackOptions(!gaplessEnabled, replayGainMode)
-  }
-
   const handleChangeReplayGain = (mode: 'off' | 'track' | 'album') => {
     if (playbackBusy || mode === replayGainMode) return
-    void applyPlaybackOptions(gaplessEnabled, mode)
+    void applyPlaybackOptions(mode)
   }
 
   const handleChangeOutputDevice = async (value: string) => {
@@ -144,12 +132,10 @@ export function useSettingsPlayback() {
   }
 
   return {
-    gaplessEnabled,
     replayGainMode,
     outputDevice,
     outputDevices,
     playbackBusy,
-    handleToggleGapless,
     handleChangeReplayGain,
     handleChangeOutputDevice,
     handleRefreshOutputDevices,

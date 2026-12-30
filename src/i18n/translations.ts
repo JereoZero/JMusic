@@ -20,7 +20,22 @@ export const EN_TEXT: Record<string, string> = {
   ...EN_TEXT_SETTINGS_GENERAL,
   ...EN_TEXT_SETTINGS_ADVANCED,
   ...AUTOMIX_EN_TEXT,
-  视听: 'Audio & Visual',
+  界面: 'Interface',
+  偏好设置: 'Preferences',
+  内容与更新: 'Content & updates',
+  'Pro 工具': 'Pro tools',
+  关于与帮助: 'About & help',
+  标准版: 'Standard',
+  'Pro 版': 'Pro',
+  '音乐文件夹、日常偏好与曲库维护': 'Music folders, preferences & library maintenance',
+  '背景主题、主题色与界面缩放': 'Background theme, accent color & interface scale',
+  '播放方式、输出设备与 AutoMix 自动混音':
+    'Playback options, output device & AutoMix',
+  '版本检查、AI 更新、数据保护与版本历史':
+    'Version check, AI updates, data protection & version history',
+  '应用信息、项目地址与使用指南': 'App info, repository & user guide',
+  '本机 Agent 控制与 Skill': 'Local Agent control & Skill',
+  '开发者模式、隐藏功能、缓存与诊断': 'Developer mode, hidden features, cache & diagnostics',
   自动切歌失败: 'Automatic track change failed',
 }
 
@@ -232,6 +247,9 @@ export const EN_PATTERNS: TextPattern[] = [
   { re: /^导出歌单 (.+) 为 M3U$/, to: (m) => `Export playlist ${m[1]} as M3U` },
   { re: /^\[错误: (.+)\]$/, to: (m) => `[Error: ${m[1]}]` },
   { re: /^(.+)（调试中）$/, to: (m) => `${translateToken(m[1])} (Beta)` },
+  { re: /^(.+)（Beta）$/, to: (m) => `${translateToken(m[1])} (Beta)` },
+  { re: /^(.+)（Pre-Alpha）$/, to: (m) => `${translateToken(m[1])} (Pre-Alpha)` },
+  { re: /^发现 (\d+) 首缺失歌曲$/, to: (m) => `${m[1]} missing songs found` },
   {
     re: /^(最小|很小|紧凑|稍小|标准|稍大|放大|很大|最大) · (.+)$/,
     to: (m) => `${translateToken(m[1])} · ${translateUiText(m[2])}`,

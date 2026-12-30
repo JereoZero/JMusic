@@ -79,7 +79,7 @@ describe('设置页失败入口只弹一条错误 toast（S1-18）', () => {
     const { result } = renderHook(() => useSettingsPlayback())
     await waitFor(() => expect(mockApi.getPlaybackSettings).toHaveBeenCalled())
     await act(async () => {
-      result.current.handleToggleGapless()
+      result.current.handleChangeReplayGain('track')
     })
     await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith('保存播放设置失败：写入失败'))
     expect(mockToast.error).toHaveBeenCalledTimes(1)
