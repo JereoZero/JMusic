@@ -7,6 +7,9 @@ import { GRAVITY_EASE } from './motion'
  * - right：新视图从左侧入、向右推（目标歌单 / 专辑已有二级详情或即将打开二级详情）
  * - up：新视图从上方入、从上到下落入（主动点击所有上下方向视图：喜欢 / 本地 / 历史 / 隐藏 / 设置）
  * - down：新视图从下方入、从下到上滑入（退出歌词 / 设置回到上下方向视图）
+ *
+ * 顶层一级视图切换不再做位移：只保留透明度淡入，标题 / 列表 / 文字全程固定在原位置。
+ * 下面的距离 / 缩放常量仅继续供二级详情面板进入（DetailMotionStage）使用。
  */
 export type ViewEnterDirection = 'left' | 'right' | 'up' | 'down'
 export type ViewEnterAxis = 'horizontal' | 'vertical'
@@ -22,7 +25,7 @@ export interface ViewEnterMotionSpec {
 
 const GRAVITY_EASE_CSS = `cubic-bezier(${GRAVITY_EASE.join(', ')})`
 
-/** 横向最终参数（3A1A 轻快）：正常一级向左推与二级详情向右推共用 */
+/** 二级详情面板进入使用的横向轻快参数 */
 export const HORIZONTAL_VIEW_ENTER_MOTION: ViewEnterMotionSpec = {
   distanceX: 18,
   distanceY: 0,
@@ -32,7 +35,7 @@ export const HORIZONTAL_VIEW_ENTER_MOTION: ViewEnterMotionSpec = {
   easing: 'cubic-bezier(0.27, 1, 0.45, 1)',
 }
 
-/** 纵向最终参数（6A2A 远长）：从上到下与从下到上共用 */
+/** 顶层上下方向视图的淡入节奏参数（不产生纵向位移） */
 export const VERTICAL_VIEW_ENTER_MOTION: ViewEnterMotionSpec = {
   distanceX: 0,
   distanceY: 26,
@@ -59,42 +62,27 @@ export function canAnimateViewEnter(): boolean {
 }
 
 /**
- * 根据方向语义生成入场关键帧：
- * - 横向从左 / 向右推共用同一套横向参数，方向由关键帧起点符号区分；
- * - 纵向从上到下 / 从下到上共用同一套纵向参数，方向由关键帧起点符号区分。
+ * 顶层视图入场关键帧：只做透明度淡入，不写 transform，避免切页结束后标题和文字“补滑一下”。
+ * direction 仍用于挑选横 / 纵两套淡入时长与曲线。
  */
 export function buildViewEnterKeyframes(
   direction: ViewEnterDirection,
   motion: ViewEnterMotionSpec = getViewEnterMotion(axisForViewEnterDirection(direction))
 ): Keyframe[] {
-  let x = 0
-  let y = 0
-  if (direction === 'left') x = motion.distanceX
-  else if (direction === 'right') x = -motion.distanceX
-  else if (direction === 'down') y = motion.distanceY
-  else if (direction === 'up') y = -motion.distanceY
-
-  const px = (value: number) => (value === 0 ? '0' : `${value}px`)
-  const startTransform = `translate3d(${px(x)}, ${px(y)}, 0)${
-    motion.scaleFrom === 1 ? '' : ` scale(${motion.scaleFrom})`
-  }`
-  const endTransform =
-    motion.scaleFrom === 1 ? 'translate3d(0, 0, 0)' : 'translate3d(0, 0, 0) scale(1)'
   return [
     {
       opacity: motion.opacityFrom,
-      transform: startTransform,
     },
     {
       opacity: 1,
-      transform: endTransform,
     },
   ]
 }
 
 /**
- * 仅对「刚刚重新变为激活」的常驻视图播放一次性方向入场。
- * 只跑 transform / opacity，结束后取消 fill 并清理引用，不改变原有布局与滚动状态。
+ * 仅对「刚刚重新变为激活」的常驻视图播放一次性淡入。
+ * 只跑 opacity，结束后取消 fill 并清理引用；不触碰 transform / 布局 / 滚动位置，
+ * 确保文字从头到尾固定原位，不出现切页时的整体位移。
  */
 export function playViewEnterMotion(
   element: HTMLElement,

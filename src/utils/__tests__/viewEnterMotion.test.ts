@@ -30,37 +30,25 @@ describe('viewEnterMotion', () => {
     delete (Element.prototype as { animate?: unknown }).animate
   })
 
-  it('横向按 3A1A 轻快参数生成一级左推与二级右推关键帧', () => {
+  it('顶层切页四个方向都只淡入、不生成位移，文字固定在原位置', () => {
     expect(HORIZONTAL_VIEW_ENTER_MOTION).toMatchObject({
       distanceX: 18,
       scaleFrom: 0.995,
       durationMs: 300,
       easing: 'cubic-bezier(0.27, 1, 0.45, 1)',
     })
-    expect(buildViewEnterKeyframes('left')).toEqual([
-      { opacity: 0, transform: 'translate3d(18px, 0, 0) scale(0.995)' },
-      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-    ])
-    expect(buildViewEnterKeyframes('right')[0]).toEqual({
-      opacity: 0,
-      transform: 'translate3d(-18px, 0, 0) scale(0.995)',
-    })
-  })
-
-  it('纵向按 6A2A 远长参数生成下落与升起关键帧', () => {
     expect(VERTICAL_VIEW_ENTER_MOTION).toMatchObject({
       distanceY: 26,
       durationMs: 400,
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
     })
-    expect(buildViewEnterKeyframes('down')).toEqual([
-      { opacity: 0, transform: 'translate3d(0, 26px, 0)' },
-      { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-    ])
-    expect(buildViewEnterKeyframes('up')[0]).toEqual({
-      opacity: 0,
-      transform: 'translate3d(0, -26px, 0)',
-    })
+    for (const direction of ['left', 'right', 'up', 'down'] as const) {
+      const keyframes = buildViewEnterKeyframes(direction)
+      expect(keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }])
+      for (const keyframe of keyframes) {
+        expect(keyframe).not.toHaveProperty('transform')
+      }
+    }
   })
 
   it('减少动态效果或低性能模式下不播放切换动画', () => {
