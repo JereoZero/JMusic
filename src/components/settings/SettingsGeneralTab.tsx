@@ -7,6 +7,7 @@ import * as api from '../../api/modules'
 import ToggleSwitch from './ToggleSwitch'
 import SettingsFolderSection from './SettingsFolderSection'
 import SettingsMaintenanceCard from './SettingsMaintenanceCard'
+import MiniScrimTestCard from './MiniScrimTestCard'
 import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
 import {
   s1ButtonSecondaryClass,
@@ -205,6 +206,8 @@ export default function SettingsGeneralTab({
           </SettingsRows>
         </div>
       </SettingsPanel>
+
+      <MiniScrimTestCard primaryColor={primaryColor} />
 
       <SettingsPanel>
         <div data-testid="settings-advanced-maintenance-card">

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
 import { coverDataUrl } from '../utils/coverImage'
 import { APP_CONFIG } from '../config'
 import { PRIMARY_COLOR_CSS_VAR } from '../config/themes'
@@ -13,6 +20,7 @@ import {
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { useRetainedSongCover } from '../hooks/useSongCover'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { useMacWindowHoverState } from '../hooks/useMacWindowHoverState'
@@ -28,11 +36,23 @@ import { isWindows } from '../utils/platform'
 import { toggleSongLike } from '../utils/songActions'
 import Tooltip from '../components/Tooltip'
 import MiniLyricsOverlay from '../components/player/MiniLyricsOverlay'
+import { MiniLiquidGlassDefs } from '../components/player/MiniLiquidGlassDefs'
+import { useMiniGlassRefraction } from '../hooks/useMiniGlassRefraction'
+import { MINI_GLASS_BUTTON_SIZES } from '../utils/miniGlassRefraction'
 import MiniProgressBar from '../components/player/MiniProgressBar'
 import MiniQueuePanel from '../components/player/MiniQueuePanel'
 import CrossfadeImage from '../components/CrossfadeImage'
 import PlayModeIcon from '../components/player/PlayModeIcon'
 import { getCachedMiniControlBlur, preblurMiniControlCover } from '../utils/miniControlBlur'
+import { useMiniScrimTestStore } from '../stores/miniScrimTestStore'
+import {
+  DEFAULT_MINI_SCRIM_LEVEL_INDEX,
+  MINI_SCRIM_CUSTOM_INDEX,
+  MINI_SCRIM_LEVELS,
+  buildMiniScrimGradients,
+  collectMiniScrimTestCovers,
+  resolveMiniScrimConfig,
+} from '../utils/miniScrim'
 import type { PlayMode } from '../types'
 
 /** 与底栏 PlaybackControls 完全一致的四档播放模式：顺序 → 单曲循环 → 随机 → 随机热播 */
@@ -43,8 +63,10 @@ const PLAY_MODE_META: Record<PlayMode, { label: string; description?: string }> 
   hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
 }
 
-/** 与 macOS 测试10一致的强调色：主题原色向白混 12%，只比主界面稍白一点 */
-const MINI_ACCENT_COLOR = 'color-mix(in srgb, var(--primary-color) 88%, white)'
+/** Windows 小窗玻璃上已喜欢心形的专用色：主题色在 oklab 感知空间向白混 36%（提亮并降低饱和），
+    保留封面/主题色色相，避免高饱和深色在玻璃里发暗、糊成“傻黑”；比直接 88% 主题原色更清新干脆，
+    在浅色玻璃（如浅灰封面）和深色玻璃上都保持可辨识。左侧模式键不再用主题色，统一纯白。 */
+const MINI_LIKED_HEART_COLOR = 'color-mix(in oklab, var(--primary-color) 64%, white)'
 
 /** 仅保留右下角缩放热区（与 macOS 原生 Mini 对齐）：240 下 96px、330+ 封顶 112px，向内收更好按 */
 const MINI_RESIZE_CORNER_STYLE = 'clamp(96px, 34vw, 112px)'
@@ -95,8 +117,38 @@ const MINI_CONTROL_BTN =
 
 /** 与歌词 6 一致的控键缩放节奏：hover 260ms / 离开 560ms / 按压 100ms，曲线 cubic-bezier(0.22,1,0.36,1) */
 const MINI_GLASS_BTN_CLASS = 'mini-glass-btn'
+/** Windows 液态玻璃重做：按钮内封面副本折射 + 顶层高光（不带 backdrop-filter） */
+const MINI_GLASS_REFRACT_CLASS = 'mini-glass-btn-refract'
 const MINI_SKIP_BTN_CLASS = 'mini-skip-btn'
 const MINI_BARE_SKIP_BTN_CLASS = 'mini-bare-btn'
+
+/** 玻璃圆键内与专辑封面逐像素对齐的副本：磨砂内芯 + 中间渐变层 + 外圈折射环（三层，尺寸 = 按钮直径 + 两侧各 16px 采样余量） */
+function MiniGlassCopy({ size }: { size: number }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        data-mini-glass-copy={size}
+        className={`mini-glass-copy mini-glass-copy-${size}`}
+      />
+      <span
+        aria-hidden="true"
+        data-mini-glass-copy={size}
+        className={`mini-glass-copy mini-glass-copy-${size} mini-glass-copy-mid`}
+      />
+      <span
+        aria-hidden="true"
+        data-mini-glass-copy={size}
+        className={`mini-glass-copy mini-glass-copy-${size} mini-glass-copy-rim`}
+      />
+    </>
+  )
+}
+
+/** 玻璃圆键顶层：细棱边 + 顶部柔高光，避免 SVG 镜面光在 8-bit 高度图上起波纹 */
+function MiniGlassHighlight() {
+  return <span aria-hidden="true" className="mini-glass-highlight" />
+}
 
 const MINI_HOVER_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
 const MINI_PLAY_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.92]'
@@ -106,7 +158,7 @@ const MINI_SKIP_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.05] [--doc
 /** 点击弹动计时器：每个按钮独立保存，连续点击时重新触发动画并避免旧定时器提前移除新状态 */
 const miniPopTimers = new WeakMap<HTMLElement, number>()
 
-/** 给控制键挂 420ms / 260ms 的点击弹动状态；系统开启「减少动态效果」时直接跳过 */
+/** 给播放键挂 420ms 字形弹动状态；系统开启「减少动态效果」时直接跳过 */
 function pulseMiniControl(el: HTMLElement | null) {
   if (!el || typeof window === 'undefined') return
   if (
@@ -284,7 +336,6 @@ export default function MiniPlayerView({
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const modeMeta = PLAY_MODE_META[playMode]
-  const isModeActive = playMode !== 'list'
 
   // 「正在播放」列表：直接读取播放队列，点击任意一行即可切歌
   const queue = usePlayQueueStore((s) => s.queue)
@@ -292,6 +343,36 @@ export default function MiniPlayerView({
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
+  // 点击喜欢时只播一次「心形从下往上填满 / 排空」动效；切歌或首次渲染带已喜欢状态不播
+  const [likeHeartFx, setLikeHeartFx] = useState<{ kind: 'like' | 'unlike'; id: number } | null>(
+    null
+  )
+  const likeHeartFxIdRef = useRef(0)
+  const likeHeartFxTimerRef = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (likeHeartFxTimerRef.current !== null) {
+        window.clearTimeout(likeHeartFxTimerRef.current)
+        likeHeartFxTimerRef.current = null
+      }
+    },
+    []
+  )
+  const handleLikeClick = () => {
+    if (!currentSong) return
+    const nextLiked = !isLiked
+    likeHeartFxIdRef.current += 1
+    setLikeHeartFx({ kind: nextLiked ? 'like' : 'unlike', id: likeHeartFxIdRef.current })
+    if (likeHeartFxTimerRef.current !== null) window.clearTimeout(likeHeartFxTimerRef.current)
+    likeHeartFxTimerRef.current = window.setTimeout(
+      () => {
+        setLikeHeartFx(null)
+        likeHeartFxTimerRef.current = null
+      },
+      nextLiked ? 340 : 240
+    )
+    void toggleSongLike(currentSong.path)
+  }
   // 空状态入口完全由外层注入（Aura 传入选择文件夹 / 播放本地）；无当前歌曲时才展示
   const [emptyActionBusy, setEmptyActionBusy] = useState(false)
   const visibleEmptyAction = !currentSong && emptyAction ? emptyAction.kind : null
@@ -310,8 +391,49 @@ export default function MiniPlayerView({
   )
   const primaryColor = PRIMARY_COLOR_CSS_VAR
 
+  // 临时遮罩测试：启用时用曲库里的多张本地封面覆盖预览，不改变真实播放队列
+  const scrimTestEnabled = useMiniScrimTestStore((s) => s.enabled)
+  const scrimLevelIndex = useMiniScrimTestStore((s) => s.levelIndex)
+  const scrimCoverIndex = useMiniScrimTestStore((s) => s.coverIndex)
+  const scrimCustomTopPeak = useMiniScrimTestStore((s) => s.customTopPeak)
+  const scrimCustomBottomPeak = useMiniScrimTestStore((s) => s.customBottomPeak)
+  const scrimCustomLyricsPeak = useMiniScrimTestStore((s) => s.customLyricsPeak)
+  const stepScrimLevel = useMiniScrimTestStore((s) => s.stepLevel)
+  const stepScrimCover = useMiniScrimTestStore((s) => s.stepCover)
+  const setScrimTestEnabled = useMiniScrimTestStore((s) => s.setEnabled)
+  // 遮罩测试开启时由 Esc 分层栈优先消费 Esc，只关 HUD，不触发全局退出小窗
+  useEscapeLayer(scrimTestEnabled, () => setScrimTestEnabled(false))
+  const librarySongs = useLibraryStore((s) => s.songs)
+  const testCoverSongs = useMemo(
+    () => (scrimTestEnabled ? collectMiniScrimTestCovers(librarySongs) : []),
+    [scrimTestEnabled, librarySongs]
+  )
+  const testCoverPosition = testCoverSongs.length > 0 ? scrimCoverIndex % testCoverSongs.length : 0
+  const testSong = testCoverSongs[testCoverPosition]
+  const scrimConfig = useMemo(
+    () =>
+      resolveMiniScrimConfig(scrimTestEnabled ? scrimLevelIndex : DEFAULT_MINI_SCRIM_LEVEL_INDEX, {
+        topPeak: scrimCustomTopPeak,
+        bottomPeak: scrimCustomBottomPeak,
+        lyricsPeak: scrimCustomLyricsPeak,
+      }),
+    [
+      scrimTestEnabled,
+      scrimLevelIndex,
+      scrimCustomTopPeak,
+      scrimCustomBottomPeak,
+      scrimCustomLyricsPeak,
+    ]
+  )
+  const scrimGradients = useMemo(() => buildMiniScrimGradients(scrimConfig), [scrimConfig])
+  const scrimLevelMeta =
+    scrimTestEnabled && scrimLevelIndex === MINI_SCRIM_CUSTOM_INDEX
+      ? { id: '自定义', name: '手动' }
+      : MINI_SCRIM_LEVELS[scrimTestEnabled ? scrimLevelIndex : DEFAULT_MINI_SCRIM_LEVEL_INDEX]
+
+  const displaySong = scrimTestEnabled && testSong ? testSong : currentSong
   const { cover } = useRetainedSongCover(
-    currentSong ? resolveSongAlbumCoverPath(currentSong) : undefined,
+    displaySong ? resolveSongAlbumCoverPath(displaySong) : undefined,
     'xlarge'
   )
   const { startResize } = useMiniWindowResize()
@@ -337,6 +459,15 @@ export default function MiniPlayerView({
   // 两个面板互斥；列表优先显示，避免异常状态下互相遮挡
   const showLyricsOverlay = showLyrics && !showQueue
   const lyricWindow = useCurrentLyricWindow(currentSong?.path, 1)
+
+  // Windows 液态玻璃重做：仅 Windows 且当前有封面时启用按钮内折射副本；
+  // 无封面或非 Windows（Mac 原生 Mini / Web 回退）继续使用旧薄白玻璃。
+  const glassCoverUrl = isWindows ? coverDataUrl(cover) : null
+  const glassRefractEnabled = Boolean(glassCoverUrl)
+  const glassLayoutKey = glassRefractEnabled
+    ? `${showQueue ? 'queue' : showLyricsOverlay ? 'lyrics' : 'normal'}:${onExit ? 'exit' : 'no-return'}`
+    : null
+  const glassRefractClass = glassRefractEnabled ? MINI_GLASS_REFRACT_CLASS : undefined
 
   // 暂停 / 右上角返回按钮的毛玻璃：Windows 使用按钮自身的 CSS backdrop-filter（Chromium 可
   // 模糊页面内的封面），不再烘焙整图预模糊；非 Windows Web 回退仍保留预计算小图，避免
@@ -417,7 +548,9 @@ export default function MiniPlayerView({
   // 进度线走 ref 直接改 DOM：currentTime 每 250ms 由后端进度事件更新一次（不做 CSS 过渡，避免主线程逐帧重算），
   // 订阅进 state 会让整个 mini 视图反复重渲染
   const progressRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   const albumFrameRef = useRef<HTMLDivElement>(null)
+  useMiniGlassRefraction(rootRef, albumFrameRef, glassLayoutKey, glassCoverUrl)
   // 滚轮调进度：只先移动进度条预览，停下 200ms 后才真正 seek 一次；等待后端回位期间不被旧进度覆盖
   const wheelTimerRef = useRef<number | null>(null)
   const wheelPreviewTimeRef = useRef<number | null>(null)
@@ -558,8 +691,8 @@ export default function MiniPlayerView({
     scrollCurrent()
   }, [showQueue, queueIndex, queue.length])
 
-  const title = currentSong?.title || '未在播放'
-  const subtitle = currentSong?.artist || ''
+  const title = displaySong?.title || '未在播放'
+  const subtitle = displaySong?.artist || ''
 
   // 上一首 / 下一首点击滚动：a/b 交替重启 CSS 动画，360ms 后移除状态；减少动态效果时直接跳过
   const [skipFlash, setSkipFlash] = useState<{
@@ -639,18 +772,14 @@ export default function MiniPlayerView({
   }, [title, subtitle, scheduleTitleTipCheck])
 
   const exitFeedbackTimerRef = useRef<number | null>(null)
-  const requestExitWithFeedback = useCallback(
-    (el: HTMLElement | null) => {
-      if (!onExit) return
-      pulseMiniControl(el)
-      if (exitFeedbackTimerRef.current !== null) return
-      exitFeedbackTimerRef.current = window.setTimeout(() => {
-        exitFeedbackTimerRef.current = null
-        onExit()
-      }, MINI_EXIT_FEEDBACK_MS)
-    },
-    [onExit]
-  )
+  const requestExitWithFeedback = useCallback(() => {
+    if (!onExit) return
+    if (exitFeedbackTimerRef.current !== null) return
+    exitFeedbackTimerRef.current = window.setTimeout(() => {
+      exitFeedbackTimerRef.current = null
+      onExit()
+    }, MINI_EXIT_FEEDBACK_MS)
+  }, [onExit])
   useEffect(
     () => () => {
       if (exitFeedbackTimerRef.current !== null) {
@@ -734,8 +863,39 @@ export default function MiniPlayerView({
     setShowFullTitleTip(false)
   }, [macWindowInactive, clearExitHintTimer, clearTitleTipTimer])
 
+  // 临时遮罩测试快捷键：Ctrl+Alt+Shift+T 开关（小窗里也可直接切换），
+  // 开启后 [ / ] 切档，, / . 切本地封面，Esc 退出测试
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.altKey && event.shiftKey && event.code === 'KeyT') {
+        event.preventDefault()
+        setScrimTestEnabled(!useMiniScrimTestStore.getState().enabled)
+        return
+      }
+      if (!useMiniScrimTestStore.getState().enabled) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const total = testCoverSongs.length
+      if (event.key === '[') {
+        event.preventDefault()
+        stepScrimLevel(-1)
+      } else if (event.key === ']') {
+        event.preventDefault()
+        stepScrimLevel(1)
+      } else if (event.key === ',') {
+        event.preventDefault()
+        stepScrimCover(-1, total)
+      } else if (event.key === '.') {
+        event.preventDefault()
+        stepScrimCover(1, total)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [testCoverSongs.length, stepScrimLevel, stepScrimCover, setScrimTestEnabled])
+
   return (
     <div
+      ref={rootRef}
       className="relative h-screen w-screen select-none overflow-hidden bg-transparent"
       style={
         showQueue
@@ -749,8 +909,11 @@ export default function MiniPlayerView({
       data-drag-region
       data-mini-player-root
       data-mini-hover-paused={macWindowInactive ? 'true' : undefined}
+      data-mini-scrim-test={scrimTestEnabled ? scrimLevelMeta.id : undefined}
       onContextMenu={handleContextMenu}
     >
+      <MiniLiquidGlassDefs />
+
       {/* 专辑框外壳：本身不裁切，让右下角缩放热区能命中；
           视觉圆角、封面与悬浮层由内层 surface 裁切。 */}
       <div
@@ -832,7 +995,8 @@ export default function MiniPlayerView({
             )}
           </div>
 
-          {/* 与 macOS 原生 Mini 一致：封面外沿一层 8% 白色细描边，浅色封面上也能看清圆角边界 */}
+          {/* macOS 原生 Mini 风格：封面外沿一层 8% 白色细描边，浅色封面上也能看清圆角边界；
+              Windows 会隐藏这层，改用下面的极薄微光暗棱，避免两圈描边叠在一起 */}
           <span
             aria-hidden="true"
             data-mini-album-outline
@@ -897,8 +1061,8 @@ export default function MiniPlayerView({
           )}
 
           {/* 三行歌词：开启后常驻在专辑底部（不随 hover 显隐）。
-          不加毛玻璃或底框，只把底部过渡阴影加深并给文字叠两层黑色阴影，
-          保证亮色封面上白字清晰，同时保持封面干净；当前句高亮并允许换行 */}
+          不加毛玻璃或底框，只保留底部过渡渐变与贴近字形的单层轻投影，
+          不再用大半径双层 drop-shadow，避免小字号每个字后出现硬边黑块 */}
           {showLyricsOverlay && (
             <MiniLyricsOverlay lines={lyricWindow.lines} activeIndex={lyricWindow.activeIndex} />
           )}
@@ -945,8 +1109,7 @@ export default function MiniPlayerView({
               className="pointer-events-none absolute inset-x-0 top-0"
               style={{
                 height: 'clamp(46px, 20%, 60px)',
-                background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.26) 30%, rgba(0,0,0,0.11) 62%, rgba(0,0,0,0.02) 86%, rgba(0,0,0,0) 100%)',
+                background: scrimGradients.top,
               }}
             />
             {!showLyricsOverlay && (
@@ -956,8 +1119,7 @@ export default function MiniPlayerView({
                 className="pointer-events-none absolute inset-x-0 bottom-0"
                 style={{
                   height: 'clamp(36px, 19%, 56px)',
-                  background:
-                    'linear-gradient(0deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.32) 28%, rgba(0,0,0,0.14) 62%, rgba(0,0,0,0.03) 86%, rgba(0,0,0,0) 100%)',
+                  background: scrimGradients.bottom,
                 }}
               />
             )}
@@ -1000,8 +1162,8 @@ export default function MiniPlayerView({
                   >
                     <button
                       type="button"
-                      onClick={(event) => {
-                        requestExitWithFeedback(event.currentTarget)
+                      onClick={() => {
+                        requestExitWithFeedback()
                       }}
                       ref={returnButtonRef}
                       data-mini-control="return"
@@ -1009,11 +1171,16 @@ export default function MiniPlayerView({
                       className={cn(
                         MINI_CONTROL_BTN,
                         MINI_GLASS_BTN_CLASS,
+                        glassRefractClass,
                         'mini-exit-btn hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9'
                       )}
                       aria-label={actionLabel}
                     >
+                      {glassRefractEnabled && (
+                        <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.return} />
+                      )}
                       <MiniExpandIcon />
+                      {glassRefractEnabled && <MiniGlassHighlight />}
                     </button>
                   </Tooltip>
                 </div>
@@ -1021,8 +1188,8 @@ export default function MiniPlayerView({
             </div>
 
             {/* 与 Mac 原生 Mini 对齐（歌词 6 手感）：控制行 38/38/46/38/38、间距 4px；
-                上一首/下一首均为裸双三角、模式/喜欢/播放/右上退出为玻璃圆（模式/喜欢点击 260ms 轻弹）、
-                播放 46px 玻璃圆（双片形变 + 420ms Bounce）、右上退出 36px 玻璃圆（仅图标 Bounce） */}
+                上一首/下一首均为裸双三角、模式/喜欢/播放/右上退出为玻璃圆；
+                四个玻璃圆键点击统一为整键按下压缩、松手弹性回正（播放 46px 下压略深，并叠加 420ms 字形 Bounce） */}
             <div
               data-mini-controls
               className={cn(
@@ -1038,20 +1205,20 @@ export default function MiniPlayerView({
               >
                 <button
                   type="button"
-                  onClick={(event) => {
-                    pulseMiniControl(event.currentTarget)
+                  onClick={() => {
                     cyclePlayMode()
                   }}
                   data-mini-control="mode"
                   className={cn(
                     MINI_CONTROL_BTN,
                     MINI_GLASS_BTN_CLASS,
+                    glassRefractClass,
                     MINI_HOVER_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
-                  style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                   aria-label={modeMeta.label}
                 >
+                  {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.mode} />}
                   <span className="mini-control-icon relative z-[1] flex items-center justify-center">
                     {playMode === 'list' ? (
                       <MiniListBulletIcon />
@@ -1059,6 +1226,7 @@ export default function MiniPlayerView({
                       <PlayModeIcon mode={playMode} size={20} />
                     )}
                   </span>
+                  {glassRefractEnabled && <MiniGlassHighlight />}
                 </button>
               </Tooltip>
               <Tooltip label="上一首" side="top" disabled={macWindowInactive}>
@@ -1095,12 +1263,15 @@ export default function MiniPlayerView({
                   className={cn(
                     MINI_CONTROL_BTN,
                     MINI_GLASS_BTN_CLASS,
+                    glassRefractClass,
                     MINI_PLAY_SCALE_CLASS,
                     'mini-play-btn hit-expand [--hit-expand:2px] pointer-events-auto h-[46px] w-[46px]'
                   )}
                   aria-label={isPlaying ? '暂停' : '播放'}
                 >
+                  {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.pause} />}
                   <MiniPlayGlyph />
+                  {glassRefractEnabled && <MiniGlassHighlight />}
                 </button>
               </Tooltip>
               <Tooltip label="下一首" side="top" disabled={macWindowInactive}>
@@ -1131,27 +1302,42 @@ export default function MiniPlayerView({
               >
                 <button
                   type="button"
-                  onClick={(event) => {
-                    pulseMiniControl(event.currentTarget)
-                    if (currentSong) void toggleSongLike(currentSong.path)
-                  }}
+                  onClick={handleLikeClick}
                   data-mini-control="like"
                   className={cn(
                     MINI_CONTROL_BTN,
                     MINI_GLASS_BTN_CLASS,
+                    glassRefractClass,
                     MINI_HOVER_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
-                  style={isLiked ? { color: MINI_ACCENT_COLOR } : undefined}
+                  style={isLiked ? { color: MINI_LIKED_HEART_COLOR } : undefined}
                   aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                   aria-pressed={isLiked}
                 >
-                  <Heart
-                    size={isLiked ? 22 : 21}
-                    strokeWidth={isLiked ? 2.4 : 2.3}
-                    fill={isLiked ? 'currentColor' : 'none'}
-                    className="mini-control-icon relative z-[1]"
-                  />
+                  {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.like} />}
+                  <span
+                    key={likeHeartFx ? `mini-like-heart-${likeHeartFx.id}` : 'mini-like-heart'}
+                    aria-hidden="true"
+                    data-mini-heart
+                    data-liked={isLiked ? 'true' : 'false'}
+                    data-mini-heart-anim={likeHeartFx?.kind}
+                    className="relative z-[1] inline-flex h-[22px] w-[22px] items-center justify-center"
+                  >
+                    <Heart
+                      size={isLiked ? 22 : 21}
+                      strokeWidth={isLiked ? 2.4 : 2.3}
+                      fill="none"
+                      className="mini-control-icon mini-like-heart-outline"
+                    />
+                    <Heart
+                      size={22}
+                      strokeWidth={2.4}
+                      fill="currentColor"
+                      className="mini-control-icon mini-like-heart-fill"
+                    />
+                  </span>
+                  {glassRefractEnabled && <MiniGlassHighlight />}
                 </button>
               </Tooltip>
             </div>
@@ -1159,7 +1345,78 @@ export default function MiniPlayerView({
 
           <MiniProgressBar progressRef={progressRef} />
         </div>
+
+        {/* Windows 整窗外沿：0.5px 级克制薄玻璃边，只留左上一点微光和细暗沿，
+            第一眼几乎察觉不到；不做整圈白描边、不做透明或雾化带。macOS 不显示。 */}
+        <span
+          aria-hidden="true"
+          data-mini-window-edge
+          className={cn(
+            'pointer-events-none absolute inset-0 z-[70] hidden',
+            MINI_ALBUM_FRAME_RADIUS_CLASS
+          )}
+        />
       </div>
+
+      {/* 临时遮罩测试 HUD：只在设置里开启测试后显示；支持按钮与 [ ] , . 快捷键 */}
+      {scrimTestEnabled && (
+        <div
+          data-mini-scrim-test-hud
+          data-no-drag
+          role="group"
+          aria-label="小窗遮罩测试"
+          title="[ / ] 切档，, / . 换封面，Esc 退出"
+          className="absolute left-1/2 top-1/2 z-[80] flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2 py-1 text-[10px] font-medium leading-none text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md"
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            aria-label="上一档"
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+            onClick={() => stepScrimLevel(-1)}
+          >
+            ‹
+          </button>
+          <span className="min-w-[58px] whitespace-nowrap text-center">
+            {scrimLevelMeta.id} {scrimLevelMeta.name}
+          </span>
+          <button
+            type="button"
+            aria-label="下一档"
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+            onClick={() => stepScrimLevel(1)}
+          >
+            ›
+          </button>
+          <span aria-hidden="true" className="mx-0.5 h-3 w-px bg-white/20" />
+          <button
+            type="button"
+            aria-label="上一张封面"
+            disabled={testCoverSongs.length <= 1}
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40"
+            onClick={() => stepScrimCover(-1, testCoverSongs.length)}
+          >
+            ‹
+          </button>
+          <span className="min-w-[30px] whitespace-nowrap text-center">
+            {testCoverSongs.length > 0
+              ? `${testCoverPosition + 1}/${testCoverSongs.length}`
+              : '无封面'}
+          </span>
+          <button
+            type="button"
+            aria-label="下一张封面"
+            disabled={testCoverSongs.length <= 1}
+            className="flex h-5 w-5 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40"
+            onClick={() => stepScrimCover(1, testCoverSongs.length)}
+          >
+            ›
+          </button>
+        </div>
+      )}
 
       {/* 正在播放列表：显示在专辑框正下方，不再占用专辑框内部空间 */}
       {showQueue && (
