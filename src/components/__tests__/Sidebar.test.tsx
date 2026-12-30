@@ -47,12 +47,12 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '设置' })).toBeInTheDocument()
   })
 
-  it('主导航按单层 7 项平铺：喜欢 / 歌单 / 本地 / 专辑 / 歌手 / 历史 / 隐藏，无分组标题或分隔线', () => {
+  it('主导航按单层 7 项平铺：喜欢 / 歌单 / 本地 / 歌手 / 专辑 / 历史 / 隐藏，无分组标题或分隔线', () => {
     const { container } = render(<Sidebar {...defaultProps} />)
     const nav = container.querySelector('nav.sidebar-nav-primary') as HTMLElement
     expect(
       Array.from(nav.querySelectorAll('button')).map((btn) => btn.getAttribute('aria-label'))
-    ).toEqual(['喜欢', '歌单', '本地', '专辑', '歌手', '历史', '隐藏'])
+    ).toEqual(['喜欢', '歌单', '本地', '歌手', '专辑', '历史', '隐藏'])
     expect(nav.querySelector('[role="separator"], hr')).toBeNull()
     expect(nav.querySelector('[data-nav-group], .sidebar-nav-group')).toBeNull()
   })
@@ -176,8 +176,8 @@ describe('Sidebar', () => {
       const root = container.firstElementChild as HTMLElement
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
       expect(root.className).toContain('w-[148px]')
-      // 展开态所有导航项（含未选中 / 选中 / 收起 / 设置）统一用户选定的 128px；148px 侧栏内左右留白各 10px
-      for (const name of ['喜欢', '历史', '本地', '专辑', '歌手', '歌单', '隐藏', '收起', '设置']) {
+      // 展开态主导航项（含未选中 / 选中 / 设置）统一用户选定的 128px；148px 侧栏内左右留白各 10px
+      for (const name of ['喜欢', '历史', '本地', '专辑', '歌手', '歌单', '隐藏', '设置']) {
         const btn = screen.getByRole('button', { name })
         expect(btn.className).toContain('w-[128px]')
         expect(btn.className).toContain('h-12')
@@ -192,15 +192,34 @@ describe('Sidebar', () => {
       expect(useUiStore.getState().sidebarCollapsed).toBe(true)
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'true')
       expect(root.className).toContain('w-[68px]')
-      const collapsedAlbumBtn = screen.getByRole('button', { name: '专辑' })
+      const collapsedArtistBtn = screen.getByRole('button', { name: '歌手' })
       // 收起态保持 48px 行高与 48px 圆：只横向收窄，列表不会在收起时纵向挤压
-      expect(collapsedAlbumBtn.className).toContain('h-12')
-      expect(collapsedAlbumBtn.className).toContain('w-12')
-      expect(collapsedAlbumBtn.className).toContain('ml-2')
-      expect(collapsedAlbumBtn.className).toContain('pl-2')
-      expect(collapsedAlbumBtn.className).toContain('pr-2')
-      expect(collapsedAlbumBtn.className).not.toContain('h-11')
-      expect(collapsedAlbumBtn.className).not.toContain('w-11')
+      expect(collapsedArtistBtn.className).toContain('h-12')
+      expect(collapsedArtistBtn.className).toContain('w-12')
+      expect(collapsedArtistBtn.className).toContain('ml-2')
+      expect(collapsedArtistBtn.className).toContain('pl-2')
+      expect(collapsedArtistBtn.className).toContain('pr-2')
+      expect(collapsedArtistBtn.className).not.toContain('h-11')
+      expect(collapsedArtistBtn.className).not.toContain('w-11')
+
+      // 收起态只留 4 个核心入口（喜欢 / 歌单 / 本地 / 歌手）：专辑、历史、隐藏从可访问树隐藏、
+      // 不可点击也不可 Tab 聚焦；DOM 保持挂载以承载高度 / 透明度收起过渡，展开后原样恢复。
+      expect(screen.queryByRole('button', { name: '专辑' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '历史' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '隐藏' })).toBeNull()
+      for (const name of ['喜欢', '歌单', '本地', '歌手']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      for (const view of ['albums', 'history', 'hidden']) {
+        const slot = container.querySelector(`[data-sidebar-nav-slot="${view}"]`) as HTMLElement
+        expect(slot).toHaveAttribute('data-sidebar-nav-collapsible', 'true')
+        expect(slot).toHaveAttribute('aria-hidden', 'true')
+        expect(slot.querySelector('button')).toHaveAttribute('tabindex', '-1')
+      }
+      const localSlot = container.querySelector('[data-sidebar-nav-slot="local"]') as HTMLElement
+      expect(localSlot).not.toHaveAttribute('aria-hidden')
+      expect(localSlot.querySelector('button')).not.toHaveAttribute('tabindex')
+
       // 收起态 Logo 用固定 48px 盒子 + scale 缩到 40px（圆角随 transform 等比缩到约 12px），
       // 避免逐帧改宽高触发排版
       const logoIcon = screen.getByAltText('Jlocal') as HTMLElement
@@ -217,27 +236,41 @@ describe('Sidebar', () => {
       fireEvent.contextMenu(root)
       expect(useUiStore.getState().sidebarCollapsed).toBe(false)
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
+      expect(screen.getByRole('button', { name: '专辑' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '历史' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '隐藏' })).toBeInTheDocument()
+      for (const view of ['albums', 'history', 'hidden']) {
+        const slot = container.querySelector(`[data-sidebar-nav-slot="${view}"]`) as HTMLElement
+        expect(slot).not.toHaveAttribute('aria-hidden')
+        expect(slot.querySelector('button')).not.toHaveAttribute('tabindex')
+      }
     })
 
-    it('底部收起 / 设置与主导航共用同一套收起结构与尺寸，快捷键已从侧栏移入设置', () => {
+    it('底部只保留设置入口：去掉展开/收起按钮与设置上方分隔线，设置与主导航共用尺寸', () => {
       const { container } = render(<Sidebar {...defaultProps} />)
       const root = container.firstElementChild as HTMLElement
       expect(screen.queryByRole('button', { name: '键盘快捷键' })).not.toBeInTheDocument()
-      for (const name of ['收起', '设置', '专辑']) {
-        const btn = screen.getByRole('button', { name })
-        expect(btn).toHaveClass('sidebar-nav-item')
-        expect(btn).toHaveClass('h-12')
-      }
+      expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '展开' })).not.toBeInTheDocument()
+      const footer = container.querySelector('[data-sidebar-footer]') as HTMLElement
+      expect(footer).not.toBeNull()
+      expect(footer.className).toContain('shrink-0')
+      expect(footer.className).not.toContain('border-t')
+      expect(footer.className).not.toContain('pt-3')
+      expect(footer.querySelectorAll('button')).toHaveLength(1)
+      const settingsBtn = screen.getByRole('button', { name: '设置' })
+      expect(settingsBtn).toHaveClass('sidebar-nav-item')
+      expect(settingsBtn).toHaveClass('h-12')
+      expect(settingsBtn.parentElement?.className).toContain('!flex')
 
       fireEvent.contextMenu(root)
-      for (const name of ['展开', '设置', '专辑']) {
-        const btn = screen.getByRole('button', { name })
-        expect(btn).toHaveClass('sidebar-nav-item')
-        expect(btn).toHaveClass('h-12')
-        expect(btn).toHaveClass('w-12')
-        // 统一由 Tooltip 的块级 flex 容器包裹，避免 inline-flex 基线造成间距不一致
-        expect(btn.parentElement?.className).toContain('!flex')
-      }
+      expect(screen.queryByRole('button', { name: '展开' })).not.toBeInTheDocument()
+      const collapsedSettings = screen.getByRole('button', { name: '设置' })
+      expect(collapsedSettings).toHaveClass('sidebar-nav-item')
+      expect(collapsedSettings).toHaveClass('h-12')
+      expect(collapsedSettings).toHaveClass('w-12')
+      // 统一由 Tooltip 的块级 flex 容器包裹，避免 inline-flex 基线造成间距不一致
+      expect(collapsedSettings.parentElement?.className).toContain('!flex')
     })
 
     it('收起动画由 sidebar.css 统一驱动：组件不再内联 transition，文字仅做透明度淡出', () => {
@@ -277,25 +310,35 @@ describe('Sidebar', () => {
       expect(collapsedBrand).toHaveAttribute('aria-hidden', 'true')
     })
 
-    it('悬停导航下方空白区提示「右键切换侧栏状态」，右键该区域切换收起状态', () => {
+    it('悬停导航下方空白区：展开态停留 0.2s 显示「右键收起」，收起态显示「右键展开」，右键切换收起状态', () => {
       const { container } = render(<Sidebar {...defaultProps} onBlankClick={vi.fn()} />)
       const root = container.firstElementChild as HTMLElement
       const blank = container.querySelector('[data-sidebar-blank]') as HTMLElement
       expect(blank).not.toBeNull()
-      const hoverTarget = blank.querySelector('span[aria-hidden="true"]') as HTMLElement
+      const hoverTarget = blank.firstElementChild as HTMLElement
       expect(hoverTarget).not.toBeNull()
-      // 悬停锚点必须用 flex 吃满整个空白区，不能只覆盖 0 高度导致下方空白悬停无提示
-      expect(blank.firstElementChild?.className).toContain('flex-1')
-      expect(blank.firstElementChild?.className).toContain('self-stretch')
+      const anchor = blank.querySelector('[data-sidebar-blank-anchor]') as HTMLElement
+      expect(anchor).not.toBeNull()
+      // 悬停热区必须用 flex 吃满整个空白区，不能只覆盖 0 高度导致下方空白悬停无提示
       expect(hoverTarget.className).toContain('flex-1')
       expect(hoverTarget.className).toContain('self-stretch')
+      // 不可见锚点与展开态导航按钮同一左缘（148px 侧栏内起点 x=10）
+      expect(anchor.className).toContain('h-12')
+      expect(anchor.className).toContain('w-12')
+      expect(anchor.className).toContain('-ml-0.5')
+      expect(anchor.className).toContain('pointer-events-none')
 
       vi.useFakeTimers()
       fireEvent.mouseEnter(hoverTarget)
       act(() => {
-        vi.advanceTimersByTime(350)
+        vi.advanceTimersByTime(199)
       })
-      const tip = screen.getAllByRole('tooltip').find((el) => el.textContent === '右键切换侧栏状态')
+      const earlyTip = screen.getAllByRole('tooltip').find((el) => el.textContent === '右键收起')
+      expect(earlyTip?.className).not.toContain('opacity-100')
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      const tip = screen.getAllByRole('tooltip').find((el) => el.textContent === '右键收起')
       expect(tip).toBeDefined()
       expect(tip?.className).toContain('opacity-100')
 
@@ -303,18 +346,20 @@ describe('Sidebar', () => {
       expect(useUiStore.getState().sidebarCollapsed).toBe(true)
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'true')
 
-      // 收起后再悬停同样有提示，右键可恢复
+      // 收起后锚点换到收起态左缘（168/148 内层整体左移后仍与上方图标对齐），悬停立即显示「右键展开」
       const collapsedBlank = container.querySelector('[data-sidebar-blank]') as HTMLElement
-      const collapsedTarget = collapsedBlank.querySelector(
-        'span[aria-hidden="true"]'
+      const collapsedTarget = collapsedBlank.firstElementChild as HTMLElement
+      const collapsedAnchor = collapsedBlank.querySelector(
+        '[data-sidebar-blank-anchor]'
       ) as HTMLElement
+      expect(collapsedAnchor.className).toContain('ml-2')
       fireEvent.mouseEnter(collapsedTarget)
       act(() => {
-        vi.advanceTimersByTime(350)
+        vi.advanceTimersByTime(0)
       })
       const collapsedTip = screen
         .getAllByRole('tooltip')
-        .find((el) => el.textContent === '右键切换侧栏状态')
+        .find((el) => el.textContent === '右键展开')
       expect(collapsedTip?.className).toContain('opacity-100')
       fireEvent.contextMenu(collapsedTarget)
       expect(useUiStore.getState().sidebarCollapsed).toBe(false)

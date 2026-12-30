@@ -196,8 +196,8 @@ describe('useMiniWindow', () => {
     const minSizeCalls = mocks.win.setMinSize.mock.calls
     const normalMin = minSizeCalls[minSizeCalls.length - 1]?.[0] as LogicalSize
     expect({ width: normalMin.width, height: normalMin.height }).toEqual({
-      width: 900,
-      height: 600,
+      width: 1080,
+      height: 700,
     })
     expect(mocks.win.setMaxSize).toHaveBeenLastCalledWith(null)
     expect(mocks.win.setResizable).toHaveBeenLastCalledWith(true)
@@ -391,7 +391,7 @@ describe('useMiniWindow', () => {
     expect(mocks.win.setSize).toHaveBeenCalledTimes(1)
     const minCalls = mocks.win.setMinSize.mock.calls
     const lastMin = minCalls[minCalls.length - 1]?.[0] as LogicalSize
-    expect({ width: lastMin.width, height: lastMin.height }).toEqual({ width: 900, height: 600 })
+    expect({ width: lastMin.width, height: lastMin.height }).toEqual({ width: 1080, height: 700 })
     expect(mocks.win.onResized).not.toHaveBeenCalled()
   })
 

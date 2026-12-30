@@ -110,7 +110,46 @@
 }
 
 .sidebar-nav-primary {
+  flex-shrink: 0;
   transition: margin-top var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+/* 主导航项固定 48px 行高；项间距由 wrapper 的 margin-top 统一管理，
+   方便「历史 / 隐藏」在收起时先淡出，再收掉自身占位，不留下空洞。 */
+.sidebar-nav-slot + .sidebar-nav-slot {
+  margin-top: 4px;
+}
+
+.sidebar-nav-slot--collapsible {
+  height: 3rem;
+  opacity: 1;
+  overflow: hidden;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+  /* 展开：侧栏先撑开，二次导航项再展开占位并淡入，避免图标从裁切边缘硬弹出来 */
+  transition:
+    height 160ms var(--sidebar-motion-ease) 40ms,
+    margin-top 160ms var(--sidebar-motion-ease) 40ms,
+    transform 160ms var(--sidebar-motion-ease) 40ms,
+    opacity 140ms linear 90ms,
+    visibility 0s linear 0s;
+}
+
+.sidebar-shell[data-sidebar-collapsed='true'] .sidebar-nav-slot--collapsible {
+  height: 0;
+  margin-top: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  /* 收起：图标先快速淡出，再在侧栏宽度收拢的后半程收掉占位；到 200ms 与栏宽同时落定 */
+  transition:
+    opacity 70ms linear 0s,
+    transform 90ms var(--sidebar-motion-ease) 0s,
+    height 120ms var(--sidebar-motion-ease) 80ms,
+    margin-top 120ms var(--sidebar-motion-ease) 80ms,
+    visibility 0s linear 200ms;
 }
 
 [data-mac-traffic-zone] {
@@ -131,6 +170,7 @@
   .sidebar-logo-glass,
   .sidebar-logo-row,
   .sidebar-nav-primary,
+  .sidebar-nav-slot--collapsible,
   [data-mac-traffic-zone] {
     transition: none !important;
   }

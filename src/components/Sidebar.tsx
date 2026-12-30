@@ -1,15 +1,4 @@
-import {
-  Heart,
-  Music,
-  EyeOff,
-  Settings,
-  History,
-  Disc3,
-  MicVocal,
-  ListMusic,
-  PanelLeftClose,
-  PanelLeftOpen,
-} from 'lucide-react'
+import { Heart, Music, EyeOff, Settings, History, Disc3, MicVocal, ListMusic } from 'lucide-react'
 import { memo, useCallback, useMemo } from 'react'
 import type { ViewType } from '../types'
 import { APP_CONFIG, APP_DISPLAY_VERSION } from '../config'
@@ -56,6 +45,8 @@ interface NavItemProps {
   /** 展开态是否也包一层 Tooltip（底部操作区使用） */
   tooltipAlways?: boolean
   tooltipSide?: 'top' | 'bottom' | 'right'
+  /** 收起态被隐藏的导航项不可通过键盘聚焦 */
+  tabIndex?: number
 }
 
 // M3 Expressive 导航：胶囊形交互态 + 选中项整块主题色（含柔和投影），
@@ -77,12 +68,14 @@ const NavItem = memo(function NavItem({
   tooltip,
   tooltipAlways = false,
   tooltipSide,
+  tabIndex,
 }: NavItemProps) {
   const button = (
     <button
       onClick={onClick}
       onPointerEnter={onPrefetch}
       onFocus={onPrefetch}
+      tabIndex={tabIndex}
       className={cn(
         NAV_ITEM_BASE,
         // 文字绝对定位淡出，按钮宽度收缩时不再逐帧重排文本，收起动画更跟手。
@@ -167,8 +160,8 @@ const Sidebar = memo(function Sidebar({
       { id: 'liked' as ViewType, icon: Heart, label: '喜欢' },
       { id: 'playlists' as ViewType, icon: ListMusic, label: '歌单' },
       { id: 'local' as ViewType, icon: Music, label: '本地' },
-      { id: 'albums' as ViewType, icon: Disc3, label: '专辑' },
       { id: 'artists' as ViewType, icon: MicVocal, label: '歌手' },
+      { id: 'albums' as ViewType, icon: Disc3, label: '专辑' },
       { id: 'history' as ViewType, icon: History, label: '历史' },
       { id: 'hidden' as ViewType, icon: EyeOff, label: '隐藏' },
     ],
@@ -337,52 +330,68 @@ const Sidebar = memo(function Sidebar({
           )}
         </div>
 
-        {/* 主导航 */}
-        <nav className="sidebar-nav-primary space-y-1">
-          {navItems.map((item) => (
-            <NavItem
-              key={item.id}
-              icon={item.icon}
-              label={item.label}
-              active={currentView === item.id}
-              onClick={navClickHandlers[item.id]}
-              primaryColor={primaryColor}
-              collapsed={collapsed}
-              onPrefetch={onPrefetchView ? () => onPrefetchView(item.id) : undefined}
-            />
-          ))}
+        {/* 主导航：收起态只保留 4 个核心入口（喜欢 / 歌单 / 本地 / 歌手）；专辑 / 历史 / 隐藏
+            继续挂载并用高度 + 透明度过渡隐藏，这样展开时可以沿同一节奏恢复，不出现图标瞬间跳变 */}
+        <nav className="sidebar-nav-primary">
+          {navItems.map((item) => {
+            const collapseHidden =
+              item.id === 'albums' || item.id === 'history' || item.id === 'hidden'
+            return (
+              <div
+                key={item.id}
+                data-sidebar-nav-slot={item.id}
+                data-sidebar-nav-collapsible={collapseHidden ? 'true' : undefined}
+                aria-hidden={collapseHidden && collapsed ? true : undefined}
+                className={cn(
+                  'sidebar-nav-slot',
+                  collapseHidden && 'sidebar-nav-slot--collapsible'
+                )}
+              >
+                <NavItem
+                  icon={item.icon}
+                  label={item.label}
+                  active={currentView === item.id}
+                  onClick={navClickHandlers[item.id]}
+                  primaryColor={primaryColor}
+                  collapsed={collapsed}
+                  onPrefetch={onPrefetchView ? () => onPrefetchView(item.id) : undefined}
+                  tabIndex={collapseHidden && collapsed ? -1 : undefined}
+                />
+              </div>
+            )
+          })}
         </nav>
 
         {/* 导航与底部之间的空白区：悬停提示可以右键切换侧栏（收起 / 展开）状态。
-            右键事件冒泡到根节点统一处理；左侧点击仍走 onBlankClick（歌词页空白点击退出）。 */}
+            右键事件冒泡到根节点统一处理；左侧点击仍走 onBlankClick（歌词页空白点击退出）。
+            不可见的 48×48 锚点与导航项按钮同起点，提示位置与「喜欢」等导航提示一致；
+            收起态悬停即显示「右键展开」，展开态停留 0.2s 才显示「右键收起」。 */}
         <div className="flex min-h-0 flex-1" data-sidebar-blank>
           <Tooltip
             key={collapsed ? 'rail-blank' : 'full-blank'}
-            label="右键切换侧栏状态"
-            side="right"
-            align="center"
+            label={collapsed ? '右键展开' : '右键收起'}
+            side="bottom"
+            align="left"
+            showDelayMs={collapsed ? 0 : 200}
             // 用 flex-1 + self-stretch 吃满空白区，不依赖百分比高度；展开 / 收起两种侧栏都能整块悬停触发
             className="!flex w-full flex-1 self-stretch"
           >
-            <span className="block w-full flex-1 self-stretch" aria-hidden="true" />
+            {/* 展开态内容起点 x=12 + (-2) = 10，收起态 x=12 + 8 - 10(整体左移) = 10，
+                与上方导航图标按钮左缘对齐；Tooltip 用第一个子元素矩形作为定位锚点 */}
+            <span
+              aria-hidden="true"
+              data-sidebar-blank-anchor
+              className={cn(
+                'pointer-events-none block h-12 w-12 shrink-0',
+                collapsed ? 'ml-2' : '-ml-0.5'
+              )}
+            />
           </Tooltip>
         </div>
 
-        {/* 底部操作区：与主导航共用同一个 NavItem，收起动画（宽度 / 文字收放）完全一致 */}
-        <div className="mt-3 space-y-1 border-t border-[color:var(--hairline)] pt-3">
-          <NavItem
-            icon={collapsed ? PanelLeftOpen : PanelLeftClose}
-            label={collapsed ? '展开' : '收起'}
-            active={false}
-            onClick={toggleSidebarCollapsed}
-            primaryColor={primaryColor}
-            collapsed={collapsed}
-            ariaLabel={collapsed ? '展开' : '收起'}
-            ariaPressed={collapsed}
-            tooltip={collapsed ? '展开' : '收起'}
-            tooltipAlways
-            tooltipSide="top"
-          />
+        {/* 底部操作区：只剩设置入口，去掉展开/收起按钮与上方分隔线；shrink-0 保证窗口缩到最小时
+            永远固定在底部，不会和主导航图标挤在一起 */}
+        <div className="mt-3 shrink-0" data-sidebar-footer>
           <NavItem
             icon={Settings}
             label="设置"
