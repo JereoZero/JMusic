@@ -53,7 +53,7 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
       'filter: blur(0.95px) saturate(1.28) brightness(1.03) url(#jlocal-mini-lens-46);'
     )
     expect(css).toContain('clip-path: circle(23px at 50% 50%);')
-    // 中间渐变层：0.74px 模糊 + 宽羽化遮罩，把 0.95px 内芯平滑接到 0.46px 外圈
+    // 中间渐变层：0.74px 模糊 + 宽羽化遮罩，把 0.95px 内芯平滑接到 0.16px 通透外圈
     expect(css).toContain('.mini-glass-copy-mid.mini-glass-copy-36 {')
     expect(css).toContain('.mini-glass-copy-mid.mini-glass-copy-38 {')
     expect(css).toContain('.mini-glass-copy-mid.mini-glass-copy-46 {')
@@ -69,15 +69,15 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain(
       'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 4px, #000 14px);'
     )
-    // 外圈折射环：0.46px 低模糊 + 同一张强位移图，羽化提前到 6.5/7/8px 与中间层交叠
+    // 外圈折射环：0.16px 低模糊 + 不提亮，只保留轻微增饱和，让边缘通透无雾感；羽化仍提前到 6.5/7/8px 与中间层交叠
     expect(css, 'rim 36 filter').toContain(
-      'filter: blur(0.46px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-36);'
+      'filter: blur(0.16px) saturate(1.06) brightness(1) url(#jlocal-mini-lens-36);'
     )
     expect(css).toContain(
-      'filter: blur(0.46px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-38);'
+      'filter: blur(0.16px) saturate(1.06) brightness(1) url(#jlocal-mini-lens-38);'
     )
     expect(css).toContain(
-      'filter: blur(0.46px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-46);'
+      'filter: blur(0.16px) saturate(1.06) brightness(1) url(#jlocal-mini-lens-46);'
     )
     expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-36 {')
     expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-38 {')
@@ -92,7 +92,10 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
       'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 8px, #000 18.2px);'
     )
     expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-glass-highlight {')
-    expect(css).toContain('inset 0 -1px 2px rgba(255, 255, 255, 0.07),')
+    expect(css).toContain('58% 34% at 36% 0%,')
+    expect(css).toContain('rgba(255, 255, 255, 0.13) 0%,')
+    expect(css).not.toContain('rgba(255, 255, 255, 0.22) 0%,')
+    expect(css).toContain('inset 0 -1px 2px rgba(255, 255, 255, 0.045),')
     expect(css).not.toContain('inset 0 0 0 1px rgba(255, 255, 255, 0.2),')
     // 边缘高光改成左上定向弧光：只保留外沿环形遮罩，不再用整圈 inset 白线
     expect(css).toContain(

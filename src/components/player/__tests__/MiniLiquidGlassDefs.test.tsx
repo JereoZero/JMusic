@@ -27,9 +27,9 @@ describe('MiniLiquidGlassDefs 液态玻璃折射滤镜', () => {
       expect(map?.getAttribute('preserveAspectRatio')).toBe('none')
 
       // 只做纯位移：SVG 内的 feGaussianBlur / feSpecularLighting 在 WebView2 上会把副本糊成球或起波纹，
-      // 磨砂与高光分别交给 CSS blur/saturate 和 .mini-glass-highlight；scale 24 = 边缘最大 ±12px 弯折。
+      // 磨砂与高光分别交给 CSS blur/saturate 和 .mini-glass-highlight；scale 20 = 边缘最大 ±10px 弯折，避免外沿过度挤压发雾。
       const displacement = filter?.querySelector('feDisplacementMap')
-      expect(displacement?.getAttribute('scale')).toBe('24')
+      expect(displacement?.getAttribute('scale')).toBe('20')
       expect(displacement?.getAttribute('xChannelSelector')).toBe('R')
       expect(displacement?.getAttribute('yChannelSelector')).toBe('G')
       expect(filter?.querySelector('feGaussianBlur')).toBeNull()

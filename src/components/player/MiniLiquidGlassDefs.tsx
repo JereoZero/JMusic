@@ -1,14 +1,15 @@
 /**
  * Windows 小窗液态玻璃折射滤镜定义。
  *
- * 每个玻璃圆键内渲染两份与专辑封面精确对齐的副本：
+ * 每个玻璃圆键内渲染三层与专辑封面精确对齐的副本：
  * - .mini-glass-copy：磨砂内芯 + 位移折射；
+ * - .mini-glass-copy-mid：中间清晰度过渡层；
  * - .mini-glass-copy-rim：外圈低模糊的清晰折射环，让背景线条/色块在边缘明显弯折（液态玻璃识别关键）。
  * 不使用 backdrop-filter: url()：WebView2 (Chromium 150) 的 backdrop 路径不渲染 feImage 位移图（实测无位移）。
  * 位移图按圆形超椭圆高度场生成：外圈折射带约占直径 18.5%（36/38/46 分别 6.7/7.0/8.5px），
  * 弯曲量在整条折射带内渐进抬升（v^1.6），中心保持 (128,128) 不偏移；
  * 画布 68/70/78 = 按钮 36/38/46 两侧各留 16px 采样余量。
- * 位移 scale 固定 24（最大 ±12px）；磨砂与高光由 CSS blur/saturate 与高光层负责。
+ * 位移 scale 固定 20（最大 ±10px）：比 24 略收一点，减少外沿过度挤压产生的糊感，配合 CSS 低模糊保持边缘通透。
  */
 import { MINI_GLASS_COPY_PADDING } from '../../utils/miniGlassRefraction'
 
@@ -79,19 +80,19 @@ export function MiniLiquidGlassDefs() {
         <MiniLensFilter
           id="jlocal-mini-lens-36"
           canvasSize={36 + MINI_GLASS_COPY_PADDING * 2}
-          scale={24}
+          scale={20}
           map={LENS_MAP_36}
         />
         <MiniLensFilter
           id="jlocal-mini-lens-38"
           canvasSize={38 + MINI_GLASS_COPY_PADDING * 2}
-          scale={24}
+          scale={20}
           map={LENS_MAP_38}
         />
         <MiniLensFilter
           id="jlocal-mini-lens-46"
           canvasSize={46 + MINI_GLASS_COPY_PADDING * 2}
-          scale={24}
+          scale={20}
           map={LENS_MAP_46}
         />
       </defs>
