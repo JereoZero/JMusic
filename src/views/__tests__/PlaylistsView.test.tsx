@@ -11,6 +11,7 @@ import { usePlaylistStore } from '../../stores/playlistStore'
 import { usePlaylistDialogStore } from '../../stores/playlistDialogStore'
 import { confirmDialog } from '../../stores/dialogStore'
 import { useEntityNavStore } from '../../stores/entityNavStore'
+import { getEscapeLayerCount } from '../../hooks/useEscapeLayer'
 import type { PlaylistSummary, Song } from '../../types'
 
 const { mockApi } = vi.hoisted(() => ({
@@ -31,7 +32,10 @@ const { mockApi } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('../../api', () => ({ default: mockApi }))
+vi.mock('../../api', async () => {
+  const { createMockCoverApi } = await import('../../test/coverMocks')
+  return { default: { ...createMockCoverApi(), ...mockApi } }
+})
 
 const { prefetchCoversMock } = vi.hoisted(() => ({
   prefetchCoversMock: vi.fn(),
@@ -580,11 +584,13 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument()
     })
+    const detailEscapeLayers = getEscapeLayerCount()
 
     // 打开模态框（新建歌单对话框）后按 Esc：只关对话框，仍停留在详情
     usePlaylistDialogStore.setState({ dialog: { kind: 'create' } })
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
+      expect(getEscapeLayerCount()).toBeGreaterThan(detailEscapeLayers)
     })
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => {
@@ -592,9 +598,10 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     })
     expect(screen.getByRole('heading', { name: '通勤' })).toBeInTheDocument()
 
-    // 等对话框退出动画结束（DOM 移除）后再按 Esc 才返回列表
+    // 等退出动画结束且对话框的 Esc 层真正注销后再按 Esc 才返回列表（不能只等 DOM 移除）
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
+      expect(getEscapeLayerCount()).toBe(detailEscapeLayers)
     })
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => {
