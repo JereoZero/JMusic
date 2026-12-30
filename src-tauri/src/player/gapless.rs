@@ -36,10 +36,14 @@ pub(super) struct GaplessState {
 }
 
 impl GaplessState {
-    pub(super) fn stop_scheduled(&mut self) {
+    pub(super) fn stop_scheduled_with_tween(&mut self, tween: Tween) {
         if let Some(mut scheduled) = self.scheduled.take() {
-            scheduled.handle.stop(Tween::default());
+            scheduled.handle.stop(tween);
         }
+    }
+
+    pub(super) fn stop_scheduled(&mut self) {
+        self.stop_scheduled_with_tween(Tween::default());
     }
 
     /// 作废预解码/已调度下一首并推进 epoch；保留当前曲目的增益与播放路径。
