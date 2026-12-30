@@ -173,7 +173,7 @@ export async function prepareGaplessNext(): Promise<void> {
               : ''
           log(
             '制作人选曲',
-            `${pick.reason} · ${pick.bpmA ?? '?'} → ${pick.bpmB ?? '?'} BPM${keyNote}`,
+            `${pick.reason} · ${pick.bpmA ?? '?'} → ${pick.bpmB ?? '?'} BPM${keyNote}`
           )
         }
       } else if (
