@@ -15,40 +15,40 @@ import { settingsSectionTitleClass } from './settingsCardStyles'
 type EnabledMode = Exclude<AutoMixMode, 'off'>
 
 const FAMILY_OPTIONS: Array<{ id: AutoMixFamily; label: string; defaultMode: EnabledMode }> = [
-  { id: 'smooth', label: '柔滑', defaultMode: 'smooth' },
-  { id: 'beat', label: '节拍', defaultMode: 'beat' },
-  { id: 'filter', label: '滤波', defaultMode: 'filter' },
-  { id: 'cut', label: '切点', defaultMode: 'cut_beat' },
+  { id: 'smooth', label: '淡出/叠合', defaultMode: 'smooth' },
+  { id: 'beat', label: '拍点/乐句', defaultMode: 'beat' },
+  { id: 'filter', label: '低通扫频', defaultMode: 'filter' },
+  { id: 'cut', label: '直切/扫切', defaultMode: 'cut_beat' },
 ]
 
 const FAMILY_LABELS: Record<AutoMixFamily, string> = {
-  smooth: '柔滑',
-  beat: '节拍',
-  filter: '滤波',
-  cut: '切点',
+  smooth: '淡出/叠合',
+  beat: '拍点/乐句',
+  filter: '低通扫频',
+  cut: '直切/扫切',
 }
 
 const MODE_VARIANTS: Record<AutoMixFamily, Array<{ value: EnabledMode; label: string }>> = {
   smooth: [
-    { value: 'smooth', label: '1-1 标准' },
-    { value: 'smooth_short', label: '1-2 短叠' },
-    { value: 'smooth_natural', label: '1-3 自然' },
-    { value: 'smooth_long', label: '1-4 长融' },
+    { value: 'smooth', label: '1-1 2.4s淡出' },
+    { value: 'smooth_short', label: '1-2 1.4s淡出' },
+    { value: 'smooth_natural', label: '1-3 0.7s淡出' },
+    { value: 'smooth_long', label: '1-4 12s叠合' },
   ],
   beat: [
-    { value: 'beat', label: '2-1 贴拍' },
-    { value: 'beat_quick', label: '2-2 快接' },
-    { value: 'beat_phrase', label: '2-3 乐句长混' },
-    { value: 'beat_phrase_quick', label: '2-4 乐句快接' },
+    { value: 'beat', label: '2-1 8s拍点叠合' },
+    { value: 'beat_quick', label: '2-2 3s拍点叠合' },
+    { value: 'beat_phrase', label: '2-3 8s乐句叠合' },
+    { value: 'beat_phrase_quick', label: '2-4 3s强拍叠合' },
   ],
   filter: [
-    { value: 'filter', label: '3-1 标准' },
-    { value: 'filter_fast', label: '3-2 快切' },
-    { value: 'filter_light', label: '3-3 轻量长扫' },
+    { value: 'filter', label: '3-1 7.4s扫频→520Hz' },
+    { value: 'filter_fast', label: '3-2 2.4s扫频→700Hz' },
+    { value: 'filter_light', label: '3-3 12s扫频→560Hz' },
   ],
   cut: [
-    { value: 'cut_beat', label: '4-1 直切' },
-    { value: 'cut_sweep', label: '4-2 短扫切' },
+    { value: 'cut_beat', label: '4-1 0.3s直切' },
+    { value: 'cut_sweep', label: '4-2 1.5s扫切→720Hz' },
   ],
 }
 
@@ -65,120 +65,117 @@ const MODE_META: Record<
 > = {
   smooth: {
     family: 'smooth',
-    label: '1-1 标准',
+    label: '1-1 2.4s淡出',
     icon: Blend,
-    summary:
-      '约 2.4 秒平滑收束：当前歌曲先在全频下自然淡出到静音，下一首再从可听起点干声进入；两轨不重叠，保留原曲尾音与结束感。',
-    fits: '更适合：抒情慢歌、流行人声、通用兜底',
-    tags: ['约 2.4 秒收束', '先收束后进入', '不重叠'],
+    summary: '顺序淡出，不重叠：旧曲全频 2.4s 淡出到静音，下一首从 0s 原速进入；不变速、不改音高。',
+    fits: '适合风格：抒情慢歌、流行人声、通用兜底',
+    tags: ['2.4s 全频淡出', '0s 重叠', '不变速'],
   },
   smooth_short: {
     family: 'smooth',
-    label: '1-2 短叠',
+    label: '1-2 1.4s淡出',
     icon: Blend,
-    summary:
-      '约 1.4 秒快速收束：当前歌曲更快淡出到静音后，下一首从可听起点干声进入；不重叠，适合常见流行结构与短前奏。',
-    fits: '更适合：流行热歌、说唱、摇滚、短前奏',
-    tags: ['约 1.4 秒收束', '快速交接', '不重叠'],
+    summary: '顺序淡出，不重叠：旧曲全频 1.4s 淡出到静音，下一首从 0s 原速进入；不变速、不改音高。',
+    fits: '适合风格：流行热歌、说唱、摇滚、短前奏',
+    tags: ['1.4s 全频淡出', '0s 重叠', '不变速'],
   },
   smooth_natural: {
     family: 'smooth',
-    label: '1-3 自然',
+    label: '1-3 0.7s淡出',
     icon: Blend,
     summary:
-      '约 0.7 秒轻微收束：尽量保留当前歌曲尾音、混响与终止式，下一首从可听起点干声进入；两轨不重叠。',
-    fits: '更适合：古典、钢琴/吉他、现场、慢歌',
-    tags: ['约 0.7 秒收束', '保留尾音', '不重叠'],
+      '顺序淡出，不重叠：旧曲全频 0.7s 淡出到静音，尽量保留尾音与混响；下一首从 0s 原速进入，不变速。',
+    fits: '适合风格：古典、钢琴/吉他、现场、慢歌',
+    tags: ['0.7s 全频淡出', '0s 重叠', '不变速'],
   },
   smooth_long: {
     family: 'smooth',
-    label: '1-4 长融',
+    label: '1-4 12s叠合',
     icon: Blend,
     summary:
-      '拍点/乐句对齐的约 12 秒等功率长融：当前曲在曲尾目标点附近的小节/拍点开始淡出，下一首从乐句/拍点进入，不改变速度与音高；曲速差导致拍点相位漂移超限时按安全窗口收紧，仍不足则降级强拍快接，保持连续不静默。',
-    fits: '更适合：节奏接近的流行、电子、氛围、长时间混音',
-    tags: ['约 12 秒重叠', '拍点/乐句对齐', '不变速'],
+      '12s 等功率叠合，拍点/乐句对齐；可锁调时 B 按 ±6% 内倍率对齐 A 拍速（变速不改音高），不足 3s 降级 2-2。',
+    fits: '适合风格：节奏接近的流行、电子、氛围、长时间混音',
+    tags: ['12s 等功率叠合', '锁调 ±6%', '不足3s降级 2-2'],
   },
   beat: {
     family: 'beat',
-    label: '2-1 贴拍',
+    label: '2-1 8s拍点叠合',
     icon: Activity,
     summary:
-      '分析两首歌的拍点，在当前歌曲拍点把下一首对齐切入并约 8 秒重叠，不改变速度与音高；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲拍点不可靠时回退标准柔滑。',
-    fits: '更适合：节奏稳定的流行、R&B、舞曲',
-    tags: ['约 8 秒重叠', '拍点对齐', '不变速'],
+      '目标 8s 等功率叠合，不变速：A 拍点切出，B 对齐拍点进入；A 无可靠拍点回退 1-1 2.4s淡出。',
+    fits: '适合风格：节奏稳定的流行、R&B、舞曲',
+    tags: ['目标 8s 重叠', '拍点对齐', '不变速'],
   },
   beat_quick: {
     family: 'beat',
-    label: '2-2 快接',
+    label: '2-2 3s拍点叠合',
     icon: Activity,
     summary:
-      '在当前歌曲拍点把下一首对齐切入，约 3 秒内完成交接，不改变速度与音高；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲找不到可靠拍点时回退短叠。',
-    fits: '更适合：流行、说唱、摇滚、强节奏热歌',
-    tags: ['约 3 秒重叠', '拍点对齐', '不变速'],
+      '目标 3s 等功率叠合，不变速：A 拍点切出，B 对齐拍点进入；A 无可靠拍点回退 1-2 1.4s淡出。',
+    fits: '适合风格：流行、说唱、摇滚、强节奏热歌',
+    tags: ['目标 3s 重叠', '拍点对齐', '不变速'],
   },
   beat_phrase: {
     family: 'beat',
-    label: '2-3 乐句长混',
+    label: '2-3 8s乐句叠合',
     icon: Activity,
     summary:
-      '分析两首歌的速度与四小节乐句边界：当前歌曲在曲尾最后一个乐句边界开始淡出，下一首从自身乐句起点进入，约 8 秒重叠、不变速；乐句分析置信不足时回退标准柔滑。',
-    fits: '更适合：流行、摇滚、电子、结构清晰的歌曲',
-    tags: ['约 8 秒重叠', '乐句对齐', '不变速'],
+      '目标 8s 等功率叠合，不变速：A 在曲尾最后四小节乐句边界起淡出，B 从乐句起点进入；不可靠回退 1-1 2.4s淡出。',
+    fits: '适合风格：流行、摇滚、电子、结构清晰的歌曲',
+    tags: ['目标 8s 重叠', '4小节乐句对齐', '不变速'],
   },
   beat_phrase_quick: {
     family: 'beat',
-    label: '2-4 乐句快接',
+    label: '2-4 3s强拍叠合',
     icon: Activity,
     summary:
-      '在当前歌曲曲尾强拍切入，下一首对齐自身强拍进入，约 3 秒重叠、不变速；小节强拍置信不足时回退短叠。',
-    fits: '更适合：流行、说唱、摇滚、快节奏热歌',
-    tags: ['约 3 秒重叠', '小节对齐', '不变速'],
+      '目标 3s 等功率叠合，不变速：A 在曲尾强拍切出，B 对齐自身强拍进入；不可靠回退 1-2 1.4s淡出。',
+    fits: '适合风格：流行、说唱、摇滚、快节奏热歌',
+    tags: ['目标 3s 重叠', '小节强拍对齐', '不变速'],
   },
   filter: {
     family: 'filter',
-    label: '3-1 标准',
+    label: '3-1 7.4s扫频→520Hz',
     icon: SlidersHorizontal,
     summary:
-      '当前歌曲尾段先用低通滤波收紧，在低通中淡出旧曲后再从下一首强起拍处用干声进入，避免旧曲突然恢复全频。',
-    fits: '更适合：电音、舞曲、高能量、摇滚',
-    tags: ['低通扫频', '低通淡出', '强起拍切入'],
+      '总约 7.4s：旧曲 20kHz→520Hz 扫频约 6s，再低通淡出约 1.4s（共振 0.08→0.32）；末段约 0.5s 与 B 强起拍短重叠淡入。',
+    fits: '适合风格：电音、舞曲、高能量、摇滚',
+    tags: ['7.4s = 6s扫频 + 1.4s淡出', '低通终点 520Hz', '末段0.5s短重叠'],
   },
   filter_fast: {
     family: 'filter',
-    label: '3-2 快切',
+    label: '3-2 2.4s扫频→700Hz',
     icon: SlidersHorizontal,
     summary:
-      '约 2.4 秒快速低通扫频并在低通中淡出旧曲，再从下一首强起拍处用干声进入，减轻切换存在感，同时保留清晰的段落边界。',
-    fits: '更适合：流行、说唱、摇滚、快歌',
-    tags: ['约 2.4 秒交接', '快速低通扫频', '低通淡出'],
+      '总约 2.4s：旧曲 20kHz→700Hz 扫频约 1.6s，再低通淡出约 0.8s（共振 0.08→0.36）；末段约 0.4s 与 B 强起拍短重叠。',
+    fits: '适合风格：流行、说唱、摇滚、快歌',
+    tags: ['2.4s = 1.6s扫频 + 0.8s淡出', '低通终点 700Hz', '末段0.4s短重叠'],
   },
   filter_light: {
     family: 'filter',
-    label: '3-3 轻量长扫',
+    label: '3-3 12s扫频→560Hz',
     icon: SlidersHorizontal,
     summary:
-      '约 12 秒轻量低通长扫：以更浅的截止频率与更低的共振缓慢收紧旧歌，在低通中淡出后再从下一首强起拍处用干声进入。',
-    fits: '更适合：抒情慢歌、氛围、流行、摇滚',
-    tags: ['约 12 秒长扫', '轻量共振', '低通淡出'],
+      '总 12s：旧曲 20kHz→560Hz 浅扫频约 9.6s（共振 0.06→0.30），再低通淡出约 2.4s；末段约 0.5s 与 B 强起拍短重叠。',
+    fits: '适合风格：抒情慢歌、氛围、流行、摇滚',
+    tags: ['12s = 9.6s扫频 + 2.4s淡出', '低通终点 560Hz', '末段0.5s短重叠'],
   },
   cut_beat: {
     family: 'cut',
-    label: '4-1 直切',
+    label: '4-1 0.3s直切',
     icon: Scissors,
-    summary:
-      '在当前歌曲拍点用约 0.3 秒极短交叉直接切到下一首；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲找不到可靠拍点时自动回退短叠。',
-    fits: '更适合：说唱、流行、摇滚、EDM Drop',
-    tags: ['约 0.3 秒交叉', '拍点直切', '最少重叠'],
+    summary: '拍点处 0.3s 极短等功率交叉切入 B；B 对齐拍点；A 无可靠拍点回退 1-2 1.4s淡出。',
+    fits: '适合风格：说唱、流行、摇滚、EDM Drop',
+    tags: ['0.3s 交叉', '拍点对齐', '最少重叠'],
   },
   cut_sweep: {
     family: 'cut',
-    label: '4-2 短扫切',
+    label: '4-2 1.5s扫切→720Hz',
     icon: Scissors,
     summary:
-      '在曲尾拍点前约 1.5 秒做短低通扫频并在低通中淡出旧曲，正好在拍点处以干声切入下一首；下一首有可靠节拍时对齐其拍点；当前曲拍点不可靠时回退曲尾短扫。',
-    fits: '更适合：电音、舞曲、说唱、Drop 前切换',
-    tags: ['约 1.5 秒短扫', '拍点切入', '低通淡出'],
+      '拍点前总约 1.5s：旧曲 20kHz→720Hz 扫频约 1.2s（共振 0.08→0.32），再 0.3s 淡出；拍点处 B 以 0s 重叠干声切入。',
+    fits: '适合风格：电音、舞曲、说唱、Drop 前切换',
+    tags: ['1.5s = 1.2s扫频 + 0.3s淡出', '低通终点 720Hz', '0s 重叠'],
   },
 }
 
@@ -251,13 +248,13 @@ export default function AutoMixSettingsCard({
           </span>
         </h3>
         <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-          切歌时让当前歌曲与下一首重叠过渡。选择过渡家族与细分档位，或关闭恢复普通换歌。
+          切歌时让当前歌曲与下一首重叠或淡出过渡。档位名直接写时长、手法和关键频率；适合风格放在说明里，方便测试时快速对比。
         </p>
 
         <div className="mt-4 space-y-3">
           <SettingRow
             title="过渡家族"
-            description="不同家族使用不同的过渡手法；任意音乐均可使用，下方标注更适合的类型"
+            description="按手法分组：淡出/叠合、拍点/乐句、低通扫频、直切/扫切"
           >
             <div
               role="group"
@@ -312,7 +309,7 @@ export default function AutoMixSettingsCard({
           {activeFamily && (
             <SettingRow
               title="细分档位"
-              description="同一家族下的时长与力度细分；所有档位共用安全兜底，自动处理静音与节拍异常"
+              description="同一手法下的时长与频率细分；所有档位共用安全兜底，异常时自动收紧或回退"
             >
               <div
                 role="group"
@@ -364,20 +361,20 @@ export default function AutoMixSettingsCard({
                   <div className="text-sm font-medium text-white">
                     {FAMILY_LABELS[activeMeta.family]} · {activeMeta.label}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">{activeMeta.summary}</p>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
-                    {activeMeta.fits}
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  <div className="mt-2 flex flex-wrap gap-1.5">
                     {activeMeta.tags.map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-full border border-[color:var(--hairline)] bg-white/[0.03] px-2.5 py-1 text-[11px] text-zinc-300"
+                        className="rounded-full border border-[color:var(--hairline)] bg-white/[0.06] px-2.5 py-1 text-xs font-medium text-zinc-200"
                       >
                         {tag}
                       </span>
                     ))}
                   </div>
+                  <p className="mt-2 text-[13px] leading-relaxed text-zinc-300">
+                    {activeMeta.summary}
+                  </p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">{activeMeta.fits}</p>
                 </div>
               </div>
             </div>
