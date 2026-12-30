@@ -220,8 +220,9 @@
   cursor: pointer;
   -webkit-app-region: no-drag;
   /* 播放时保持原尺寸，暂停时常驻缩到 0.86。
-     放大/缩小只走单次阻尼弹簧缓动（linear()），悬停和按压用独立 scale 属性叠加，
-     不再使用多段过冲 keyframes，避免大封面上出现生硬的来回弹跳。 */
+     放大/缩小只走单次阻尼弹簧缓动（linear()）；悬停放大用独立 scale 属性叠加。
+     点击封面不再叠加 :active 的缩放回弹，避免按压反馈与播放/暂停弹簧叠加成
+     「松手先放大一下再缩小」的冲突；点击瞬间只由 transform 弹簧接管。 */
   --apple-cover-spring: linear(
     0,
     0.0523,
@@ -264,14 +265,6 @@
     transform 540ms var(--apple-cover-spring),
     scale 300ms var(--md-ease-gravity),
     box-shadow 360ms var(--md-ease-gravity);
-}
-
-.lyrics-apple-cover:active {
-  scale: 0.988;
-  transition:
-    transform 540ms var(--apple-cover-spring),
-    scale 110ms var(--md-ease-gravity),
-    box-shadow 110ms var(--md-ease-gravity);
 }
 
 .lyrics-apple-root[data-lyrics-playing='true'] .lyrics-apple-cover {
