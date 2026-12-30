@@ -13,6 +13,7 @@ import NativeGlassOverlaySync from './components/NativeGlassOverlaySync'
 import MacFullscreenExitHint from './components/MacFullscreenExitHint'
 import MainBackground from './components/MainBackground'
 import ContextMenuHoverHint from './components/ContextMenuHoverHint'
+import DropImportOverlay from './components/DropImportOverlay'
 import LikedView from './views/LikedView'
 import {
   LocalView,
@@ -391,16 +392,8 @@ function AppContent() {
           <GlobalCommandPalette open={showCommandPalette} onClose={handleCloseCommandPalette} />
         </Suspense>
 
-        {osDragActive && (
-          <div className="pointer-events-none fixed inset-3 z-[200] flex items-center justify-center rounded-[24px] border-2 border-dashed border-white/50 bg-[var(--scrim)]">
-            <div className="theme-overlay rounded-[20px] border border-[color:var(--hairline)] bg-[var(--surface-2)] px-6 py-4 text-center shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]">
-              <p className="text-[15px] font-semibold text-white">松开导入到曲库</p>
-              <p className="mt-1 text-[12px] text-zinc-400">
-                歌曲不在主目录时会自动把所在文件夹添加为副文件夹
-              </p>
-            </div>
-          </div>
-        )}
+        {/* 拖入遮罩：出入场由 DropImportOverlay 内部的 presence 驱动，避免松手瞬间硬切 */}
+        <DropImportOverlay active={osDragActive} />
 
         <Toaster
           position="bottom-right"

@@ -864,6 +864,69 @@ html.low-performance .grid-card-remove-ghost-inner {
   animation: none;
 }
 
+/* 文件拖入导入遮罩：拖入 150ms 淡入 + 中心卡片轻抬，离开/松手保留 120ms closing 淡出 */
+@keyframes drop-import-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drop-import-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes drop-import-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drop-import-card-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.drop-import-overlay {
+  animation: drop-import-overlay-in 150ms ease-out both;
+}
+
+.drop-import-overlay .drop-import-overlay-card {
+  animation: drop-import-card-in 160ms var(--md-ease-gravity) both;
+  transform-origin: center;
+}
+
+.drop-import-overlay[data-state='closing'] {
+  animation: drop-import-overlay-out 120ms ease-in both;
+}
+
+.drop-import-overlay[data-state='closing'] .drop-import-overlay-card {
+  animation: drop-import-card-out 120ms ease-in both;
+}
+
+html.low-performance .drop-import-overlay,
+html.low-performance .drop-import-overlay .drop-import-overlay-card {
+  animation: none;
+}
+
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
    避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
    主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
@@ -918,6 +981,8 @@ html.low-performance .grid-card-remove-ghost-inner {
   .play-mode-icon-layer,
   .song-row-remove-ghost-inner,
   .grid-card-remove-ghost-inner,
+  .drop-import-overlay,
+  .drop-import-overlay-card,
   .overlay-dialog-scrim-in,
   .overlay-dialog-in {
     animation: none !important;
