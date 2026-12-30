@@ -1,8 +1,6 @@
 //! 按路径子集强制刷新歌曲元数据（界面内「刷新」）：不遍历文件夹、不做 mtime 增量
 //! 跳过，也不清理库中记录；只对给定路径重新提取标签/封面并重新统计歌词。
 
-#![cfg_attr(feature = "aura-beta", allow(dead_code))]
-
 use crate::constants::{
     is_encrypted_extension, is_library_audio_extension, is_unsupported_audio_extension,
 };
