@@ -1,5 +1,5 @@
 import { Heart, Music, EyeOff, Settings, History, Disc3, MicVocal, ListMusic } from 'lucide-react'
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import type { ViewType } from '../types'
 import { APP_CONFIG, APP_DISPLAY_VERSION } from '../config'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
@@ -70,9 +70,15 @@ const NavItem = memo(function NavItem({
   tooltipSide,
   tabIndex,
 }: NavItemProps) {
+  // 每次点击（包括重复点当前项）递增，让图标重挂一次以重播落定回弹，不改变按钮或布局
+  const [clickPulse, setClickPulse] = useState(0)
+  const handleClick = useCallback(() => {
+    setClickPulse((seq) => seq + 1)
+    onClick()
+  }, [onClick])
   const button = (
     <button
-      onClick={onClick}
+      onClick={handleClick}
       onPointerEnter={onPrefetch}
       onFocus={onPrefetch}
       tabIndex={tabIndex}
@@ -99,8 +105,10 @@ const NavItem = memo(function NavItem({
       aria-current={active ? 'page' : undefined}
     >
       <span
+        key={clickPulse}
         className={cn(
           'sidebar-nav-icon relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
+          clickPulse > 0 && 'sidebar-nav-icon-click',
           // 激活项整块保持主题色（与按钮底色一致），不再在图标后面垫一层深色圆底
           active ? 'bg-transparent' : 'text-zinc-500 group-hover:text-zinc-200'
         )}

@@ -57,10 +57,13 @@ describe('Sidebar', () => {
     expect(nav.querySelector('[data-nav-group], .sidebar-nav-group')).toBeNull()
   })
 
-  it('点击专辑应该调用 onViewChange', () => {
+  it('点击专辑应该调用 onViewChange，并触发图标落定回弹', () => {
     render(<Sidebar {...defaultProps} />)
-    fireEvent.click(screen.getByRole('button', { name: '专辑' }))
+    const button = screen.getByRole('button', { name: '专辑' })
+    expect(button.querySelector('.sidebar-nav-icon-click')).toBeNull()
+    fireEvent.click(button)
     expect(defaultProps.onViewChange).toHaveBeenCalledWith('albums')
+    expect(button.querySelector('.sidebar-nav-icon-click')).not.toBeNull()
   })
 
   it('点击歌手应该调用 onViewChange', () => {

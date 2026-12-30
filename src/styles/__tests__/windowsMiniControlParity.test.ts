@@ -104,7 +104,7 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     // 不带 dock-hover-scale 的返回键保留独立过渡；带缩放的键由全局工具类提供 scale 过渡
     expect(css).toContain('[data-mini-player-root] .mini-glass-btn:not(.dock-hover-scale) {')
     expect(css).toContain('[data-mini-player-root] .mini-skip-btn:not(.dock-hover-scale) {')
-    expect(utilities).toContain('scale var(--dock-leave-duration) var(--md-ease-gravity),')
+    expect(utilities).toContain('scale var(--dock-leave-duration) var(--dock-leave-ease),')
 
     // 悬停缩放键常驻合成层，避免 WebView2 在 scale 过渡结束时撤层重栅格化导致图标亚像素跳变
     expect(css).toContain('[data-mini-player-root] [data-mini-control].dock-hover-scale {')

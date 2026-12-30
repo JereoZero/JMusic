@@ -48,6 +48,7 @@ import { useFileDropImport } from './hooks/useFileDropImport'
 import { useAppLifecycle } from './hooks/useAppLifecycle'
 import { useStartupWarmup } from './hooks/useStartupWarmup'
 import { useViewNavigation } from './hooks/useViewNavigation'
+import { usePressReleaseFeedback } from './hooks/usePressReleaseFeedback'
 import { useMiniShell } from './hooks/useMiniShell'
 import { useMiniToastGuard } from './hooks/useMiniToastGuard'
 import { useAppHotkeys } from './hooks/useAppHotkeys'
@@ -80,6 +81,9 @@ function AppContent() {
 
   // 启用全局窗口拖动（macOS titleBarStyle=Overlay 模式）
   useDragRegion()
+
+  // 主界面按钮统一在松开时切到短促回弹过渡（悬停离开仍保留慢回落）
+  usePressReleaseFeedback()
 
   // 空白处右键：显示轻量提示，替代空操作 / WebView 原生右键菜单
   useBlankAreaContextHint()
