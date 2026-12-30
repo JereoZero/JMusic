@@ -8,15 +8,15 @@
       "@hooks/*": ["./src/hooks/*"],
       "@utils/*": ["./src/utils/*"],
       "@types/*": ["./src/types/*"],
-      "@edition-profile": ["./src/editions/standard/profile"],
+      "@edition-profile": ["./src/editions/standard/profile.ts"],
       "@edition-mini-menu": ["./src/editions/standard/miniMenu.ts"],
-      "@lyrics-wild": ["./src/editions/standard/lyricsWild"],
-      "@lyrics-apple": ["./src/editions/standard/lyricsApple"],
-      "@agent-settings": ["./src/editions/standard/agentSettings"],
-      "@agent-bridge": ["./src/editions/standard/agentBridge"],
-      "@automix-settings": ["./src/editions/standard/automixSettings"],
-      "@automix-runtime": ["./src/editions/standard/automixRuntime"],
-      "@automix-translations": ["./src/editions/standard/automixTranslations"]
+      "@lyrics-wild": ["./src/editions/standard/lyricsWild.tsx"],
+      "@lyrics-apple": ["./src/editions/standard/lyricsApple.tsx"],
+      "@agent-settings": ["./src/editions/standard/agentSettings.tsx"],
+      "@agent-bridge": ["./src/editions/standard/agentBridge.ts"],
+      "@automix-settings": ["./src/editions/standard/automixSettings.tsx"],
+      "@automix-runtime": ["./src/editions/standard/automixRuntime.ts"],
+      "@automix-translations": ["./src/editions/standard/automixTranslations.ts"]
     }
   },
   "include": ["src"],
