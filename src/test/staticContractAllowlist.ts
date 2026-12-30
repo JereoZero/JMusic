@@ -1,0 +1,76 @@
+/**
+ * 静态契约测试 allowlist 规范与登记表。
+ *
+ * 规则：
+ * 1. 任何读取生产源码（CSS/TS/TSX/配置文本）做字符串/结构断言的测试，
+ *    都必须在 STATIC_CONTRACT_ALLOWLIST 登记后才能长期保留；
+ * 2. 每条必须写明 testFile、sources、owner、reviewBy（YYYY-MM-DD）和 rationale；
+ * 3. 新增静态契约测试不得绕过登记；1A 本批只落基础设施与规范，
+ *    存量测试暂不批量迁移，1B 映射表经 9号确认后逐项登记。
+ */
+
+export interface StaticContractAllowlistEntry {
+  /** 静态契约测试文件（仓库相对路径） */
+  testFile: string
+  /** 被测试读取的生产源码（仓库相对路径） */
+  sources: string[]
+  /** 领域负责人（如：1号（组件）、2号（视觉2）） */
+  owner: string
+  /** 复核期限（YYYY-MM-DD）；到期前由 owner 转换或向 9号申请续期 */
+  reviewBy: string
+  /** 保留该源码断言的契约理由与转换计划 */
+  rationale: string
+}
+
+/**
+ * 初始登记表为空：1A 不动存量静态契约测试；1B 经 9号确认映射后再逐条登记。
+ */
+export const STATIC_CONTRACT_ALLOWLIST: readonly StaticContractAllowlistEntry[] = []
+
+const REPO_PATH_PATTERN = /^(?:src|scripts|src-tauri)\//
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+/** 校验登记项（返回问题列表，空数组表示通过）；供 1B 落地及后续门禁复用。 */
+export function validateStaticContractAllowlist(
+  entries: readonly StaticContractAllowlistEntry[],
+  today = new Date()
+): string[] {
+  const problems: string[] = []
+  const seen = new Set<string>()
+  const todayIso = today.toISOString().slice(0, 10)
+
+  for (const [index, entry] of entries.entries()) {
+    const label = `allowlist[${index}] ${entry.testFile || '<empty>'}`
+    if (!entry.testFile || !REPO_PATH_PATTERN.test(entry.testFile)) {
+      problems.push(`${label}: testFile 必须是仓库内 src/scripts/src-tauri 相对路径`)
+    }
+    if (!entry.testFile.includes('__tests__/') && !entry.testFile.includes('.test.')) {
+      problems.push(`${label}: testFile 必须指向测试文件`)
+    }
+    if (!Array.isArray(entry.sources) || entry.sources.length === 0) {
+      problems.push(`${label}: sources 不能为空`)
+    } else {
+      for (const source of entry.sources) {
+        if (!REPO_PATH_PATTERN.test(source)) {
+          problems.push(`${label}: source 路径无效: ${source}`)
+        }
+      }
+    }
+    if (!entry.owner || entry.owner.trim() === '') {
+      problems.push(`${label}: owner 不能为空`)
+    }
+    if (!DATE_PATTERN.test(entry.reviewBy)) {
+      problems.push(`${label}: reviewBy 必须是 YYYY-MM-DD`)
+    } else if (entry.reviewBy < todayIso) {
+      problems.push(`${label}: 已超过复核期限 ${entry.reviewBy}`)
+    }
+    if (!entry.rationale || entry.rationale.trim() === '') {
+      problems.push(`${label}: rationale 不能为空`)
+    }
+    const key = `${entry.testFile}\n${entry.sources.join('\n')}`
+    if (seen.has(key)) problems.push(`${label}: 重复登记`)
+    seen.add(key)
+  }
+
+  return problems
+}
