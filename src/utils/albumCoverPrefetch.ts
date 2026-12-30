@@ -1,4 +1,4 @@
-import { prefetchCovers } from '../hooks/useSongCover'
+import { prefetchCovers } from './songCoverCache'
 import { albumKeyOfSong } from './albums'
 import type { Artist } from './artists'
 import { resolveAlbumCoverPath, type AlbumCoverTarget } from './albumCoverCache'

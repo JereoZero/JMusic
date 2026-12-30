@@ -323,17 +323,24 @@ Tauri 的 macOS 与 Windows 安装包需要在对应系统上分别构建。当�
 npm run dev           # 前端开发
 npm run typecheck     # 类型检查（标准版）
 npm run typecheck:pro # 类型检查（Pro 版）
+npm run typecheck:all # 三版类型检查（标准 / Pro / Aura）
 npm test              # 单次运行全部 Vitest 测试
 npm run test:watch    # 交互式监听测试
 npm run test:pro      # 以 Pro 模式运行 Vitest
+npm run test:aura     # 以 Aura 模式运行 Vitest
+npm run test:all      # 依次运行标准 / Pro / Aura 三版测试
 npm run lint          # 代码检查
 npm run format:check  # Prettier 格式检查
 npm run check         # 标准版：typecheck + lint + format:check + 测试
 npm run check:pro     # Pro 版：typecheck + 测试（在 check 后运行，或直接 check:both）
-npm run check:both    # 双版完整检查，共享 lint/format 只跑一次
+npm run check:aura    # Aura 版：typecheck + 测试
+npm run check:both    # 标准 + Pro 双版完整检查，共享 lint/format 只跑一次
+npm run check:frontend # 标准 / Pro / Aura 三版前端完整检查
+npm run check:arch    # 前端生产代码运行时循环依赖检查
 npm run check:rust    # Rust fmt / clippy / 测试
+npm run check:rust:all # Rust 三版（标准 / Pro / Aura）fmt / clippy / 测试
 npm run gen:types     # 从 Rust 重新生成 TypeScript 类型
-npm run check:all     # 前端 + 工作流 + Rust 全量检查
+npm run check:all     # 三版前端 + 架构边界 + 工作流 + Rust 全量检查
 ```
 
 ## 📝 版本历史

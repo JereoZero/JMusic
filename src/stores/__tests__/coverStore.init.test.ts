@@ -21,8 +21,9 @@ vi.mock('../../utils/coverColors', async () => {
   return { ...actual, extractColors: extractColorsSpy }
 })
 
-vi.mock('../playerStore', async () => {
-  const actual = await vi.importActual<typeof import('../playerStore')>('../playerStore')
+vi.mock('../playerSystemMedia', async () => {
+  const actual =
+    await vi.importActual<typeof import('../playerSystemMedia')>('../playerSystemMedia')
   return { ...actual, setSystemMediaArtwork: systemArtworkSpy }
 })
 

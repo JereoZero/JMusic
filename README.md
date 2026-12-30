@@ -286,17 +286,24 @@ Tauri installers must be built on their target OS. The current GitHub Actions wo
 npm run dev           # Frontend development
 npm run typecheck     # Type checking (standard edition)
 npm run typecheck:pro # Type checking (Pro edition)
+npm run typecheck:all # Type checking (standard / Pro / Aura)
 npm test              # Run the Vitest suite once
 npm run test:watch    # Run tests in watch mode
 npm run test:pro      # Run the Vitest suite in Pro mode
+npm run test:aura     # Run the Vitest suite in Aura mode
+npm run test:all      # Run standard / Pro / Aura test suites in sequence
 npm run lint          # Linting
 npm run format:check  # Prettier check
 npm run check         # Standard: typecheck + lint + format:check + tests
 npm run check:pro     # Pro: typecheck + tests (run after check, or use check:both)
-npm run check:both    # Both editions; shared lint/format checks run once
+npm run check:aura    # Aura: typecheck + tests
+npm run check:both    # Standard + Pro; shared lint/format checks run once
+npm run check:frontend # Full frontend checks for standard / Pro / Aura
+npm run check:arch    # Runtime circular-dependency check for production frontend code
 npm run check:rust    # Rust fmt / clippy / tests
+npm run check:rust:all # Rust fmt / clippy / tests for standard / Pro / Aura
 npm run gen:types     # Regenerate TypeScript types from Rust
-npm run check:all     # Frontend + workflow + Rust checks
+npm run check:all     # All three frontend editions + architecture + workflow + Rust checks
 ```
 
 ## 🛠️ Built With

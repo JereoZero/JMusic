@@ -18,8 +18,9 @@ import type { Song } from '../../types'
 const systemArtworkSpy = vi.hoisted(() => vi.fn())
 const extractColorsSpy = vi.hoisted(() => vi.fn())
 
-vi.mock('../playerStore', async () => {
-  const actual = await vi.importActual<typeof import('../playerStore')>('../playerStore')
+vi.mock('../playerSystemMedia', async () => {
+  const actual =
+    await vi.importActual<typeof import('../playerSystemMedia')>('../playerSystemMedia')
   return { ...actual, setSystemMediaArtwork: systemArtworkSpy }
 })
 

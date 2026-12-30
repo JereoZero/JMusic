@@ -14,7 +14,7 @@ import {
 } from './coverStore'
 import { refreshLyricsCache } from '../utils/lyricsCache'
 import { syncLyricOffsetsWithLibrary } from '../hooks/useLyricOffset'
-import { clearArtistAvatarCache } from '../hooks/useArtistAvatar'
+import { clearArtistAvatarCache } from '../utils/artistAvatarCache'
 import {
   buildRefreshAllFeedback,
   buildRefreshEmptyFeedback,

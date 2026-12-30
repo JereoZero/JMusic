@@ -64,23 +64,27 @@ jobs:
             exit 1
           fi
 
-      - name: Lint
-        run: npm run lint
+      - name: Frontend checks (standard / Pro / Aura)
+        run: npm run check:frontend
 
-      - name: Format check
-        run: npm run format:check
+      - name: Architecture boundary check
+        run: npm run check:arch
 
-      - name: Type check (standard and Pro)
-        run: npm run typecheck && npm run typecheck:pro
-
-      - name: Frontend tests
-        run: npx vitest run
-
-      - name: Rust checks (fmt, clippy, tests)
+      - name: Rust checks (PR: standard + Pro/Aura compile check)
+        if: github.event_name == 'pull_request'
         env:
-          # check-rust.sh 默认离线运行以便本地/预检；CI 首次拉依赖需允许联网
+          # check-rust.mjs 默认离线运行以便本地/预检；CI 首次拉依赖需允许联网
           CARGO_NET_OFFLINE: 'false'
-        run: npm run check:rust
+        run: |
+          npm run check:rust
+          cargo check --manifest-path src-tauri/Cargo.toml --all-targets --features pro-formats
+          cargo check --manifest-path src-tauri/Cargo.toml --all-targets --features aura-beta
+
+      - name: Rust checks (all three editions)
+        if: github.event_name != 'pull_request'
+        env:
+          CARGO_NET_OFFLINE: 'false'
+        run: npm run check:rust:all
 
   # ===== 构建：仅 tag push 触发，依赖 CI 通过 =====
   build:

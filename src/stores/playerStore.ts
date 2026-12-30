@@ -24,6 +24,7 @@ import {
   initMediaSession as initSystemMediaSession,
   updateMediaSession as updateSystemMediaSession,
 } from './playerSystemMedia'
+import { bindCoverPlayerStore } from './coverPlayerBridge'
 import * as playerSession from './playerSession'
 
 // S5-18：系统媒体叶子模块抽离，保留同名 re-export 兼容既有调用方
@@ -223,6 +224,21 @@ bindSystemMediaStore({
   playPrev: () => usePlayerStore.getState().playPrev(),
   playNext: () => usePlayerStore.getState().playNext(),
   seek: (time) => usePlayerStore.getState().seek(time),
+})
+
+// 注入封面 store 所需的当前歌曲读取与切歌订阅，消除 coverStore → playerStore 的运行时环
+bindCoverPlayerStore({
+  getCurrentSong: () => usePlayerStore.getState().currentSong,
+  subscribeCurrentSongPath: (listener) => {
+    let lastPath = usePlayerStore.getState().currentSong?.path ?? null
+    return usePlayerStore.subscribe((state) => {
+      const newPath = state.currentSong?.path ?? null
+      if (newPath !== lastPath) {
+        lastPath = newPath
+        listener(newPath)
+      }
+    })
+  },
 })
 
 // 注册队列编辑变更监听（模块加载一次）：删除 / 重排 / 清空 / 插入 / 洗牌 / 切模式时
