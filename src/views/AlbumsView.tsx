@@ -89,6 +89,7 @@ export default function AlbumsView() {
       onSelectRailArtist={browse.handleSelectRailArtist}
       renderArtistRailCover={browse.renderArtistRailCover}
       selectedArtistCoverSongPath={browse.selectedArtistCoverSongPath}
+      customCoverSongOf={browse.customCoverSongOf}
       onOpenArtistContextMenu={menus.openArtistMenu}
       railSearchQuery={browse.railSearchQuery}
       likedPaths={browse.likedPaths}

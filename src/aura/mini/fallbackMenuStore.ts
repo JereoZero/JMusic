@@ -16,16 +16,10 @@ interface AuraFallbackMenuStore {
   menu: AuraFallbackMenuState | null
   open: (menu: AuraFallbackMenuState) => void
   close: () => void
-  propertiesSong: Song | null
-  openProperties: (song: Song) => void
-  closeProperties: () => void
 }
 
 export const useAuraFallbackMenuStore = create<AuraFallbackMenuStore>((set) => ({
   menu: null,
-  propertiesSong: null,
   open: (menu) => set({ menu }),
   close: () => set({ menu: null }),
-  openProperties: (song) => set({ propertiesSong: song, menu: null }),
-  closeProperties: () => set({ propertiesSong: null }),
 }))

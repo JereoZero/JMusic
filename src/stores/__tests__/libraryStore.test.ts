@@ -7,6 +7,12 @@ import {
 import type { Song } from '../../types'
 import { InvokeTimeoutError } from '../../api/modules/types'
 import { toast } from 'sonner'
+import { EDITION_PROFILE } from '@edition-profile'
+
+// 极简入口（Aura）不请求主界面专用的格式能力表与歌手封面映射。
+const HAS_MAIN_INTERFACE = EDITION_PROFILE.capabilities.mainInterface
+const itMainInterface = HAS_MAIN_INTERFACE ? it : it.skip
+const itWithoutMainInterface = HAS_MAIN_INTERFACE ? it.skip : it
 
 // mock 底层 invoke，使 invokeApi 在 jsdom 环境下可被追踪
 vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
@@ -149,7 +155,7 @@ describe('libraryStore', () => {
       expect(supported.has('wma')).toBe(false)
     })
 
-    it('fetchSupportedFormats 同步后端能力并规范化扩展名', async () => {
+    itMainInterface('fetchSupportedFormats 同步后端能力并规范化扩展名', async () => {
       const { invoke } = await import('@tauri-apps/api/core')
       vi.mocked(invoke).mockImplementation(async (cmd: string) => {
         if (cmd === 'get_audio_format_capabilities') {
@@ -189,7 +195,7 @@ describe('libraryStore', () => {
       expect(supported.has('')).toBe(false)
     })
 
-    it('能力查询失败时保留静态兜底集合且不弹错', async () => {
+    itMainInterface('能力查询失败时保留静态兜底集合且不弹错', async () => {
       const { invoke } = await import('@tauri-apps/api/core')
       vi.mocked(invoke).mockRejectedValueOnce(new Error('ipc down'))
       const { useLibraryStore } = await import('../libraryStore')
@@ -201,6 +207,22 @@ describe('libraryStore', () => {
       expect(supported.has('oga')).toBe(true)
       expect(supported.has('wma')).toBe(false)
       expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+    })
+
+    itWithoutMainInterface('极简入口不请求格式能力与歌手封面映射，保留静态兜底', async () => {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const invokeMock = vi.mocked(invoke)
+      invokeMock.mockResolvedValue({ success: true, data: null } as never)
+
+      const { useLibraryStore } = await import('../libraryStore')
+      await useLibraryStore.getState().fetchSupportedFormats()
+      await useLibraryStore.getState().fetchArtistCovers()
+
+      expect(invokeMock).not.toHaveBeenCalled()
+      const state = useLibraryStore.getState()
+      expect(state.supportedFormats.has('oga')).toBe(true)
+      expect(state.supportedFormats.has('wma')).toBe(false)
+      expect(state.artistCovers).toEqual({})
     })
 
     it('应该能够设置 isLoading', async () => {
@@ -493,7 +515,7 @@ describe('libraryStore · 歌手自定义封面', () => {
     vi.restoreAllMocks()
   })
 
-  it('fetchArtistCovers 拉取映射，失败时静默保留旧值', async () => {
+  itMainInterface('fetchArtistCovers 拉取映射，失败时静默保留旧值', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const invokeMock = vi.mocked(invoke)
     invokeMock.mockResolvedValueOnce({
@@ -1234,7 +1256,7 @@ describe('libraryStore · 写超时未知与启动并行读取（S5-10 / S5-15�
     expect(toast.error).not.toHaveBeenCalled()
   })
 
-  it('fetchPlayCounts 并行请求播放次数与最近播放时间，不互相等待', async () => {
+  itMainInterface('fetchPlayCounts 并行请求播放次数与最近播放时间，不互相等待', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const invokeMock = vi.mocked(invoke)
     let resolveCounts!: (value: unknown) => void
@@ -1266,7 +1288,7 @@ describe('libraryStore · 写超时未知与启动并行读取（S5-10 / S5-15�
     expect(useLibraryStore.getState().lastPlayedAt.get('/music/a.mp3')).toBe(12345)
   })
 
-  it('最近播放时间接口失败不影响播放次数提交，并保留已有最近播放时间', async () => {
+  itMainInterface('最近播放时间接口失败不影响播放次数提交，并保留已有最近播放时间', async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     const invokeMock = vi.mocked(invoke)
     invokeMock.mockImplementation(async (cmd: string) => {
@@ -1279,6 +1301,25 @@ describe('libraryStore · 写超时未知与启动并行读取（S5-10 / S5-15�
     useLibraryStore.setState({ lastPlayedAt: new Map([['/music/old.mp3', 999]]) })
     await useLibraryStore.getState().fetchPlayCounts()
 
+    expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(4)
+    expect(useLibraryStore.getState().lastPlayedAt.get('/music/old.mp3')).toBe(999)
+  })
+
+  itWithoutMainInterface('极简入口只拉取播放次数，不请求最近播放时间', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const invokeMock = vi.mocked(invoke)
+    const commands: string[] = []
+    invokeMock.mockImplementation(async (cmd: string) => {
+      commands.push(cmd)
+      if (cmd === 'get_play_counts') return { success: true, data: { '/music/a.mp3': 4 } } as never
+      return { success: true, data: null } as never
+    })
+
+    const { useLibraryStore } = await import('../libraryStore')
+    useLibraryStore.setState({ lastPlayedAt: new Map([['/music/old.mp3', 999]]) })
+    await useLibraryStore.getState().fetchPlayCounts()
+
+    expect(commands).toEqual(['get_play_counts'])
     expect(useLibraryStore.getState().playCounts.get('/music/a.mp3')).toBe(4)
     expect(useLibraryStore.getState().lastPlayedAt.get('/music/old.mp3')).toBe(999)
   })

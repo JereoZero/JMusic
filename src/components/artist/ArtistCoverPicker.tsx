@@ -7,13 +7,20 @@ import { useInView } from '../../hooks/useInView'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../../config/themes'
 import { buildArtistAlbumCoverRows, type AlbumCoverRow } from '../../utils/artistCovers'
+import { albumKeyOfSong } from '../../utils/albums'
+import { resolveAlbumCoverPath } from '../../utils/albumCoverCache'
 import { cn } from '../../utils/cn'
 import type { Artist } from '../../utils/artists'
+import type { Song } from '../../types'
 
-/** 专辑封面缩略图：进入视口才请求，缺失封面显示扁平占位图标 */
-const CoverThumb = memo(function CoverThumb({ path }: { path: string }) {
+/**
+ * 专辑封面缩略图：进入视口才请求，缺失封面显示扁平占位图标。
+ * 与歌曲列表 / 背景 112px 预热共用专辑代表路径，避免同专辑重复请求。
+ */
+const CoverThumb = memo(function CoverThumb({ song }: { song: Song }) {
   const { ref, inView } = useInView<HTMLDivElement>('160px')
-  const { cover } = useSongCover(path, 'small', inView)
+  const coverPath = resolveAlbumCoverPath(albumKeyOfSong(song), song.path)
+  const { cover } = useSongCover(coverPath, 'small', inView)
 
   return (
     <div
@@ -114,7 +121,7 @@ export default function ArtistCoverPicker({
                 )}
                 style={isCurrent ? { boxShadow: `inset 0 0 0 1px ${primaryColor}` } : undefined}
               >
-                <CoverThumb path={album.coverSong.path} />
+                <CoverThumb song={album.coverSong} />
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-medium text-white truncate">{album.name}</p>
                   <p className="text-[11px] text-zinc-500 truncate">

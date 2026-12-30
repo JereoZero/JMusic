@@ -64,6 +64,7 @@ use automix::{AutoMixControllerContext, AutoMixShared};
 pub use automix::{AutoMixMode, AutoMixPrewarmProgress};
 #[cfg(feature = "pro-formats")]
 pub use automix_producer::{ProducerCandidate, ProducerPick};
+#[cfg(not(feature = "aura-beta"))]
 pub use output::{list_output_devices, OutputDeviceInfo};
 pub use state::{PlaybackState, PlayerState};
 
@@ -1545,6 +1546,7 @@ impl AudioPlayer {
 
     /// 切换音频输出设备（None = 系统默认）。重建 kira AudioManager，并在原来正在播放/暂停时
     /// 从原位置恢复当前曲目。
+    #[cfg_attr(feature = "aura-beta", allow(dead_code))]
     pub async fn set_output_device(&self, device_id: Option<String>) -> Result<(), String> {
         let new_manager = tokio::task::spawn_blocking(move || {
             let device = resolve_output_device(device_id.as_deref())?;

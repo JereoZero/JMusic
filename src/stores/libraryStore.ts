@@ -30,6 +30,11 @@ import {
   snapshotAlbumCoverPaths,
 } from '../utils/coverCacheInvalidation'
 import { albumKeyOfSong } from '../utils/albums'
+import { preloadColdRevealCovers } from '../utils/initialCoverPreload'
+import { EDITION_PROFILE } from '@edition-profile'
+
+// 歌手头像封面映射与格式能力表只服务主界面列表 / 设置页；极简听歌端不请求主界面专用命令。
+const MAIN_INTERFACE_ENABLED = EDITION_PROFILE.capabilities.mainInterface
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
   useOperationLogStore.getState().log(action, detail, error, meta)
@@ -113,10 +118,17 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
   fetchSongs: async () => {
     const opId = ++fetchOpId
+    const isColdReveal = get().songs.length === 0
     set({ isLoading: true, error: null })
     try {
       const songs = await api.getSongs()
       if (opId !== fetchOpId) return // 有更新的请求发出，丢弃过时结果
+      // 冷启动第一次展示曲库：先把首屏可见窗口的封面取回缓存再暴露歌曲，
+      // 避免网格/列表首帧先出占位图，必须等停下或下一帧才补齐。
+      if (isColdReveal && songs.length > 0) {
+        await preloadColdRevealCovers(songs, get().hiddenPaths, get().artistCovers)
+        if (opId !== fetchOpId) return
+      }
       set({ songs })
       // 曲库加载后与资料目录里的歌词偏移侧车同步（外部工具修改 / 首次迁移）
       void syncLyricOffsetsWithLibrary(songs)
@@ -156,15 +168,28 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     try {
       const songs = await api.getSongs()
       if (opId !== fetchOpId) return
-      set({ songs })
-      if (changedCoverPaths && previousAlbumCoverPaths) {
-        const invalidatedPaths = collectScanCoverInvalidationPaths(
-          previousSongs,
-          songs,
-          changedCoverPaths,
-          previousAlbumCoverPaths
-        )
-        if (invalidatedPaths.size > 0) {
+      const isColdReveal = previousSongs.length === 0 && songs.length > 0
+      const invalidatedPaths =
+        changedCoverPaths && previousAlbumCoverPaths
+          ? collectScanCoverInvalidationPaths(
+              previousSongs,
+              songs,
+              changedCoverPaths,
+              previousAlbumCoverPaths
+            )
+          : null
+      if (isColdReveal) {
+        // 冷启动空曲库扫描完成：先失效（若旧缓存有残留）并等首屏窗口封面就绪，
+        // 再一次性暴露歌曲，避免视图先渲染空封面网格后首趟拖动全程缺图。
+        if (invalidatedPaths && invalidatedPaths.size > 0) {
+          invalidateCoverStoreCacheForPaths(invalidatedPaths)
+        }
+        await preloadColdRevealCovers(songs, get().hiddenPaths, get().artistCovers)
+        if (opId !== fetchOpId) return
+        set({ songs })
+      } else {
+        set({ songs })
+        if (invalidatedPaths && invalidatedPaths.size > 0) {
           invalidateCoverStoreCacheForPaths(invalidatedPaths)
         }
       }
@@ -173,7 +198,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       // 启动扫描可能同步了资料目录歌词 / 头像，刷新当前歌词与自定义歌手封面
       refreshLyricsCache()
       // 歌曲删除可能触发 artist_covers 外键级联清理，顺带同步自定义歌手封面
-      void get().fetchArtistCovers()
+      if (MAIN_INTERFACE_ENABLED) void get().fetchArtistCovers()
       reloadCurrentCover()
     } catch (error) {
       if (opId !== fetchOpId) return
@@ -212,6 +237,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   },
 
   fetchSupportedFormats: async () => {
+    if (!MAIN_INTERFACE_ENABLED) return
     // 读取失败（例如极旧的测试 mock / 后端未注册命令）时保持静态兜底集合，不弹提示阻断启动。
     try {
       const capabilities = await api.getAudioFormatCapabilities()
@@ -228,8 +254,9 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     const opId = ++fetchPlayCountsOpId
     try {
       // 两个读取互不依赖：并行发出，避免最近播放时间接口慢时阻塞播放次数展示/启动恢复
+      // 最近播放时间只服务主界面「最近播放」排序；Aura 只保留播放次数用于随机热播。
       const lastPlayedPromise =
-        typeof api.getPlayLastPlayed === 'function'
+        MAIN_INTERFACE_ENABLED && typeof api.getPlayLastPlayed === 'function'
           ? api.getPlayLastPlayed().catch(() => null)
           : Promise.resolve(null)
       const [counts, timestamps] = await Promise.all([api.getPlayCounts(), lastPlayedPromise])
@@ -254,6 +281,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
   },
 
   fetchArtistCovers: async () => {
+    if (!MAIN_INTERFACE_ENABLED) return
     const opId = ++fetchArtistCoversOpId
     try {
       if (typeof api.getArtistCovers !== 'function') return
@@ -338,7 +366,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         api.getPlayCounts(),
       ])
       let lastPlayedRecord: Record<string, number> | null = null
-      if (typeof api.getPlayLastPlayed === 'function') {
+      if (MAIN_INTERFACE_ENABLED && typeof api.getPlayLastPlayed === 'function') {
         try {
           lastPlayedRecord = await api.getPlayLastPlayed()
         } catch {
@@ -346,7 +374,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
         }
       }
       let artistCoverRecord: Record<string, string> | null = null
-      if (typeof api.getArtistCovers === 'function') {
+      if (MAIN_INTERFACE_ENABLED && typeof api.getArtistCovers === 'function') {
         try {
           artistCoverRecord = await api.getArtistCovers()
         } catch {
@@ -489,7 +517,7 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
       }
 
       // 标签里的歌手名变化时同步自定义歌手封面映射（映射里可能引用已不存在的歌手键）
-      void get().fetchArtistCovers()
+      if (MAIN_INTERFACE_ENABLED) void get().fetchArtistCovers()
       reloadCurrentCover()
 
       const feedback = buildRefreshSongPathsFeedback(summary, labels, getLanguage())

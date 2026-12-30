@@ -52,6 +52,7 @@ pub fn version_display_label() -> String {
 
 #[cfg(any(target_os = "windows", test))]
 #[cfg(feature = "aura-beta")]
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub const WINDOWS_RUN_VALUE_NAME: &str = "Aura (Beta)";
 #[cfg(any(target_os = "windows", test))]
 #[cfg(all(feature = "pro-formats", not(feature = "aura-beta")))]
@@ -62,6 +63,7 @@ pub const WINDOWS_RUN_VALUE_NAME: &str = "JlocalMusic";
 
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
 #[cfg(feature = "aura-beta")]
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub const LINUX_AUTOSTART_FILE: &str = "jlocalmusic-aura-beta.desktop";
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
 #[cfg(all(feature = "pro-formats", not(feature = "aura-beta")))]

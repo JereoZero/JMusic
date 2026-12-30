@@ -5,7 +5,8 @@
   "build": {
     "beforeDevCommand": "npm run dev:aura -- --port 5174",
     "beforeBuildCommand": "npm run gen:types && npm run build:aura",
-    "devUrl": "http://localhost:5174"
+    "devUrl": "http://localhost:5174",
+    "frontendDist": "../dist-aura"
   },
   "bundle": {
     "icon": [

@@ -11,7 +11,10 @@ import { applyUiScale } from '../utils/uiScaleBootstrap'
 import { markStartupPhase } from '../utils/startupMetrics'
 import { createErrorHandler } from '../utils/errorHandler'
 import * as api from '../api/modules'
+import { EDITION_PROFILE } from '@edition-profile'
 import type { ScanSummary } from '../types/generated/ScanSummary'
+
+const PREFETCH_MAIN_UI_EXTRAS = EDITION_PROFILE.capabilities.mainInterface
 
 /**
  * App 级生命周期副作用：窗口焦点 / 可见性降载标记、初始曲库与播放器初始化、
@@ -103,15 +106,19 @@ export function useAppLifecycle() {
       // 播放次数、最近播放时间与歌手封面只是列表/头像增强，不能拖慢当前曲恢复。
       const songsLoad = fetchSongs()
       const hiddenLoad = fetchHiddenPaths()
+      // 格式能力表与歌手封面映射只服务主界面列表 / 设置页；极简听歌端不预取这些主界面专用命令。
       const formatLoad =
-        typeof fetchSupportedFormats === 'function' ? fetchSupportedFormats() : Promise.resolve()
+        PREFETCH_MAIN_UI_EXTRAS && typeof fetchSupportedFormats === 'function'
+          ? fetchSupportedFormats()
+          : Promise.resolve()
+      const artistCoversLoad = PREFETCH_MAIN_UI_EXTRAS ? fetchArtistCovers() : Promise.resolve()
       const libraryLoad = Promise.all([
         songsLoad,
         fetchLikedPaths(),
         hiddenLoad,
         formatLoad,
         fetchPlayCounts(),
-        fetchArtistCovers(),
+        artistCoversLoad,
       ])
       const restoreDeps = Promise.all([songsLoad, hiddenLoad])
       // 保留原始 rejection 给 getSongsForRestore，同时避免无人等待时产生 unhandledrejection

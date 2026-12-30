@@ -4,6 +4,8 @@
 //! 增加一层运行时开关，持久化在数据库 `settings` 表，供扫描、路径校验、播放解码、
 //! 元数据提取与转换器来源判断共同读取。
 
+#![cfg_attr(feature = "aura-beta", allow(dead_code))]
+
 use serde::{Deserialize, Serialize};
 use std::sync::{OnceLock, RwLock};
 

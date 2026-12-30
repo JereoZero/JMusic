@@ -262,6 +262,22 @@ describe('加入歌单浮层', () => {
     expect(panel?.className).toContain('min-h-0')
   })
 
+  it('新建歌单表单在浮层高度受限时可滚动，底部操作按钮不会被裁切', async () => {
+    usePlaylistDialogStore.setState({
+      dialog: {
+        kind: 'add',
+        paths: ['/music/a.mp3'],
+        anchor: ANCHOR,
+        startCreating: true,
+      },
+    })
+    render(<PlaylistPickerPopover />)
+    const form = (await screen.findByRole('button', { name: '新建并添加' })).closest('form')
+    expect(form).not.toBeNull()
+    expect(form?.className).toContain('min-h-0')
+    expect(form?.className).toContain('overflow-y-auto')
+  })
+
   it('点击外部与按 Esc 都关闭浮层', async () => {
     usePlaylistDialogStore.setState({
       dialog: { kind: 'add', paths: ['/music/a.mp3'], anchor: ANCHOR },

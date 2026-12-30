@@ -353,20 +353,22 @@ pub struct LibraryDataSyncSummary {
 }
 
 /// 读取音频同目录下指定候选（主歌词或翻译歌词），成功时返回解码后的文本。
+/// 复用目录索引：一个音频目录只 read_dir 一次，避免对每个候选文件反复 canonicalize。
 fn read_audio_sidecar_text(
     audio_path: &Path,
     primary: &Path,
     secondary_targets: &[PathBuf],
     suffix: Option<&str>,
+    audio_indexes: &mut HashMap<PathBuf, crate::lyrics::LrcDirIndex>,
 ) -> Option<String> {
     let music_folder = primary.to_string_lossy();
     let stem = audio_path.file_stem()?.to_str()?;
     let parent = audio_path.parent()?;
-    for ext in ["lrc", "LRC"] {
-        let candidate = match suffix {
-            Some(suffix) => parent.join(format!("{}.{}.{}", stem, suffix, ext)),
-            None => audio_path.with_extension(ext),
-        };
+    let index = audio_indexes
+        .entry(parent.to_path_buf())
+        .or_insert_with(|| crate::lyrics::LrcDirIndex::read(parent));
+    let candidates = index.find_paths(&crate::lyrics::lrc_candidate_names(stem, suffix));
+    for candidate in candidates {
         let Some(safe_path) = crate::path_validator::resolve_path_in_music_folder(
             &candidate.to_string_lossy(),
             &music_folder,
@@ -382,25 +384,52 @@ fn read_audio_sidecar_text(
 }
 
 /// 将音频同目录的 `.lrc` 与翻译 `.lrc` 复制进外挂歌词库（仅补齐缺失文件，不覆盖已有资料库歌词）。
+/// 以目录索引代替逐歌曲、逐后缀的路径探测，避免启动扫描在大曲库上产生 O(歌曲数 × 34) 次 syscall。
 fn sync_lyrics_files(
     primary: &Path,
     song_paths: &[String],
     secondary_targets: &[PathBuf],
 ) -> usize {
     let mut copied = 0usize;
+    let mut audio_indexes: HashMap<PathBuf, crate::lyrics::LrcDirIndex> = HashMap::new();
+    let mut library_indexes: HashMap<PathBuf, crate::lyrics::LrcDirIndex> = HashMap::new();
+
+    let library_has =
+        |indexes: &mut HashMap<PathBuf, crate::lyrics::LrcDirIndex>, path: &Path| -> bool {
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                return false;
+            };
+            let index = indexes
+                .entry(parent.to_path_buf())
+                .or_insert_with(|| crate::lyrics::LrcDirIndex::read(parent));
+            index.contains_name(&name.to_string_lossy())
+        };
+    let library_mark = |indexes: &mut HashMap<PathBuf, crate::lyrics::LrcDirIndex>, path: &Path| {
+        if let Some(parent) = path.parent() {
+            if let Some(index) = indexes.get_mut(parent) {
+                index.insert_path(path);
+            }
+        }
+    };
+
     for song_path in song_paths {
         let Some(library_main) = lyric_path_for_song(primary, song_path) else {
             continue;
         };
         let audio_path = Path::new(song_path);
-        if !library_main.exists() {
-            if let Some(content) =
-                read_audio_sidecar_text(audio_path, primary, secondary_targets, None)
-            {
+        if !library_has(&mut library_indexes, &library_main) {
+            if let Some(content) = read_audio_sidecar_text(
+                audio_path,
+                primary,
+                secondary_targets,
+                None,
+                &mut audio_indexes,
+            ) {
                 if let Err(e) = write_bytes_atomic(&library_main, content.as_bytes()) {
                     debug!("Failed to copy lyric to library {:?}: {}", library_main, e);
                 } else {
                     copied += 1;
+                    library_mark(&mut library_indexes, &library_main);
                 }
             }
         }
@@ -408,16 +437,21 @@ fn sync_lyrics_files(
             let Some(target) = translation_lyric_path_for_song(primary, song_path, suffix) else {
                 continue;
             };
-            if target.exists() {
+            if library_has(&mut library_indexes, &target) {
                 continue;
             }
-            if let Some(content) =
-                read_audio_sidecar_text(audio_path, primary, secondary_targets, Some(suffix))
-            {
+            if let Some(content) = read_audio_sidecar_text(
+                audio_path,
+                primary,
+                secondary_targets,
+                Some(suffix),
+                &mut audio_indexes,
+            ) {
                 if let Err(e) = write_bytes_atomic(&target, content.as_bytes()) {
                     debug!("Failed to copy translation lyric {:?}: {}", target, e);
                 } else {
                     copied += 1;
+                    library_mark(&mut library_indexes, &target);
                 }
             }
         }
@@ -893,6 +927,7 @@ fn move_asset_if_dest_missing(src: &Path, dst: &Path) -> bool {
     }
 }
 
+#[cfg(not(feature = "aura-beta"))]
 /// 缺失歌曲重定位后，把旧路径对应的资料库歌词 / 封面 / 偏移侧车迁移到新相对路径。
 pub fn migrate_song_assets(
     primary: &Path,
@@ -1067,6 +1102,31 @@ mod tests {
     }
 
     #[test]
+    fn sync_lyrics_handles_uppercase_lrc_sidecars_via_directory_index() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root).unwrap();
+        let audio = root.join("song.flac");
+        fs::write(&audio, b"").unwrap();
+        fs::write(root.join("song.LRC"), "[00:01.00]大写扩展名歌词").unwrap();
+        fs::write(root.join("song.ZH.LRC"), "[00:01.00]大写扩展名翻译").unwrap();
+
+        let songs = vec![audio.to_string_lossy().to_string()];
+        let copied = sync_lyrics_files(root, &songs, &[]);
+        assert_eq!(copied, 2);
+        let library_main = lyric_path_for_song(root, &songs[0]).unwrap();
+        let library_trans = translation_lyric_path_for_song(root, &songs[0], "zh").unwrap();
+        assert_eq!(
+            fs::read_to_string(&library_main).unwrap(),
+            "[00:01.00]大写扩展名歌词"
+        );
+        assert_eq!(
+            fs::read_to_string(&library_trans).unwrap(),
+            "[00:01.00]大写扩展名翻译"
+        );
+    }
+
+    #[test]
     fn cover_sync_exports_existing_cache_and_imports_durable_authoritatively() {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
@@ -1217,6 +1277,7 @@ mod tests {
         assert!(reloaded.avatars_synced.contains("avatar.jpg"));
     }
 
+    #[cfg(not(feature = "aura-beta"))]
     #[test]
     fn migrate_song_assets_moves_lyrics_offset_and_cover_to_new_relative_path() {
         let tmp = tempfile::TempDir::new().unwrap();

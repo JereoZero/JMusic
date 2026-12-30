@@ -18,7 +18,6 @@ import { usePlaylistStore } from '../../stores/playlistStore'
 import { anchorFromElement } from '../../utils/anchor'
 import { useAnchoredOverlay } from '../../hooks/useAnchoredOverlay'
 import OverlayShell from '../../components/OverlayShell'
-import SongPropertiesDialog from '../../components/SongPropertiesDialog'
 import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from '../../utils/songActions'
 import { switchMiniPlaylist, selectMiniMusicFolder } from './actions'
 
@@ -43,8 +42,6 @@ const SUBMENU_CLASS =
 export default function AuraSongContextMenu() {
   const menu = useAuraFallbackMenuStore((s) => s.menu)
   const close = useAuraFallbackMenuStore((s) => s.close)
-  const propertiesSong = useAuraFallbackMenuStore((s) => s.propertiesSong)
-  const closeProperties = useAuraFallbackMenuStore((s) => s.closeProperties)
   const likedPaths = useLibraryStore((s) => s.likedPaths)
   const playlists = usePlaylistStore((s) => s.playlists)
   const fetchPlaylists = usePlaylistStore((s) => s.fetchPlaylists)
@@ -67,9 +64,7 @@ export default function AuraSongContextMenu() {
     }
   }, [menu, fetchPlaylists])
 
-  if (!menu) {
-    return <SongPropertiesDialog song={propertiesSong} onClose={closeProperties} />
-  }
+  if (!menu) return null
 
   const { songs } = menu
   const hasSongs = songs.length > 0
@@ -146,193 +141,187 @@ export default function AuraSongContextMenu() {
     `shrink-0 ${active ? 'text-white' : 'text-zinc-400'}`
 
   return (
-    <>
-      <OverlayShell
-        ref={ref}
-        role="menu"
-        ariaLabel="mini 播放器操作"
-        className={COMPACT_MENU_CLASS}
-        style={menuStyle}
-      >
-        {menu.onToggleMiniLyrics && (
-          <button
-            type="button"
-            role="menuitem"
-            className={ITEM_CLASS}
-            onClick={() => run(() => menu.onToggleMiniLyrics?.())}
-          >
-            <MicVocal size={15} className="text-zinc-400 shrink-0" />
-            <span>{menu.miniLyricsOpen ? '隐藏小窗歌词' : '显示小窗歌词'}</span>
-          </button>
-        )}
-        {menu.onShowMiniQueue && (
-          <button
-            type="button"
-            role="menuitem"
-            className={ITEM_CLASS}
-            onClick={() => run(() => menu.onShowMiniQueue?.())}
-          >
-            <ListMusic size={15} className="text-zinc-400 shrink-0" />
-            <span>{menu.miniQueueOpen ? '隐藏播放列表' : '显示播放列表'}</span>
-          </button>
-        )}
-
-        {(menu.onShowMiniQueue || menu.onToggleMiniLyrics) && (
-          <div role="separator" className={SEPARATOR_CLASS} />
-        )}
-
-        <div
-          className="relative"
-          onMouseEnter={() => setSubmenu('switch-playlist')}
-          onMouseLeave={() => setSubmenu(null)}
+    <OverlayShell
+      ref={ref}
+      role="menu"
+      ariaLabel="mini 播放器操作"
+      className={COMPACT_MENU_CLASS}
+      style={menuStyle}
+    >
+      {menu.onToggleMiniLyrics && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          onClick={() => run(() => menu.onToggleMiniLyrics?.())}
         >
-          <button
-            type="button"
-            role="menuitem"
-            aria-haspopup="menu"
-            aria-expanded={submenu === 'switch-playlist'}
-            className={submenuTriggerClass(submenu === 'switch-playlist')}
-            onClick={() => setSubmenu('switch-playlist')}
-          >
-            <Repeat size={15} className={submenuTriggerIconClass(submenu === 'switch-playlist')} />
-            <span className="flex-1 min-w-0 truncate">切换歌单</span>
-            <ChevronRight
-              size={13}
-              className={submenuTriggerIconClass(submenu === 'switch-playlist')}
-            />
-          </button>
-          {submenu === 'switch-playlist' && (
-            <div role="menu" aria-label="切换歌单" className={SUBMENU_CLASS}>
-              <button
-                type="button"
-                role="menuitem"
-                className={SUBMENU_ITEM_CLASS}
-                onClick={() => run(() => void switchMiniPlaylist({ kind: 'liked' }))}
-              >
-                <Heart size={15} className="text-zinc-400 shrink-0" />
-                <span className="flex-1 min-w-0 truncate">我喜欢</span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className={SUBMENU_ITEM_CLASS}
-                onClick={() => run(() => void switchMiniPlaylist({ kind: 'local' }))}
-              >
-                <Folder size={15} className="text-zinc-400 shrink-0" />
-                <span className="flex-1 min-w-0 truncate">本地</span>
-              </button>
-              <div role="separator" className={SEPARATOR_CLASS} />
-              {playlistSubmenuRows('switch-playlist')}
-            </div>
-          )}
-        </div>
+          <MicVocal size={15} className="text-zinc-400 shrink-0" />
+          <span>{menu.miniLyricsOpen ? '隐藏小窗歌词' : '显示小窗歌词'}</span>
+        </button>
+      )}
+      {menu.onShowMiniQueue && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          onClick={() => run(() => menu.onShowMiniQueue?.())}
+        >
+          <ListMusic size={15} className="text-zinc-400 shrink-0" />
+          <span>{menu.miniQueueOpen ? '隐藏播放列表' : '显示播放列表'}</span>
+        </button>
+      )}
 
-        {hasSongs && (
-          <div
-            className="relative"
-            onMouseEnter={() => setSubmenu('add-to-playlist')}
-            onMouseLeave={() => setSubmenu(null)}
-          >
+      {(menu.onShowMiniQueue || menu.onToggleMiniLyrics) && (
+        <div role="separator" className={SEPARATOR_CLASS} />
+      )}
+
+      <div
+        className="relative"
+        onMouseEnter={() => setSubmenu('switch-playlist')}
+        onMouseLeave={() => setSubmenu(null)}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={submenu === 'switch-playlist'}
+          className={submenuTriggerClass(submenu === 'switch-playlist')}
+          onClick={() => setSubmenu('switch-playlist')}
+        >
+          <Repeat size={15} className={submenuTriggerIconClass(submenu === 'switch-playlist')} />
+          <span className="flex-1 min-w-0 truncate">切换歌单</span>
+          <ChevronRight
+            size={13}
+            className={submenuTriggerIconClass(submenu === 'switch-playlist')}
+          />
+        </button>
+        {submenu === 'switch-playlist' && (
+          <div role="menu" aria-label="切换歌单" className={SUBMENU_CLASS}>
             <button
               type="button"
               role="menuitem"
-              aria-haspopup="menu"
-              aria-expanded={submenu === 'add-to-playlist'}
-              className={submenuTriggerClass(submenu === 'add-to-playlist')}
-              onClick={() => setSubmenu('add-to-playlist')}
+              className={SUBMENU_ITEM_CLASS}
+              onClick={() => run(() => void switchMiniPlaylist({ kind: 'liked' }))}
             >
-              <ListPlus
-                size={15}
-                className={submenuTriggerIconClass(submenu === 'add-to-playlist')}
-              />
-              <span className="flex-1 min-w-0 truncate">加入歌单</span>
-              <ChevronRight
-                size={13}
-                className={submenuTriggerIconClass(submenu === 'add-to-playlist')}
-              />
+              <Heart size={15} className="text-zinc-400 shrink-0" />
+              <span className="flex-1 min-w-0 truncate">我喜欢</span>
             </button>
-            {submenu === 'add-to-playlist' && (
-              <div role="menu" aria-label="加入歌单" className={SUBMENU_CLASS}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={allLiked}
-                  className={SUBMENU_ITEM_CLASS}
-                  onClick={() =>
-                    run(() => {
-                      void setSongsLiked(paths, true, { silent: true })
-                        .then(() => {
-                          toast.success('已添加到「我喜欢」')
-                        })
-                        .catch((err: unknown) => {
-                          toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
-                        })
-                    })
-                  }
-                >
-                  <Heart size={15} className="text-zinc-400 shrink-0" />
-                  <span className="flex-1 min-w-0 truncate">我喜欢</span>
-                  {allLiked && <Check size={15} className="text-[var(--primary-color)] shrink-0" />}
-                </button>
-                <div role="separator" className={SEPARATOR_CLASS} />
-                {playlistSubmenuRows('add-to-playlist')}
-                <div role="separator" className={SEPARATOR_CLASS} />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={SUBMENU_ITEM_CLASS}
-                  onClick={(e) => {
-                    const anchor = anchorFromElement(e.currentTarget)
-                    close()
-                    openAddSongsDialog(paths, anchor, true)
-                  }}
-                >
-                  <Plus size={15} className="text-zinc-400 shrink-0" />
-                  <span className="flex-1 min-w-0 truncate">新建歌单…</span>
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              role="menuitem"
+              className={SUBMENU_ITEM_CLASS}
+              onClick={() => run(() => void switchMiniPlaylist({ kind: 'local' }))}
+            >
+              <Folder size={15} className="text-zinc-400 shrink-0" />
+              <span className="flex-1 min-w-0 truncate">本地</span>
+            </button>
+            <div role="separator" className={SEPARATOR_CLASS} />
+            {playlistSubmenuRows('switch-playlist')}
           </div>
         )}
+      </div>
 
-        <div role="separator" className={SEPARATOR_CLASS} />
-
+      {hasSongs && (
         <div
           className="relative"
-          onMouseEnter={() => setSubmenu('settings')}
+          onMouseEnter={() => setSubmenu('add-to-playlist')}
           onMouseLeave={() => setSubmenu(null)}
         >
           <button
             type="button"
             role="menuitem"
             aria-haspopup="menu"
-            aria-expanded={submenu === 'settings'}
-            className={submenuTriggerClass(submenu === 'settings')}
-            onClick={() => setSubmenu('settings')}
+            aria-expanded={submenu === 'add-to-playlist'}
+            className={submenuTriggerClass(submenu === 'add-to-playlist')}
+            onClick={() => setSubmenu('add-to-playlist')}
           >
-            <SlidersVertical
+            <ListPlus
               size={15}
-              className={submenuTriggerIconClass(submenu === 'settings')}
+              className={submenuTriggerIconClass(submenu === 'add-to-playlist')}
             />
-            <span className="flex-1 min-w-0 truncate">设置</span>
-            <ChevronRight size={13} className={submenuTriggerIconClass(submenu === 'settings')} />
+            <span className="flex-1 min-w-0 truncate">加入歌单</span>
+            <ChevronRight
+              size={13}
+              className={submenuTriggerIconClass(submenu === 'add-to-playlist')}
+            />
           </button>
-          {submenu === 'settings' && (
-            <div role="menu" aria-label="设置" className={`${SUBMENU_CLASS} !w-44`}>
+          {submenu === 'add-to-playlist' && (
+            <div role="menu" aria-label="加入歌单" className={SUBMENU_CLASS}>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={allLiked}
+                className={SUBMENU_ITEM_CLASS}
+                onClick={() =>
+                  run(() => {
+                    void setSongsLiked(paths, true, { silent: true })
+                      .then(() => {
+                        toast.success('已添加到「我喜欢」')
+                      })
+                      .catch((err: unknown) => {
+                        toast.error(err instanceof Error ? err.message : '添加到喜欢失败')
+                      })
+                  })
+                }
+              >
+                <Heart size={15} className="text-zinc-400 shrink-0" />
+                <span className="flex-1 min-w-0 truncate">我喜欢</span>
+                {allLiked && <Check size={15} className="text-[var(--primary-color)] shrink-0" />}
+              </button>
+              <div role="separator" className={SEPARATOR_CLASS} />
+              {playlistSubmenuRows('add-to-playlist')}
+              <div role="separator" className={SEPARATOR_CLASS} />
               <button
                 type="button"
                 role="menuitem"
                 className={SUBMENU_ITEM_CLASS}
-                onClick={() => run(() => void selectMiniMusicFolder())}
+                onClick={(e) => {
+                  const anchor = anchorFromElement(e.currentTarget)
+                  close()
+                  openAddSongsDialog(paths, anchor, true)
+                }}
               >
-                <Folder size={15} className="text-zinc-400 shrink-0" />
-                <span className="flex-1 min-w-0 truncate">选择文件夹</span>
+                <Plus size={15} className="text-zinc-400 shrink-0" />
+                <span className="flex-1 min-w-0 truncate">新建歌单…</span>
               </button>
             </div>
           )}
         </div>
-      </OverlayShell>
-      <SongPropertiesDialog song={propertiesSong} onClose={closeProperties} />
-    </>
+      )}
+
+      <div role="separator" className={SEPARATOR_CLASS} />
+
+      <div
+        className="relative"
+        onMouseEnter={() => setSubmenu('settings')}
+        onMouseLeave={() => setSubmenu(null)}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          aria-haspopup="menu"
+          aria-expanded={submenu === 'settings'}
+          className={submenuTriggerClass(submenu === 'settings')}
+          onClick={() => setSubmenu('settings')}
+        >
+          <SlidersVertical size={15} className={submenuTriggerIconClass(submenu === 'settings')} />
+          <span className="flex-1 min-w-0 truncate">设置</span>
+          <ChevronRight size={13} className={submenuTriggerIconClass(submenu === 'settings')} />
+        </button>
+        {submenu === 'settings' && (
+          <div role="menu" aria-label="设置" className={`${SUBMENU_CLASS} !w-44`}>
+            <button
+              type="button"
+              role="menuitem"
+              className={SUBMENU_ITEM_CLASS}
+              onClick={() => run(() => void selectMiniMusicFolder())}
+            >
+              <Folder size={15} className="text-zinc-400 shrink-0" />
+              <span className="flex-1 min-w-0 truncate">选择文件夹</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </OverlayShell>
   )
 }
