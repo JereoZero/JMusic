@@ -316,7 +316,11 @@ export default function LyricsWindowsImmersive({
           )}
         >
           <div className="flex min-h-0 flex-col items-center justify-center gap-3">
-            <div className="relative shrink-0" style={{ width: coverSize, height: coverSize }}>
+            <div
+              className="relative shrink-0"
+              style={{ width: coverSize, height: coverSize }}
+              data-lyrics-cover-stage
+            >
               {/* 折射光环：特效版是旋转棱镜环 + 柔环，Win 版保留柔和玻璃光晕环 */}
               <div aria-hidden="true" className="lg-orbit-soft" />
               <div
@@ -351,6 +355,7 @@ export default function LyricsWindowsImmersive({
                   type="button"
                   onClick={onCoverClick}
                   data-no-drag
+                  data-lyrics-cover-target
                   aria-label={isPaused ? '播放' : '暂停'}
                   className={cn(
                     'group relative flex h-full w-full cursor-pointer select-none items-center justify-center overflow-hidden rounded-[32px] bg-white/[0.04] p-0',

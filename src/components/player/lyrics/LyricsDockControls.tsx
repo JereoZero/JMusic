@@ -276,6 +276,7 @@ export default function LyricsDockControls({
             ref={variant === 'wild' ? undefined : exitCoverRef}
             type="button"
             data-no-drag
+            data-lyrics-cover-target
             {...(variant === 'wild' ? {} : exitCoverHandlers)}
             onClick={onExit}
             aria-label={exitAriaLabel}

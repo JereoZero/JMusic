@@ -307,7 +307,7 @@ export default function LyricsClassicImmersive({
       {/* 主体：左侧封面 + P4 主控台（标题 / 信息 / 播控 / 进度时间），右侧歌词玻璃面板 */}
       <div className="lyrics-classic-layout relative z-10 flex h-full items-center">
         <div className="lyrics-classic-stage flex shrink-0 flex-col items-center justify-center">
-          <div className="lyrics-classic-cover relative shrink-0">
+          <div className="lyrics-classic-cover relative shrink-0" data-lyrics-cover-stage>
             {/* 封面背后的光晕（对齐设计稿 bg-a：内圈暖、外圈冷，随专辑强调色缓变） */}
             <div
               aria-hidden="true"
@@ -342,6 +342,7 @@ export default function LyricsClassicImmersive({
                 type="button"
                 onClick={onCoverClick}
                 data-no-drag
+                data-lyrics-cover-target
                 aria-label={isPaused ? '播放' : '暂停'}
                 className={cn(
                   'lg-cover-glass group relative h-full w-full rounded-[36px] overflow-hidden bg-white/[0.06]',

@@ -361,6 +361,12 @@ html.low-performance .overlay-dialog-in {
   opacity: 0 !important;
 }
 
+/* 沉浸封面作为转场目标被隐藏时，停掉默认的播放/暂停弹跳，避免隐藏期间空跑后落点再弹一下 */
+.motion-cover-hidden .lg-cover-pop-play,
+.motion-cover-hidden .lg-cover-pop-pause {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .detail-grid-stage,
   .detail-grid-stage.detail-grid-covered {
@@ -438,7 +444,7 @@ html.low-performance .detail-pane-enter {
   z-index: 96;
   overflow: hidden;
   pointer-events: none;
-  transform-origin: top left;
+  transform-origin: center;
   background-color: rgba(255, 255, 255, 0.05);
   box-shadow: 0 24px 52px -20px rgba(0, 0, 0, 0.85);
   contain: layout style paint;
