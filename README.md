@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.16.0** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.16.1** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -336,6 +336,11 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.16.1 (2026-12-30)
+
+- Windows mini liquid glass: reworked the refraction material and improved glass button edge clarity with a directional top-left rim highlight; the mode icon is now pure white, the like button follows the accent color with a new like animation, and hover/press feedback is filled in.
+- Windows mini lyrics & scrims: removed the large-radius black shadow behind lyric text and added multi-level scrim test HUD controls; a temporary Mini Scrim Test card is available under Settings → General.
 
 ### v1.16.0 (2026-12-30)
 

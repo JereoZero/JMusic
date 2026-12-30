@@ -2,6 +2,14 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_16: VersionEntry[] = [
   {
+    version: 'v1.16.1',
+    date: '2026-12-30',
+    changes: [
+      'Windows 小窗液态玻璃：重做折射材质，强化玻璃按钮边缘通透与左上定向弧光；模式键图标改为纯白，喜欢键按主题色调整并补上喜欢动效与按键悬停/按压反馈',
+      'Windows 小窗歌词与遮罩：去掉歌词文字的大半径投影黑块，补齐多档遮罩测试 HUD；设置「通用」新增临时「小窗遮罩测试」入口',
+    ],
+  },
+  {
     version: 'v1.16.0',
     date: '2026-12-30',
     changes: [
@@ -15,6 +23,14 @@ export const VERSION_HISTORY_V1_16: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_16: VersionEntry[] = [
+  {
+    version: 'v1.16.1',
+    date: '2026-12-30',
+    changes: [
+      'Windows mini liquid glass: reworked the refraction material and improved glass button edge clarity with a directional top-left rim highlight; the mode icon is now pure white, the like button follows the accent color with a new like animation, and hover/press feedback is filled in',
+      'Windows mini lyrics & scrims: removed the large-radius black shadow behind lyric text and added multi-level scrim test HUD controls; a temporary Mini Scrim Test card is available under Settings → General',
+    ],
+  },
   {
     version: 'v1.16.0',
     date: '2026-12-30',

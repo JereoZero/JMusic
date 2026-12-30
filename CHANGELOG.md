@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.16.1 (2026-12-30)
+
+> 1.16.1 小版本：按用户指令合入 5号 `fix/5-mini-material @ 0324bb7e`（merge `d684b9da`，保留 11 个提交历史：`bf0d50aa`、`bbe4c785`、`d5b0023e`、`7db8cac6`、`7a3bd856`、`044b0105`、`0942f8c8`、`5330d5dd`、`38c129c9`、`295c008c`、`0324bb7e`）。分支基于 v1.15.6，合并时仅 `SettingsGeneralTab.tsx` 冲突：保留 v1.16.0 新版 S1 设置页结构，并将 5号 `MiniScrimTestCard` 挂在「常规」与「高级维护」之间。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；仅本地 commit + tag，未 push、未构建/打包/安装。
+
+### ✨ Windows 小窗液态玻璃
+
+- `7a3bd856` / `044b0105`：重做 Windows 小窗液态玻璃折射材质，改用封面副本实现折射并强化边缘扭曲。
+- `0942f8c8` / `5330d5dd` / `295c008c`：玻璃按钮清晰度改为三层径向渐变过渡，边缘高光改为左上定向弧光，提升按钮边缘通透度。
+- `38c129c9` / `0324bb7e`：模式键图标改纯白，喜欢键按主题色提亮降饱和并补喜欢动效，完善小窗按键悬停/按压反馈；保留老版薄白材质基线（`7db8cac6`）与深色玻璃回归修复（`bf0d50aa`）。
+
+### ✨ 小窗歌词与遮罩测试
+
+- `bbe4c785`：去掉小窗歌词文字的大半径投影黑块。
+- `d5b0023e` / `bf0d50aa`：补充多档小窗遮罩测试与测试 HUD；测试开启时 Esc 只关闭测试 HUD，不误退整窗。
+- 设置「通用」新增临时「小窗遮罩测试」卡片（`MiniScrimTestCard`），可切换多档遮罩/自定义峰值并查看测试提示。
+
+### ✅ 验证与版本
+
+- 0号合入后复验（日志 `E:\AI-dev-app\JLocal\logs\v1.16.1-local-verify\`）：`npm run check` 通过（293 passed + 1 skipped 文件 / 2310 passed / 20 skipped）；`npm run check:pro` 通过（294 passed 文件 / 2321 passed / 9 skipped）；`npm run check:aura` 通过（293 passed + 1 skipped 文件 / 2308 passed / 22 skipped）；`git diff --check` 与 `cargo metadata --locked --offline --no-deps` 通过。未执行三版构建、Rust 全量测试、打包/安装或 macOS 实机。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.16.1`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。5号本次未附 9号正式验收交接包，本轮由用户指令直接推进并补跑三版前端检查。
+
 ## v1.16.0 (2026-12-30)
 
 > 1.16.0 大版本（第二段 15→16）：按用户指令本地推进并只打 tag，不打包、不安装、不 push。先 fast-forward 合入 9号大检查候选 `accept/9-20261230-10s-2-8-bigcheck @ 0bc58fae`（保留 6 个候选提交历史，含 3号 `session/3-lyrics-10s @ 63b5ba62`、2号 `fix/2-lyrics-cover-blur @ 7e97b4ed`、2号 `fix/2-mac-mini-mode-motion @ 4d34083a`、8号 `fix/8-p14-rail-albums-covers @ 8f012ae7` 与 9号集成修复 `ff638426`/`0bc58fae`），再合入设置细调 `fix/settings-help-shortcut @ b6eb11c5`（merge `2c054ad3`）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；用户要求不打包，因此未构建安装包、未安装。
