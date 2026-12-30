@@ -22,6 +22,11 @@ const { toastMock } = vi.hoisted(() => ({
 }))
 vi.mock('sonner', () => ({ toast: toastMock }))
 // 封面请求走 Tauri IPC，与菜单逻辑无关：桩掉以隔离异步噪音
+vi.mock('../../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api')>()
+  const { withMockCoverApi } = await import('../../test/coverMocks')
+  return withMockCoverApi(actual)
+})
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
   prefetchCovers: vi.fn(),

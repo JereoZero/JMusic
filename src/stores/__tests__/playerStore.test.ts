@@ -53,7 +53,10 @@ const { mockApi } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('../../api/modules', () => ({ ...mockApi }))
+vi.mock('../../api/modules', async () => {
+  const { createMockCoverApi } = await import('../../test/coverMocks')
+  return { ...createMockCoverApi(), ...mockApi }
+})
 
 const { toastMock } = vi.hoisted(() => ({
   toastMock: Object.assign(vi.fn(), {

@@ -6,6 +6,11 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import type { Song } from '../../types'
 
+vi.mock('../../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api')>()
+  const { withMockCoverApi } = await import('../../test/coverMocks')
+  return withMockCoverApi(actual)
+})
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
   prefetchCovers: vi.fn(),

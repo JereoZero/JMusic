@@ -23,6 +23,13 @@ const sonnerMock = vi.hoisted(() => ({
 
 vi.mock('sonner', () => ({ toast: sonnerMock.toast }))
 
+// 非封面测试：保留真实 API 其余方法，只把封面 IPC 桩成默认空结果，避免预取日志噪音
+vi.mock('../../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api')>()
+  const { withMockCoverApi } = await import('../../test/coverMocks')
+  return withMockCoverApi(actual)
+})
+
 // 封面走 Tauri IPC，与专辑聚合/导航逻辑无关：桩掉避免异步噪音
 // 通过可变桩控制返回值，用来验证歌手头像优先、缺图回退专辑封面的显示优先级
 const mockCover = vi.hoisted(() => ({

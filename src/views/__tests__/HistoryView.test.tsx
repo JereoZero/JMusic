@@ -14,7 +14,10 @@ const { mockApi } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('../../api', () => ({ default: mockApi }))
+vi.mock('../../api', async () => {
+  const { createMockCoverApi } = await import('../../test/coverMocks')
+  return { default: { ...createMockCoverApi(), ...mockApi } }
+})
 
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),

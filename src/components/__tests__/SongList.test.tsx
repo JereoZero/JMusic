@@ -20,6 +20,11 @@ globalThis.ResizeObserver = class {
 } as unknown as typeof ResizeObserver
 
 // 封面请求走 Tauri IPC，与滚动行为无关：桩掉以隔离无关的异步噪音
+vi.mock('../../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api')>()
+  const { withMockCoverApi } = await import('../../test/coverMocks')
+  return withMockCoverApi(actual)
+})
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
   prefetchCovers: vi.fn(),
