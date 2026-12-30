@@ -46,6 +46,19 @@ vi.mock('../../hooks/useSongCover', () => ({
     }
   },
 }))
+vi.mock('../../utils/songCoverCache', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/songCoverCache')>()
+  return {
+    ...actual,
+    prefetchCovers: prefetchCoversMock,
+    subscribeCoverCacheInvalidation: (listener: (paths: readonly string[] | null) => void) => {
+      coverInvalidationMock.listener = listener
+      return () => {
+        if (coverInvalidationMock.listener === listener) coverInvalidationMock.listener = null
+      }
+    },
+  }
+})
 vi.mock('../../utils/lyricsCache', () => ({ loadLyricSource: loadLyricSourceMock }))
 vi.mock('../../utils/lyricsParser', () => ({
   parseLrc: parseLrcMock,

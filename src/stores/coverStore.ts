@@ -12,7 +12,7 @@ import {
   clearCoverCache,
   invalidateCachedCovers,
   getPendingCoverRequest,
-} from '../hooks/useSongCover'
+} from '../utils/songCoverCache'
 import { extractColors, NULL_COLORS } from '../utils/coverColors'
 import type { AlbumColors } from '../utils/coverColors'
 import { albumKeyOfSong } from '../utils/albums'

@@ -19,8 +19,8 @@ vi.mock('@tauri-apps/api/core', () => createTauriCoreMock())
 
 vi.mock('sonner', () => createSonnerMock())
 
-vi.mock('../../hooks/useArtistAvatar', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../hooks/useArtistAvatar')>()
+vi.mock('../../utils/artistAvatarCache', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/artistAvatarCache')>()
   return {
     ...actual,
     clearArtistAvatarCache: vi.fn(actual.clearArtistAvatarCache),
@@ -620,7 +620,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     })
 
     const { useLibraryStore } = await import('../libraryStore')
-    const { clearArtistAvatarCache } = await import('../../hooks/useArtistAvatar')
+    const { clearArtistAvatarCache } = await import('../../utils/artistAvatarCache')
     vi.mocked(clearArtistAvatarCache).mockClear()
     useLibraryStore.setState({ songs: [before], isLoading: false })
 
@@ -669,7 +669,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     })
 
     const { useLibraryStore } = await import('../libraryStore')
-    const { clearArtistAvatarCache } = await import('../../hooks/useArtistAvatar')
+    const { clearArtistAvatarCache } = await import('../../utils/artistAvatarCache')
     vi.mocked(clearArtistAvatarCache).mockClear()
     useLibraryStore.setState({ songs: [before], isLoading: false })
 
@@ -967,7 +967,7 @@ describe('libraryStore · 刷新按钮重新扫描本地文件夹', () => {
     })
 
     const { useLibraryStore } = await import('../libraryStore')
-    const { clearArtistAvatarCache } = await import('../../hooks/useArtistAvatar')
+    const { clearArtistAvatarCache } = await import('../../utils/artistAvatarCache')
     const clearAvatarMock = vi.mocked(clearArtistAvatarCache)
     const baseSummary = {
       normal: 0,
