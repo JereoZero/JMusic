@@ -1589,7 +1589,7 @@ fn tempo_sync_speed_is_planned_for_beat_aligned_crossfades_only() {
     );
     assert_eq!(summary.next_track_speed, planned.plan.next_track_speed);
 
-    // 1-4 长融：即使仍按相位安全收紧窗口，也保留锁调倍率决策。
+    // 1-4 长融：锁调可把 126 对齐到 128，拍点相位漂移视为零，保留完整 12s 长融。
     let planned = plan_mode_transition(
         AutoMixMode::SmoothLong,
         Some(&current),
@@ -1600,6 +1600,13 @@ fn tempo_sync_speed_is_planned_for_beat_aligned_crossfades_only() {
         0.0,
     );
     assert_eq!(planned.plan.mode, AutoMixMode::SmoothLong);
+    assert_eq!(planned.plan.fallback_reason, None);
+    assert_close(
+        planned.plan.overlap_target,
+        AutoMixMode::SmoothLong.spec().overlap_target,
+        1e-9,
+        "locked long blend keeps full overlap",
+    );
     assert!(matches!(
         planned.wait_beat,
         Some(BeatWait::LongBlend { .. })
@@ -1607,7 +1614,7 @@ fn tempo_sync_speed_is_planned_for_beat_aligned_crossfades_only() {
     let speed = planned.plan.next_track_speed.expect("long blend speed");
     assert_close(speed, expected_speed, 1e-9, "long blend speed");
 
-    // 2-3 乐句：窗口不足降级到强拍快接时，仍按实际等待拍点给出倍率。
+    // 2-3 乐句 8s 长叠合：锁调同步后不再因原 BPM 相位漂移降级，保留完整乐句长叠合。
     let planned = plan_mode_transition(
         AutoMixMode::BeatPhrase,
         Some(&current),
@@ -1617,10 +1624,14 @@ fn tempo_sync_speed_is_planned_for_beat_aligned_crossfades_only() {
         0.0,
         0.0,
     );
-    assert!(matches!(
-        planned.wait_beat,
-        Some(BeatWait::Phrase { .. }) | Some(BeatWait::Beat { .. })
-    ));
+    assert_eq!(planned.plan.mode, AutoMixMode::BeatPhrase);
+    assert!(matches!(planned.wait_beat, Some(BeatWait::Phrase { .. })));
+    assert_close(
+        planned.plan.overlap_target,
+        AutoMixMode::BeatPhrase.spec().overlap_target,
+        1e-9,
+        "locked beat phrase keeps full overlap",
+    );
     let speed = planned.plan.next_track_speed.expect("phrase speed");
     assert_close(speed, expected_speed, 1e-9, "phrase speed");
 
@@ -1723,6 +1734,13 @@ fn tempo_sync_speed_chain_aligns_to_actual_current_playback_speed() {
         1.03,
     );
     assert_eq!(planned.plan.mode, AutoMixMode::SmoothLong);
+    assert_eq!(planned.plan.fallback_reason, None);
+    assert_close(
+        planned.plan.overlap_target,
+        AutoMixMode::SmoothLong.spec().overlap_target,
+        1e-9,
+        "chained speed keeps full long overlap",
+    );
     let expected = 128.0 * 1.03 / 126.0;
     let speed = planned
         .plan
@@ -1959,6 +1977,7 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         None,
         0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::SmoothLong);
     assert_eq!(plan.direction, TransitionDirection::Continuous);
@@ -1989,6 +2008,7 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         None,
         0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::BeatQuick);
     assert_eq!(plan.direction, TransitionDirection::Continuous);
@@ -2013,6 +2033,7 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         Some(high_vocal),
         0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::BeatQuick);
     assert_eq!(plan.fallback_reason, Some("vocal_overlap_shortened"));
@@ -2074,14 +2095,24 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         None,
         0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::SmoothLong);
     assert_close(plan.start_offset_b, earliest + 8.0, 1e-9, "later cue");
-    let (plan, _) =
-        plan_smooth_long_transition(spec, Some(grid), Some(&same), cue_signals, 0.5, None, 0.0);
+    let (plan, _) = plan_smooth_long_transition(
+        spec,
+        Some(grid),
+        Some(&same),
+        cue_signals,
+        0.5,
+        None,
+        0.0,
+        1.0,
+    );
     assert_close(plan.start_offset_b, earliest, 1e-9, "earliest fallback");
 
-    // 2.5% 曲速差：12s 超出 1/4 拍漂移上限，自动收紧为相位安全长融（约 5s）。
+    // 2.5% 曲速差（120→123）：在 ±6% 锁调门限内，可通过把 B 放慢到 120 保持拍点相位，
+    // 不再按原BPM相位漂移收紧，保留完整 12s 长融。
     let close = make_next(123.0);
     let (plan, wait) = plan_smooth_long_transition(
         spec,
@@ -2091,14 +2122,19 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         None,
         0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::SmoothLong);
-    assert_eq!(plan.fallback_reason, Some("tempo_capped_long_blend"));
-    assert!(plan.overlap_target >= SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS);
-    assert!(plan.overlap_target < SMOOTH_LONG_OVERLAP_SECS);
+    assert_eq!(plan.fallback_reason, None);
+    assert_close(
+        plan.overlap_target,
+        SMOOTH_LONG_OVERLAP_SECS,
+        1e-9,
+        "locked full long",
+    );
     assert!(matches!(wait, Some(BeatWait::LongBlend { .. })));
 
-    // 5% 曲速差：长融安全窗口不足 3s，降级到 2-2 强拍快接。
+    // 5% 曲速差（120→126）：同样在 ±6% 锁调门限内，保留完整长融而不是降级到强拍快接。
     let quick = make_next(126.0);
     let (plan, wait) = plan_smooth_long_transition(
         spec,
@@ -2108,6 +2144,30 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         None,
         0.0,
+        1.0,
+    );
+    assert_eq!(plan.mode, AutoMixMode::SmoothLong);
+    assert_eq!(plan.fallback_reason, None);
+    assert_close(
+        plan.overlap_target,
+        SMOOTH_LONG_OVERLAP_SECS,
+        1e-9,
+        "locked full long 5%",
+    );
+    assert!(matches!(wait, Some(BeatWait::LongBlend { .. })));
+
+    // 120→113 需要约 6.19% 的 B 加速，超出 ±6% 锁调门限：不能保留完整 12s 长融，
+    // 退回相位安全窗口约 2.14s 的 2-2 强拍快接。
+    let slow_edge = make_next(113.0);
+    let (plan, wait) = plan_smooth_long_transition(
+        spec,
+        Some(grid),
+        Some(&slow_edge),
+        PlanningSignals::default(),
+        0.5,
+        None,
+        0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::BeatQuick);
     assert_eq!(plan.direction, TransitionDirection::Continuous);
@@ -2116,7 +2176,7 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
     assert!(plan.overlap_target >= 2.0 && plan.overlap_target < 3.0);
     assert!(matches!(wait, Some(BeatWait::Beat { .. })));
 
-    // 20% 曲速差：连 2s 拍点叠合都不安全，退到曲尾 0.3s 连续微切，绝不静默断层。
+    // 20% 以上曲速差：连 2s 拍点叠合都不安全，退到曲尾 0.3s 连续微切，绝不静默断层。
     let far = make_next(150.0);
     let (plan, wait) = plan_smooth_long_transition(
         spec,
@@ -2126,6 +2186,7 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         None,
         0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::CutBeat);
     assert_eq!(plan.direction, TransitionDirection::Continuous);
@@ -2142,6 +2203,7 @@ fn smooth_long_plan_caps_and_falls_back_while_staying_continuous() {
         0.5,
         None,
         0.0,
+        1.0,
     );
     assert_eq!(plan.mode, AutoMixMode::SmoothLong);
     assert_eq!(plan.fallback_reason, Some("beat_unavailable"));

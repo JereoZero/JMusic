@@ -278,6 +278,7 @@ pub(super) async fn run_controller(
         current_bpm,
         next_bpm,
         harmonic_compatibility,
+        current_speed,
     );
 
     // 锁调拉伸音源必须在进入拍点等待前预构建完成：若等到等待结束（拍点前数毫秒）
@@ -313,6 +314,7 @@ fn log_transition_plan(
     a_bpm: Option<f64>,
     b_bpm: Option<f64>,
     harmonic_compatibility: Option<f32>,
+    current_speed: f64,
 ) {
     let direction = plan.direction.as_str();
     let shape = plan.shape.as_str();
@@ -354,6 +356,9 @@ fn log_transition_plan(
         ),
         None => "tail".to_string(),
     };
+    let a_effective_bpm = a_bpm
+        .map(|bpm| format!("{:.1}", bpm * current_speed))
+        .unwrap_or_else(|| "n/a".to_string());
     let b_bpm = b_bpm
         .map(|bpm| format!("{bpm:.1}"))
         .unwrap_or_else(|| "n/a".to_string());
@@ -372,7 +377,7 @@ fn log_transition_plan(
         .map(|speed| format!("{speed:.4}"))
         .unwrap_or_else(|| "1.0000".to_string());
     info!(
-        "AutoMix plan{}: requested={} exec={} direction={} shape={} overlap={:.2}s min={:.2}s B entry={:.2}s B_speed={} align=({}) A_bpm={} B_bpm={} key_compat={}",
+        "AutoMix plan{}: requested={} exec={} direction={} shape={} overlap={:.2}s min={:.2}s B entry={:.2}s B_speed={} align=({}) A_speed={:.4} A_bpm={} A_eff_bpm={} B_bpm={} key_compat={}",
         fallback,
         requested_mode.as_str(),
         plan.mode.as_str(),
@@ -383,7 +388,9 @@ fn log_transition_plan(
         plan.start_offset_b,
         sync_speed,
         alignment,
+        current_speed,
         a_bpm,
+        a_effective_bpm,
         b_bpm,
         key_compat
     );

@@ -272,9 +272,10 @@ pub(crate) fn plan_beat_aligned_entry(
     })
 }
 
-/// 1-4 长融规划：优先执行拍点/乐句对齐的 12 秒长叠合，并按两首曲目的相位漂移上限
-/// 收紧安全重叠；若只能保留低于长融下限的安全窗口，则沿连续混音降级链退到
-/// 2-2 强拍快接或曲尾极短等功率交叠，始终不出现静默断层。
+/// 1-4 长融规划：优先执行拍点/乐句对齐的 12 秒长叠合，并按两首曲目的实际有效曲速
+/// 与相位漂移上限收紧安全重叠（可锁调同步时保留完整长融）；若只能保留低于长融下限
+/// 的安全窗口，则沿连续混音降级链退到 2-2 强拍快接或曲尾极短等功率交叠，始终不出现静默断层。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn plan_smooth_long_transition(
     spec: ModeSpec,
     wait_grid: Option<BeatGrid>,
@@ -283,6 +284,7 @@ pub(crate) fn plan_smooth_long_transition(
     head_entry_offset: f64,
     loudness: Option<TransitionLoudness>,
     trailing_silence: f64,
+    current_speed: f64,
 ) -> (TransitionPlan, Option<BeatWait>) {
     let mut plan = TransitionPlan::from_spec(
         AutoMixMode::SmoothLong,
@@ -313,9 +315,10 @@ pub(crate) fn plan_smooth_long_transition(
     let harmonic_clash = signals
         .harmonic_compatibility
         .is_some_and(|score| score < HARMONIC_CLASH_THRESHOLD);
-    let long_overlap = tempo_compatible_overlap_secs(
+    let long_overlap = tempo_compatible_overlap_with_sync(
         grid.bpm,
         next.bpm,
+        current_speed,
         spec.overlap_target,
         SMOOTH_LONG_MIN_COMPAT_OVERLAP_SECS,
     );
@@ -331,9 +334,10 @@ pub(crate) fn plan_smooth_long_transition(
         }
     }
     let quick_spec = AutoMixMode::BeatQuick.spec();
-    if let Some(overlap) = tempo_compatible_overlap_secs(
+    if let Some(overlap) = tempo_compatible_overlap_with_sync(
         grid.bpm,
         next.bpm,
+        current_speed,
         quick_spec.overlap_target,
         quick_spec.min_overlap,
     ) {
@@ -461,6 +465,7 @@ pub(crate) fn plan_mode_transition_with_speed(
                     head_entry_offset,
                     loudness,
                     trailing_silence,
+                    current_speed,
                 );
                 plan = long_plan;
                 wait_beat = long_wait;
@@ -474,9 +479,10 @@ pub(crate) fn plan_mode_transition_with_speed(
                 )
                 .filter(|entry| entry.beat_aligned);
                 let bpm_gate = entry.as_ref().zip(next_bpm).and_then(|(entry, bpm)| {
-                    tempo_compatible_overlap_secs(
+                    tempo_compatible_overlap_with_sync(
                         entry.wait_grid.bpm,
                         bpm,
+                        current_speed,
                         spec.overlap_target,
                         spec.min_overlap,
                     )
@@ -556,9 +562,10 @@ pub(crate) fn plan_mode_transition_with_speed(
                             // 乐句长叠合要求完整目标窗口都保持在对齐拍内；若曲速差会把
                             // 允许重叠压短，则直接降级到短拍点叠合（2-2），避免实际乐句
                             // 边界把重叠拉回目标长度后拍点漂移超标。
-                            if let Some(overlap) = tempo_compatible_overlap_secs(
+                            if let Some(overlap) = tempo_compatible_overlap_with_sync(
                                 wait_grid.bpm,
                                 b_bpm,
+                                current_speed,
                                 spec.overlap_target,
                                 spec.min_overlap,
                             )
@@ -598,9 +605,10 @@ pub(crate) fn plan_mode_transition_with_speed(
                     let quick_spec = AutoMixMode::BeatQuick.spec();
                     let quick_overlap =
                         beat_entry.as_ref().zip(next_bpm).and_then(|(entry, bpm)| {
-                            tempo_compatible_overlap_secs(
+                            tempo_compatible_overlap_with_sync(
                                 entry.wait_grid.bpm,
                                 bpm,
+                                current_speed,
                                 quick_spec.overlap_target,
                                 quick_spec.min_overlap,
                             )
@@ -701,8 +709,9 @@ pub(crate) fn plan_mode_transition_with_speed(
                 )
                 .filter(|entry| entry.beat_aligned);
                 let overlap = cut.as_ref().zip(next_bpm).and_then(|(entry, bpm)| {
+                    // 强拍直切不做锁调拉伸，只按 A 当前实际曲速与 B 原速估算极短重叠的相位安全窗口。
                     tempo_compatible_overlap_secs(
-                        entry.wait_grid.bpm,
+                        entry.wait_grid.bpm * normalized_current_playback_speed(current_speed),
                         bpm,
                         spec.overlap_target,
                         spec.min_overlap,
@@ -759,6 +768,40 @@ pub(crate) fn plan_mode_transition_with_speed(
     }
 }
 
+/// 当前曲播放倍率非有限/非正时的安全归一值：回退原速，避免把非法值带入后续 BPM 计算。
+fn normalized_current_playback_speed(current_speed: f64) -> f64 {
+    if current_speed.is_finite() && current_speed > 0.0 {
+        current_speed
+    } else {
+        1.0
+    }
+}
+
+/// 给定 A 的原曲 BPM、B 的 BPM 和 A 的当前倍率，求 B 为对齐 A 当前实际曲速所需锁调倍率。
+fn locked_sync_speed_for(a_bpm: f64, b_bpm: f64, current_speed: f64) -> Option<f64> {
+    let actual_a_bpm = a_bpm * normalized_current_playback_speed(current_speed);
+    locked_tempo_sync_speed(actual_a_bpm, b_bpm, MAX_LOCKED_TEMPO_SYNC_DEVIATION)
+}
+
+/// 判断重叠时长是否满足拍点相位安全：B 能通过锁调拉伸与 A 当前实际曲速同步时，
+/// 拍点相位漂移视为零，直接保留完整目标窗口；否则按 A 实际曲速与 B 原速估算漂移上限。
+fn tempo_compatible_overlap_with_sync(
+    a_bpm: f64,
+    b_bpm: f64,
+    current_speed: f64,
+    target_secs: f64,
+    min_secs: f64,
+) -> Option<f64> {
+    if !target_secs.is_finite() || !min_secs.is_finite() || target_secs <= 0.0 {
+        return None;
+    }
+    if locked_sync_speed_for(a_bpm, b_bpm, current_speed).is_some() {
+        return (target_secs + 1e-6 >= min_secs).then_some(target_secs);
+    }
+    let actual_a_bpm = a_bpm * normalized_current_playback_speed(current_speed);
+    tempo_compatible_overlap_secs(actual_a_bpm, b_bpm, target_secs, min_secs)
+}
+
 /// 根据最终确定的拍点等待方式推导下一首锁调倍率：
 /// 只有拍点/乐句/长融类等功率叠合使用锁调对齐；曲尾直切/短扫切/顺序交接保持原速。
 fn next_track_speed_for_wait(
@@ -773,14 +816,7 @@ fn next_track_speed_for_wait(
         BeatWait::CutBeat(_) | BeatWait::CutSweep(_) => return None,
     };
     let b_bpm = next_bpm?;
-    let current_speed = if current_speed.is_finite() && current_speed > 0.0 {
-        current_speed
-    } else {
-        1.0
-    };
-    let actual_a_bpm = a_bpm * current_speed;
-    locked_tempo_sync_speed(actual_a_bpm, b_bpm, MAX_LOCKED_TEMPO_SYNC_DEVIATION)
-        .filter(|speed| (speed - 1.0).abs() > 1e-6)
+    locked_sync_speed_for(a_bpm, b_bpm, current_speed).filter(|speed| (speed - 1.0).abs() > 1e-6)
 }
 
 /// 离线评测/诊断可见的模式规划摘要；与控制器执行路径共享 `plan_mode_transition`。
