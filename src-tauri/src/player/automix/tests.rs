@@ -2224,6 +2224,44 @@ fn test_analysis(bpm: f64) -> TrackAnalysis {
     }
 }
 
+fn test_structure() -> TrackStructure {
+    TrackStructure {
+        origin_secs: 1.5,
+        energy_per_sec: vec![0.2, 0.6, 0.9, 0.7, 0.3],
+        vocal_per_sec: vec![0.1, 0.2, 0.8, 0.6, 0.2],
+        sections: vec![
+            EnergySection {
+                start_secs: 1.5,
+                end_secs: 3.5,
+                energy: 0.4,
+                vocal_activity: 0.15,
+                kind: SectionKind::Intro,
+            },
+            EnergySection {
+                start_secs: 3.5,
+                end_secs: 6.5,
+                energy: 0.8,
+                vocal_activity: 0.7,
+                kind: SectionKind::Peak,
+            },
+        ],
+        cue_points: vec![
+            CuePoint {
+                time_secs: 1.5,
+                kind: CueKind::Entry,
+                energy: 0.2,
+                vocal_activity: 0.1,
+            },
+            CuePoint {
+                time_secs: 3.5,
+                kind: CueKind::Peak,
+                energy: 0.8,
+                vocal_activity: 0.7,
+            },
+        ],
+    }
+}
+
 #[tokio::test]
 async fn analysis_index_persists_to_sqlite_and_invalidates_on_file_change() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -2257,6 +2295,104 @@ async fn analysis_index_persists_to_sqlite_and_invalidates_on_file_change() {
     std::fs::write(&audio_path, b"changed-audio-bytes-longer").expect("rewrite fixture");
     let stale_reader = AutoMixShared::with_database(db);
     assert!(stale_reader.persisted_analysis(&path).await.is_none());
+}
+
+#[tokio::test]
+async fn analysis_index_roundtrips_key_and_structure_through_sqlite() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let audio_path = tmp.path().join("persist-key-structure.wav");
+    std::fs::write(&audio_path, b"key-structure-fixture").expect("write fixture");
+    let path = audio_path.to_string_lossy().to_string();
+    let (db, _db_tmp) = crate::database::test_support::setup_db().await;
+
+    let mut analysis = test_analysis(126.0);
+    analysis.key = Some(TrackKey {
+        tonic: 9,
+        mode: KeyMode::Minor,
+        confidence: 0.82,
+    });
+    analysis.structure = Some(test_structure());
+    let writer = AutoMixShared::with_database(db.clone());
+    writer.persist_analysis(&path, &analysis).await;
+
+    // 重启后从 SQLite 恢复完整 TrackAnalysis：调性与结构摘要都不能在 JSON 往返中丢失。
+    let reader = AutoMixShared::with_database(db);
+    let loaded = reader
+        .persisted_analysis(&path)
+        .await
+        .expect("分析结果应从数据库恢复");
+    assert_eq!(loaded, analysis);
+    let structure = loaded.structure.as_ref().expect("structure survives");
+    assert_eq!(structure.origin_secs, 1.5);
+    assert_eq!(structure.sections.len(), 2);
+    assert_eq!(structure.cue_points[1].kind, CueKind::Peak);
+    assert_eq!(structure.energy_at(3.5), Some(0.9));
+    assert_eq!(structure.vocal_at(3.5), Some(0.8));
+    let (_, keys, _) = reader.producer_analysis_snapshot().await;
+    assert_eq!(keys.get(&path), analysis.key.as_ref());
+}
+
+#[tokio::test]
+async fn analysis_index_ignores_stale_version_and_corrupt_payload() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let stale_path = tmp.path().join("stale-version.wav");
+    let corrupt_path = tmp.path().join("corrupt-payload.wav");
+    std::fs::write(&stale_path, b"stale-version-fixture").expect("write stale fixture");
+    std::fs::write(&corrupt_path, b"corrupt-payload-fixture").expect("write corrupt fixture");
+    let stale = stale_path.to_string_lossy().to_string();
+    let corrupt = corrupt_path.to_string_lossy().to_string();
+    let (db, _db_tmp) = crate::database::test_support::setup_db().await;
+    let (stale_size, stale_mtime) = analysis_file_fingerprint(&stale).expect("stale fingerprint");
+    let (corrupt_size, corrupt_mtime) =
+        analysis_file_fingerprint(&corrupt).expect("corrupt fingerprint");
+    let payload = serde_json::to_string(&test_analysis(120.0)).expect("serialize candidate");
+    db.upsert_automix_analysis(
+        &stale,
+        stale_size,
+        stale_mtime,
+        AUTOMIX_ANALYSIS_VERSION - 1,
+        &payload,
+    )
+    .await
+    .unwrap();
+    db.upsert_automix_analysis(
+        &corrupt,
+        corrupt_size,
+        corrupt_mtime,
+        AUTOMIX_ANALYSIS_VERSION,
+        "{not-json",
+    )
+    .await
+    .unwrap();
+
+    let reader = AutoMixShared::with_database(db);
+    assert!(
+        reader.persisted_analysis(&stale).await.is_none(),
+        "旧分析版本必须被忽略并触发重新分析"
+    );
+    assert!(
+        reader.persisted_analysis(&corrupt).await.is_none(),
+        "损坏的 JSON 载荷不能阻断索引加载或返回无效分析"
+    );
+}
+
+#[test]
+fn legacy_analysis_payload_without_key_and_structure_deserializes() {
+    let payload = r#"{
+        "bpm": 128.0,
+        "confidence": 0.9,
+        "beat_phase": 0.1,
+        "first_audible": 0.5,
+        "strong_entry": 1.2,
+        "downbeat_index": 0,
+        "downbeat_confidence": 0.8
+    }"#;
+    let decoded: TrackAnalysis =
+        serde_json::from_str(payload).expect("旧版 TrackAnalysis JSON 应向后兼容");
+    assert_eq!(decoded.beats_per_bar, 4);
+    assert_eq!(decoded.phrase_bars, 4);
+    assert!(decoded.key.is_none());
+    assert!(decoded.structure.is_none());
 }
 
 #[tokio::test]
