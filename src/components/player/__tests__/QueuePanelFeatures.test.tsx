@@ -177,11 +177,42 @@ describe('QueuePanel 队列增强', () => {
   it('「清空队列」批量退场并切换到淡入的空队列引导', async () => {
     render(<QueuePanel open onClose={vi.fn()} />)
     await waitFor(() => expect(screen.getByText('Song 4')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: '清空队列' }))
 
-    await waitFor(() => expect(usePlayQueueStore.getState().queue).toHaveLength(0))
-    expect(document.querySelectorAll('.queue-row-ghost')).toHaveLength(4)
-    expect(document.querySelector('.queue-empty-state-in')).not.toBeNull()
-    expect(screen.getByText('队列为空')).toBeInTheDocument()
+    const spawnedGhostTexts: string[] = []
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        mutation.addedNodes.forEach((node) => {
+          if (node instanceof HTMLElement && node.classList.contains('queue-row-ghost')) {
+            spawnedGhostTexts.push(node.textContent ?? '')
+          }
+        })
+      })
+    })
+    observer.observe(document.body, { childList: true })
+
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '清空队列' }))
+      await waitFor(() => expect(usePlayQueueStore.getState().queue).toHaveLength(0))
+
+      await waitFor(() => expect(spawnedGhostTexts).toHaveLength(4))
+      expect(spawnedGhostTexts).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('Song 1'),
+          expect.stringContaining('Song 2'),
+          expect.stringContaining('Song 3'),
+          expect.stringContaining('Song 4'),
+        ])
+      )
+      expect(document.querySelector('.queue-empty-state-in')).not.toBeNull()
+      expect(screen.getByText('队列为空')).toBeInTheDocument()
+      await waitFor(
+        () => {
+          expect(document.querySelectorAll('.queue-row-ghost')).toHaveLength(0)
+        },
+        { timeout: 2000 }
+      )
+    } finally {
+      observer.disconnect()
+    }
   })
 })
