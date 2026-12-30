@@ -119,8 +119,8 @@ button.m3-state:is(
   border-radius: inherit;
 }
 
-/* 侧栏导航项：比通用 .m3-state 更强一点的悬停反馈（图标轻微放大 + 柔和光环），
-   收起 / 展开过程中按钮尺寸和内容都使用同一组过渡参数。 */
+/* 侧栏导航项：悬停反馈由整行胶囊状态层承担（展开态是柔和底色，收起态是 48px 圆钮本身），
+   图标只做小幅 1.035 回应；不再给图标额外套圆形光环，避免和胶囊边缘叠成两层形状。 */
 .sidebar-nav-item:hover::before {
   opacity: 0.14;
 }
@@ -133,14 +133,12 @@ button.m3-state:is(
   scale: 1;
   transition:
     scale 560ms var(--md-ease-gravity),
-    color 200ms linear,
-    box-shadow 260ms var(--md-ease-emphasized);
+    color 180ms linear;
 }
 
 .sidebar-nav-item:hover .sidebar-nav-icon {
-  scale: 1.06;
+  scale: 1.035;
   transition-duration: 260ms;
-  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .sidebar-nav-item:active .sidebar-nav-icon {

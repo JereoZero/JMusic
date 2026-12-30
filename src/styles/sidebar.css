@@ -125,7 +125,9 @@
 .sidebar-nav-slot--collapsible {
   height: 3rem;
   opacity: 1;
-  overflow: hidden;
+  /* 展开态不裁切：让活动胶囊柔和投影、悬停底色与按压缩放能完整落到 4px 行间距里；
+     收起时才在下面的规则里切回 overflow: hidden，沿高度动画裁掉退场内容。 */
+  overflow: visible;
   visibility: visible;
   pointer-events: auto;
   transform: translateY(0);
@@ -142,6 +144,7 @@
   height: 0;
   margin-top: 0;
   opacity: 0;
+  overflow: hidden;
   visibility: hidden;
   pointer-events: none;
   transform: translateY(-4px);

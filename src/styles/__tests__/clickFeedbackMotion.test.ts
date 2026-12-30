@@ -55,6 +55,12 @@ describe('主界面整体点击反馈契约', () => {
     )
     expect(sidebarCss).toContain('html.low-performance .sidebar-nav-icon-click {')
     expect(sidebar).toContain("clickPulse > 0 && 'sidebar-nav-icon-click'")
+    const m3Css = await readProjectFile('src/styles/base/m3.css')
+    expect(m3Css).toContain('.sidebar-nav-item:hover .sidebar-nav-icon {')
+    expect(m3Css).toContain('scale: 1.035;')
+    expect(m3Css).not.toContain(
+      'box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);'
+    )
     expect(app).toContain('usePressReleaseFeedback()')
     expect(utilities).toContain('.card-press-scale {')
     expect(utilities).toContain('html.low-performance .card-press-scale')

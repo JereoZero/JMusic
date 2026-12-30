@@ -410,6 +410,46 @@ describe('Sidebar', () => {
       rectSpy.mockRestore()
     })
 
+    it('收起的导航项提示从右侧垂直居中弹出，不压住下方导航项', () => {
+      const rectSpy = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          if (this.querySelector?.('button[aria-label="歌单"]')) {
+            return {
+              x: 10,
+              y: 160,
+              top: 160,
+              left: 10,
+              right: 58,
+              bottom: 208,
+              width: 48,
+              height: 48,
+              toJSON: () => ({}),
+            } as DOMRect
+          }
+          return {
+            x: 0,
+            y: 0,
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: 0,
+            height: 0,
+            toJSON: () => ({}),
+          } as DOMRect
+        })
+      const { container } = render(<Sidebar {...defaultProps} />)
+      const root = container.firstElementChild as HTMLElement
+      fireEvent.contextMenu(root)
+      fireEvent.focus(screen.getByRole('button', { name: '歌单' }))
+      const tip = screen.getAllByRole('tooltip').find((el) => el.textContent === '歌单')
+      expect(tip?.style.left).toBe('64px')
+      expect(tip?.style.top).toBe('184px')
+      expect(tip?.style.transform).toMatch(/^translate\(0(px)?, -50%\)$/)
+      rectSpy.mockRestore()
+    })
+
     it('悬停 / 聚焦导航项会触发对应视图预加载', () => {
       const onPrefetchView = vi.fn()
       render(<Sidebar {...defaultProps} onPrefetchView={onPrefetchView} />)

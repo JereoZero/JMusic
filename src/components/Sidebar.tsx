@@ -129,11 +129,13 @@ const NavItem = memo(function NavItem({
   )
 
   // 始终保留 Tooltip 包裹结构：展开 ↔ 收起时按钮 DOM 不重建，宽度 / 圆角 / 文字淡出才能真正过渡
+  // 收起态的导航提示统一从右侧垂直居中弹出，既不压住下方导航项，也不让图标从提示框边缘漏出来。
+  const resolvedTooltipSide = tooltipSide ?? 'right'
   return (
     <Tooltip
       label={tooltip ?? label}
-      side={tooltipSide ?? 'bottom'}
-      align="left"
+      side={resolvedTooltipSide}
+      align={resolvedTooltipSide === 'right' ? 'center' : 'left'}
       className="!flex w-full"
       disabled={!collapsed && !tooltipAlways}
     >
