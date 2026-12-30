@@ -496,6 +496,7 @@ export default function LyricsClassicImmersive({
                   ? 'lyrics-classic-cover lyrics-10-cover relative shrink-0'
                   : 'lyrics-classic-cover relative shrink-0'
             )}
+            data-lyrics-cover-stage
           >
             {isVinyl ? (
               <>
@@ -515,6 +516,7 @@ export default function LyricsClassicImmersive({
                   onPointerLeave={() => setVinylHoverSlow(false)}
                   onPointerCancel={() => setVinylHoverSlow(false)}
                   data-no-drag
+                  data-lyrics-cover-target
                   aria-label={isPaused ? '播放' : '暂停'}
                   data-lyrics-10-cover="vinyl"
                   data-paused={isPaused ? 'true' : 'false'}
@@ -739,6 +741,7 @@ export default function LyricsClassicImmersive({
                   type="button"
                   onClick={onCoverClick}
                   data-no-drag
+                  data-lyrics-cover-target
                   aria-label={isPaused ? '播放' : '暂停'}
                   data-lyrics-10-cover="lightfield"
                   data-paused={isPaused ? 'true' : 'false'}
@@ -796,6 +799,7 @@ export default function LyricsClassicImmersive({
                     type="button"
                     onClick={onCoverClick}
                     data-no-drag
+                    data-lyrics-cover-target
                     aria-label={isPaused ? '播放' : '暂停'}
                     className={cn(
                       'lg-cover-glass group relative h-full w-full rounded-[36px] overflow-hidden bg-white/[0.06]',

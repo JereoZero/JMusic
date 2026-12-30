@@ -868,6 +868,7 @@ export default function AppleCssLyrics({
             <button
               type="button"
               data-no-drag
+              data-lyrics-cover-target
               onClick={handlePlayPause}
               aria-label={isPlaying ? '暂停播放' : '继续播放'}
               className="lyrics-apple-cover"

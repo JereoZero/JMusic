@@ -1202,6 +1202,12 @@ describe('LyricsView', () => {
 
       const overlay = document.querySelector('[data-lyrics-cover-morph="enter"]') as HTMLElement
       expect(overlay).not.toBeNull()
+      // 覆盖层按目标 280px 大尺寸布局，从 0.17 倍缩小态反放到 1 倍，避免 48px 小层被放大发糊
+      expect(overlay.style.left).toBe('200px')
+      expect(overlay.style.top).toBe('120px')
+      expect(overlay.style.width).toBe('280px')
+      expect(overlay.style.height).toBe('280px')
+      expect(overlay.style.borderRadius).toBe('24px')
       const normalCover = document.querySelector('[data-lyrics-normal-cover]') as HTMLElement
       expect(normalCover).toHaveClass('motion-cover-hidden')
       expect(animations).toHaveLength(1)
@@ -1210,9 +1216,12 @@ describe('LyricsView', () => {
         Array<Record<string, string>>,
         { duration: number; easing: string; fill: string },
       ]
-      expect(frames[1].transform).toContain('translate3d(180px, -520px, 0)')
-      expect(frames[1].transform).toContain('scale(5.8333, 5.8333)')
-      expect(frames[1].borderRadius).toBe('4.114px')
+      expect(frames[0].transform).toContain('translate3d(-296px, 404px, 0)')
+      expect(frames[0].transform).toContain('scale(0.1714, 0.1714)')
+      expect(frames[0].borderRadius).toBe('70px')
+      expect(frames[1].transform).toContain('translate3d(0px, 0px, 0)')
+      expect(frames[1].transform).toContain('scale(1, 1)')
+      expect(frames[1].borderRadius).toBe('24px')
       expect(options).toMatchObject({
         duration: 420,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -1237,7 +1246,7 @@ describe('LyricsView', () => {
         Array<Record<string, string>>,
         { duration: number; easing: string; fill: string },
       ]
-      expect(leaveFrames[1].transform).toContain('translate3d(-180px, 520px, 0)')
+      expect(leaveFrames[1].transform).toContain('translate3d(-296px, 404px, 0)')
       expect(leaveFrames[1].transform).toContain('scale(0.1714, 0.1714)')
       expect(leaveFrames[1].borderRadius).toBe('70px')
       expect(leaveOptions).toMatchObject({
@@ -1249,6 +1258,113 @@ describe('LyricsView', () => {
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 900 })
     } finally {
       playerCover.remove()
+      if (originalAnimateDescriptor) {
+        Object.defineProperty(Element.prototype, 'animate', originalAnimateDescriptor)
+      } else {
+        delete (Element.prototype as unknown as { animate?: unknown }).animate
+      }
+    }
+  })
+
+  it('普通歌词页 ↔ 全屏歌词共享封面：进入飞到沉浸封面，退出飞回普通大封面', async () => {
+    const originalAnimateDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'animate')
+    const animations: Array<{
+      onfinish: (() => void) | null
+      cancel: ReturnType<typeof vi.fn>
+    }> = []
+    Object.defineProperty(Element.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => {
+        const anim = { onfinish: null as (() => void) | null, cancel: vi.fn() }
+        animations.push(anim)
+        return anim
+      }),
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      if (this.hasAttribute('data-lyrics-normal-cover')) {
+        return { left: 200, top: 120, width: 280, height: 280 } as DOMRect
+      }
+      if (this.hasAttribute('data-lyrics-cover-target')) {
+        return { left: 420, top: 140, width: 320, height: 320 } as DOMRect
+      }
+      return { left: 0, top: 0, width: 0, height: 0 } as DOMRect
+    })
+    const onClose = vi.fn()
+    try {
+      localStorage.removeItem('jlocal:lyrics-immersive-style')
+      render(<LyricsView onClose={onClose} />)
+      expect(document.querySelector('[data-lyrics-immersive-cover-morph]')).toBeNull()
+
+      // 进入全屏歌词：普通 280 封面飞到沉浸封面（320）位置
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      const enterOverlay = document.querySelector(
+        '[data-lyrics-immersive-cover-morph="enter"]'
+      ) as HTMLElement
+      expect(enterOverlay).not.toBeNull()
+      expect(enterOverlay.style.left).toBe('420px')
+      expect(enterOverlay.style.top).toBe('140px')
+      expect(enterOverlay.style.width).toBe('320px')
+      expect(enterOverlay.style.height).toBe('320px')
+      const target = document.querySelector(
+        '[data-lyrics-mode="immersive"] [data-lyrics-cover-target]'
+      ) as HTMLElement
+      const stage = target.closest('[data-lyrics-cover-stage]') as HTMLElement
+      expect(stage).toHaveClass('motion-cover-hidden')
+      const animateMock = Element.prototype.animate as unknown as ReturnType<typeof vi.fn>
+      const [enterFrames, enterOptions] = animateMock.mock.calls[0] as [
+        Array<Record<string, string>>,
+        { duration: number; easing: string; fill: string },
+      ]
+      expect(enterFrames[0].transform).toContain('translate3d(-240px, -40px, 0)')
+      expect(enterFrames[0].transform).toContain('scale(0.875, 0.875)')
+      expect(enterFrames[1].transform).toContain('translate3d(0px, 0px, 0)')
+      expect(enterFrames[1].transform).toContain('scale(1, 1)')
+      expect(enterOptions).toMatchObject({
+        duration: 420,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'both',
+      })
+
+      act(() => animations[0].onfinish?.())
+      expect(document.querySelector('[data-lyrics-immersive-cover-morph]')).toBeNull()
+      expect(stage).not.toHaveClass('motion-cover-hidden')
+
+      // 退出全屏歌词：沉浸封面飞回普通歌词页大封面，淡出期间普通页垫在下方
+      fireEvent.click(document.querySelector('.lyrics-immersive-exit') as HTMLElement)
+      const leaveOverlay = document.querySelector(
+        '[data-lyrics-immersive-cover-morph="leave"]'
+      ) as HTMLElement
+      expect(leaveOverlay).not.toBeNull()
+      expect(leaveOverlay.style.width).toBe('320px')
+      const normalCover = document.querySelector('[data-lyrics-normal-cover]') as HTMLElement
+      expect(normalCover).toHaveClass('motion-cover-hidden')
+      expect(animations).toHaveLength(2)
+      const [leaveFrames, leaveOptions] = animateMock.mock.calls[1] as [
+        Array<Record<string, string>>,
+        { duration: number; easing: string; fill: string },
+      ]
+      expect(leaveFrames[0].transform).toContain('translate3d(0px, 0px, 0)')
+      expect(leaveFrames[1].transform).toContain('translate3d(-240px, -40px, 0)')
+      expect(leaveFrames[1].transform).toContain('scale(0.875, 0.875)')
+      expect(leaveOptions).toMatchObject({
+        duration: 320,
+        easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+        fill: 'both',
+      })
+
+      act(() => animations[1].onfinish?.())
+      expect(document.querySelector('[data-lyrics-immersive-cover-morph]')).toBeNull()
+      expect(normalCover).not.toHaveClass('motion-cover-hidden')
+      await waitFor(
+        () => expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeNull(),
+        { timeout: 600 }
+      )
+      expect(document.querySelector('[data-lyrics-mode="normal"]')).not.toBeNull()
+      expect(onClose).not.toHaveBeenCalled()
+    } finally {
       if (originalAnimateDescriptor) {
         Object.defineProperty(Element.prototype, 'animate', originalAnimateDescriptor)
       } else {
