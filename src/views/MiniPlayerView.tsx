@@ -158,7 +158,7 @@ const MINI_SKIP_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.05] [--doc
 /** 点击弹动计时器：每个按钮独立保存，连续点击时重新触发动画并避免旧定时器提前移除新状态 */
 const miniPopTimers = new WeakMap<HTMLElement, number>()
 
-/** 给控制键挂 420ms / 260ms 的点击弹动状态；系统开启「减少动态效果」时直接跳过 */
+/** 给播放键挂 420ms 字形弹动状态；系统开启「减少动态效果」时直接跳过 */
 function pulseMiniControl(el: HTMLElement | null) {
   if (!el || typeof window === 'undefined') return
   if (
@@ -343,6 +343,36 @@ export default function MiniPlayerView({
 
   // 喜欢：与底栏一致，对隐藏歌曲点喜欢时一并取消隐藏（unhideWhenLiked=true）
   const isLiked = useLibraryStore((s) => (currentSong ? s.likedPaths.has(currentSong.path) : false))
+  // 点击喜欢时只播一次「心形从下往上填满 / 排空」动效；切歌或首次渲染带已喜欢状态不播
+  const [likeHeartFx, setLikeHeartFx] = useState<{ kind: 'like' | 'unlike'; id: number } | null>(
+    null
+  )
+  const likeHeartFxIdRef = useRef(0)
+  const likeHeartFxTimerRef = useRef<number | null>(null)
+  useEffect(
+    () => () => {
+      if (likeHeartFxTimerRef.current !== null) {
+        window.clearTimeout(likeHeartFxTimerRef.current)
+        likeHeartFxTimerRef.current = null
+      }
+    },
+    []
+  )
+  const handleLikeClick = () => {
+    if (!currentSong) return
+    const nextLiked = !isLiked
+    likeHeartFxIdRef.current += 1
+    setLikeHeartFx({ kind: nextLiked ? 'like' : 'unlike', id: likeHeartFxIdRef.current })
+    if (likeHeartFxTimerRef.current !== null) window.clearTimeout(likeHeartFxTimerRef.current)
+    likeHeartFxTimerRef.current = window.setTimeout(
+      () => {
+        setLikeHeartFx(null)
+        likeHeartFxTimerRef.current = null
+      },
+      nextLiked ? 340 : 240
+    )
+    void toggleSongLike(currentSong.path)
+  }
   // 空状态入口完全由外层注入（Aura 传入选择文件夹 / 播放本地）；无当前歌曲时才展示
   const [emptyActionBusy, setEmptyActionBusy] = useState(false)
   const visibleEmptyAction = !currentSong && emptyAction ? emptyAction.kind : null
@@ -742,18 +772,14 @@ export default function MiniPlayerView({
   }, [title, subtitle, scheduleTitleTipCheck])
 
   const exitFeedbackTimerRef = useRef<number | null>(null)
-  const requestExitWithFeedback = useCallback(
-    (el: HTMLElement | null) => {
-      if (!onExit) return
-      pulseMiniControl(el)
-      if (exitFeedbackTimerRef.current !== null) return
-      exitFeedbackTimerRef.current = window.setTimeout(() => {
-        exitFeedbackTimerRef.current = null
-        onExit()
-      }, MINI_EXIT_FEEDBACK_MS)
-    },
-    [onExit]
-  )
+  const requestExitWithFeedback = useCallback(() => {
+    if (!onExit) return
+    if (exitFeedbackTimerRef.current !== null) return
+    exitFeedbackTimerRef.current = window.setTimeout(() => {
+      exitFeedbackTimerRef.current = null
+      onExit()
+    }, MINI_EXIT_FEEDBACK_MS)
+  }, [onExit])
   useEffect(
     () => () => {
       if (exitFeedbackTimerRef.current !== null) {
@@ -969,7 +995,8 @@ export default function MiniPlayerView({
             )}
           </div>
 
-          {/* 与 macOS 原生 Mini 一致：封面外沿一层 8% 白色细描边，浅色封面上也能看清圆角边界 */}
+          {/* macOS 原生 Mini 风格：封面外沿一层 8% 白色细描边，浅色封面上也能看清圆角边界；
+              Windows 会隐藏这层，改用下面的极薄微光暗棱，避免两圈描边叠在一起 */}
           <span
             aria-hidden="true"
             data-mini-album-outline
@@ -1135,8 +1162,8 @@ export default function MiniPlayerView({
                   >
                     <button
                       type="button"
-                      onClick={(event) => {
-                        requestExitWithFeedback(event.currentTarget)
+                      onClick={() => {
+                        requestExitWithFeedback()
                       }}
                       ref={returnButtonRef}
                       data-mini-control="return"
@@ -1161,8 +1188,8 @@ export default function MiniPlayerView({
             </div>
 
             {/* 与 Mac 原生 Mini 对齐（歌词 6 手感）：控制行 38/38/46/38/38、间距 4px；
-                上一首/下一首均为裸双三角、模式/喜欢/播放/右上退出为玻璃圆（模式/喜欢点击 260ms 轻弹）、
-                播放 46px 玻璃圆（双片形变 + 420ms Bounce）、右上退出 36px 玻璃圆（仅图标 Bounce） */}
+                上一首/下一首均为裸双三角、模式/喜欢/播放/右上退出为玻璃圆；
+                四个玻璃圆键点击统一为整键按下压缩、松手弹性回正（播放 46px 下压略深，并叠加 420ms 字形 Bounce） */}
             <div
               data-mini-controls
               className={cn(
@@ -1178,8 +1205,7 @@ export default function MiniPlayerView({
               >
                 <button
                   type="button"
-                  onClick={(event) => {
-                    pulseMiniControl(event.currentTarget)
+                  onClick={() => {
                     cyclePlayMode()
                   }}
                   data-mini-control="mode"
@@ -1276,10 +1302,7 @@ export default function MiniPlayerView({
               >
                 <button
                   type="button"
-                  onClick={(event) => {
-                    pulseMiniControl(event.currentTarget)
-                    if (currentSong) void toggleSongLike(currentSong.path)
-                  }}
+                  onClick={handleLikeClick}
                   data-mini-control="like"
                   className={cn(
                     MINI_CONTROL_BTN,
@@ -1293,12 +1316,27 @@ export default function MiniPlayerView({
                   aria-pressed={isLiked}
                 >
                   {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.like} />}
-                  <Heart
-                    size={isLiked ? 22 : 21}
-                    strokeWidth={isLiked ? 2.4 : 2.3}
-                    fill={isLiked ? 'currentColor' : 'none'}
-                    className="mini-control-icon relative z-[1]"
-                  />
+                  <span
+                    key={likeHeartFx ? `mini-like-heart-${likeHeartFx.id}` : 'mini-like-heart'}
+                    aria-hidden="true"
+                    data-mini-heart
+                    data-liked={isLiked ? 'true' : 'false'}
+                    data-mini-heart-anim={likeHeartFx?.kind}
+                    className="relative z-[1] inline-flex h-[22px] w-[22px] items-center justify-center"
+                  >
+                    <Heart
+                      size={isLiked ? 22 : 21}
+                      strokeWidth={isLiked ? 2.4 : 2.3}
+                      fill="none"
+                      className="mini-control-icon mini-like-heart-outline"
+                    />
+                    <Heart
+                      size={22}
+                      strokeWidth={2.4}
+                      fill="currentColor"
+                      className="mini-control-icon mini-like-heart-fill"
+                    />
+                  </span>
                   {glassRefractEnabled && <MiniGlassHighlight />}
                 </button>
               </Tooltip>
@@ -1307,6 +1345,17 @@ export default function MiniPlayerView({
 
           <MiniProgressBar progressRef={progressRef} />
         </div>
+
+        {/* Windows 整窗外沿：0.5px 级克制薄玻璃边，只留左上一点微光和细暗沿，
+            第一眼几乎察觉不到；不做整圈白描边、不做透明或雾化带。macOS 不显示。 */}
+        <span
+          aria-hidden="true"
+          data-mini-window-edge
+          className={cn(
+            'pointer-events-none absolute inset-0 z-[70] hidden',
+            MINI_ALBUM_FRAME_RADIUS_CLASS
+          )}
+        />
       </div>
 
       {/* 临时遮罩测试 HUD：只在设置里开启测试后显示；支持按钮与 [ ] , . 快捷键 */}

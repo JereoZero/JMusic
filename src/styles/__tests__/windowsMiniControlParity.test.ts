@@ -113,6 +113,58 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(lyricsCss).toContain('backdrop-filter: var(--jlocal-glass-surface-filter);')
   })
 
+  it('Windows 小窗整窗外沿只留 0.5px 克制薄玻璃边，隐藏旧白圈且不做透明/高光带', async () => {
+    const css = await readText('src/styles/base/base.css')
+    const outlineBlock =
+      css.match(
+        /html\.platform-windows \[data-mini-player-root\] \[data-mini-album-outline\] \{[\s\S]*?\n\}/
+      )?.[0] ?? ''
+    expect(outlineBlock).toContain('opacity: 0;')
+    expect(css).toContain('[data-mini-player-root] [data-mini-window-edge] {\n  display: none;\n}')
+    const edgeBlock =
+      css.match(
+        /html\.platform-windows \[data-mini-player-root\] \[data-mini-window-edge\] \{[\s\S]*?\n\}/
+      )?.[0] ?? ''
+    expect(edgeBlock).toContain('display: block;')
+    expect(edgeBlock).toContain('border-radius: 18px;')
+    expect(edgeBlock).toContain('inset 0 0 0 0.5px rgba(0, 0, 0, 0.18),')
+    expect(edgeBlock).toContain('inset 0.5px 0.5px 0.65px rgba(255, 255, 255, 0.08),')
+    expect(edgeBlock).not.toContain('backdrop-filter')
+    const edgeBefore =
+      css.match(
+        /html\.platform-windows \[data-mini-player-root\] \[data-mini-window-edge\]::before \{[\s\S]*?\n\}/
+      )?.[0] ?? ''
+    expect(edgeBefore).toContain('padding: 0.5px;')
+    expect(edgeBefore).toContain('from 215deg at 50% 50%,')
+    expect(edgeBefore).toContain('rgba(255, 255, 255, 0) 84deg,')
+    expect(edgeBefore).toContain('rgba(255, 255, 255, 0.18) 98deg,')
+    expect(edgeBefore).toContain('rgba(255, 255, 255, 0) 114deg,')
+    expect(edgeBefore).toContain('mask-composite: exclude;')
+    const highlightAlphas = [...edgeBefore.matchAll(/rgba\(255, 255, 255, ([\d.]+)\)/g)].map((m) =>
+      Number(m[1])
+    )
+    expect(Math.max(...highlightAlphas)).toBeLessThanOrEqual(0.18)
+  })
+
+  it('Windows 喜欢心形按点击方向播填满 / 排空动效，减少动态偏好下禁用', async () => {
+    const css = await readText('src/styles/base/base.css')
+    expect(css).toContain('@keyframes mini-heart-fill-up')
+    expect(css).toContain('@keyframes mini-heart-fill-down')
+    expect(css).toContain('@keyframes mini-heart-bloom')
+    expect(css).toContain('clip-path: inset(100% 0 0 0);')
+    expect(css).toContain('clip-path: inset(0 0 0 0);')
+    expect(css).toContain(
+      'animation: mini-heart-fill-up 300ms cubic-bezier(0.22, 1, 0.36, 1) both;'
+    )
+    expect(css).toContain(
+      'animation: mini-heart-fill-down 200ms cubic-bezier(0.4, 0, 0.6, 1) both;'
+    )
+    expect(css).toContain('animation: mini-heart-bloom 300ms cubic-bezier(0.22, 1, 0.36, 1) both;')
+    expect(css).toContain("[data-mini-heart][data-mini-heart-anim='like']")
+    expect(css).toContain("[data-mini-heart][data-mini-heart-anim='unlike']")
+    expect(css).toContain('[data-mini-player-root] [data-mini-heart],')
+  })
+
   it('上一首/下一首均为裸双三角，模式与喜欢改用玻璃圆，旧的暗色圆与上一首玻璃圆已移除', async () => {
     const css = await readText('src/styles/base/base.css')
     // 模式/喜欢复用与播放/退出相同的 .mini-glass-btn 亮玻璃圆
@@ -166,13 +218,18 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain('transform: translateX(6.025px) scaleX(1.3333);')
     expect(css).toContain('@keyframes mini-play-bounce {')
     expect(css).toContain('animation: mini-play-bounce 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;')
-    expect(css).toContain("[data-mini-control='return'][data-apple-pop] {")
-    expect(css).not.toContain("[data-mini-control='return'][data-apple-pop] .mini-exit-icon {")
-    expect(css).toContain('@keyframes mini-aux-pop {')
-    expect(css).toContain('animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;')
+    // 玻璃键按压触感：按下 90ms 快速压缩，松手 280ms 弹簧回正（含轻微过冲）
+    expect(css).toContain('transition: transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1);')
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:not(:disabled):active {'
+    )
+    expect(css).toContain('transition-duration: 90ms;')
+    expect(css).toContain('--mini-glass-press-scale: 0.95;')
+    expect(css).toContain('--mini-glass-press-scale: 0.94;')
+    expect(css).not.toContain('@keyframes mini-aux-pop')
   })
 
-  it('控制键缩放不被局部 transition 覆盖，模式/喜欢的点击轻弹作用到内部图标避免双层缩放', async () => {
+  it('控制键悬停缩放不被局部 transition 覆盖，Windows 玻璃键统一按下压缩 / 松手回弹', async () => {
     const css = await readText('src/styles/base/base.css')
     const utilities = await readText('src/styles/base/utilities.css')
 
@@ -196,17 +253,22 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
       utilities.match(/\.dock-hover-scale,\s*\n\.dock-hover-group-scale \{[\s\S]*?\n\}/)?.[0] ?? ''
     expect(dockScaleBlock).not.toContain('will-change:')
 
-    // mode / like 点击弹动只作用内部图标，不与按钮自身的 dock scale 叠加；返回键保留按钮级弹动
-    expect(css).toContain("[data-mini-control='mode'][data-apple-pop] .mini-control-icon,")
-    expect(css).toContain("[data-mini-control='like'][data-apple-pop] .mini-control-icon {")
-    expect(css).not.toContain("[data-mini-control='mode'][data-apple-pop],")
-    expect(css).not.toContain("[data-mini-control='like'][data-apple-pop],")
-    expect(css).toContain("[data-mini-control='return'][data-apple-pop] {")
+    // Windows 折射玻璃键：悬停不缩放，按下时整键快速压缩、高光同步变暗，松手弹簧回正
+    expect(css).toContain('scale: 1 !important;')
+    expect(css).toContain('transform: scale(1);')
+    expect(css).toContain("[data-mini-control='pause'] {")
+    expect(css).toContain('transform: scale(var(--mini-glass-press-scale));')
+    expect(css).toContain('transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);')
+    expect(css).toContain(
+      '.mini-glass-btn-refract:not(:disabled):active\n  .mini-glass-highlight {'
+    )
+    expect(css).toContain('filter: brightness(0.94);')
+    expect(css).not.toContain('@keyframes mini-aux-pop')
 
-    // 减少动态效果列表中补齐返回键与内部图标
-    expect(css).toContain("[data-mini-player-root] [data-mini-control='mode'] .mini-control-icon,")
-    expect(css).toContain("[data-mini-player-root] [data-mini-control='like'] .mini-control-icon,")
-    expect(css).toContain("[data-mini-player-root] [data-mini-control='return'],")
+    // 减少动态效果时关闭玻璃键压缩与回弹位移
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn-refract,')
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn-refract:active {')
+    expect(css).toContain('transform: none !important;')
   })
 
   it('完整标题提示使用亮玻璃面板，所有平台标题投影统一保留', async () => {

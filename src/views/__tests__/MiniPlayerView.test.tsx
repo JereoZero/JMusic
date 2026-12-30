@@ -449,7 +449,10 @@ describe('MiniPlayerView', () => {
       )
       expect(base).toContain('@keyframes mini-skip-next-out-a')
       expect(base).toContain('@keyframes mini-play-bounce')
-      expect(base).toContain('@keyframes mini-aux-pop')
+      expect(base).toContain('transition: transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1);')
+      expect(base).toContain(
+        'html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:not(:disabled):active {'
+      )
     })
 
     it('底部控制与顶部按钮统一使用 Tooltip，不再出现原生 title，且同区域提示方向一致', () => {
@@ -538,8 +541,52 @@ describe('MiniPlayerView', () => {
       expect(likeBtn.className).not.toContain('bg-white/30')
       expect(likeBtn).toHaveClass('mini-glass-btn')
       expect(likeBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
-      expect(likeBtn.querySelector('svg')).toHaveAttribute('width', '22')
-      expect(likeBtn.querySelector('svg')).toHaveAttribute('fill', 'currentColor')
+      const heartSvgs = likeBtn.querySelectorAll('[data-mini-heart] svg')
+      expect(heartSvgs).toHaveLength(2)
+      expect(heartSvgs[0]).toHaveAttribute('width', '22')
+      expect(heartSvgs[0]).toHaveAttribute('fill', 'none')
+      expect(heartSvgs[1]).toHaveAttribute('width', '22')
+      expect(heartSvgs[1]).toHaveAttribute('fill', 'currentColor')
+    })
+
+    it('点击喜欢时心形挂填满动效并在结束后清理；已喜欢初始渲染和切歌不误播', () => {
+      vi.useFakeTimers()
+      try {
+        vi.spyOn(useLibraryStore.getState(), 'toggleLike').mockResolvedValue()
+        const { unmount } = render(<MiniPlayerView />)
+        const btn = screen.getByRole('button', { name: '添加到喜欢' })
+        const initialHeart = btn.querySelector('[data-mini-heart]') as HTMLElement
+        expect(initialHeart).toHaveAttribute('data-liked', 'false')
+        expect(initialHeart).not.toHaveAttribute('data-mini-heart-anim')
+
+        fireEvent.click(btn)
+        const likeHeart = btn.querySelector('[data-mini-heart]') as HTMLElement
+        expect(likeHeart).toHaveAttribute('data-mini-heart-anim', 'like')
+        expect(likeHeart.getAttribute('data-liked')).toBe('false')
+        act(() => {
+          vi.advanceTimersByTime(340)
+        })
+        expect(btn.querySelector('[data-mini-heart]')).not.toHaveAttribute('data-mini-heart-anim')
+        unmount()
+
+        useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
+        render(<MiniPlayerView />)
+        const likedBtn = screen.getByRole('button', { name: '取消喜欢' })
+        expect(likedBtn.querySelector('[data-mini-heart]')).not.toHaveAttribute(
+          'data-mini-heart-anim'
+        )
+        fireEvent.click(likedBtn)
+        const unlikeHeart = likedBtn.querySelector('[data-mini-heart]') as HTMLElement
+        expect(unlikeHeart).toHaveAttribute('data-mini-heart-anim', 'unlike')
+        act(() => {
+          vi.advanceTimersByTime(240)
+        })
+        expect(likedBtn.querySelector('[data-mini-heart]')).not.toHaveAttribute(
+          'data-mini-heart-anim'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
@@ -1071,7 +1118,7 @@ describe('MiniPlayerView', () => {
       }
     })
 
-    it('右上角展开按钮先给 260ms 轻弹反馈，再退出', () => {
+    it('右上角展开按钮先留出 260ms 按压回弹时间，再退出', () => {
       vi.useFakeTimers()
       try {
         const onExit = vi.fn()
@@ -1079,7 +1126,6 @@ describe('MiniPlayerView', () => {
         const returnBtn = screen.getByRole('button', { name: '返回正常模式' })
 
         fireEvent.click(returnBtn)
-        expect(returnBtn).toHaveAttribute('data-apple-pop', 'true')
         expect(onExit).not.toHaveBeenCalled()
 
         act(() => {
@@ -1128,6 +1174,10 @@ describe('MiniPlayerView', () => {
       expect(outline).not.toBeNull()
       expect(outline.className).toContain('ring-white/[0.08]')
       expect(outline.className).toContain('pointer-events-none')
+      const windowEdge = frame.querySelector('[data-mini-window-edge]') as HTMLElement
+      expect(windowEdge).not.toBeNull()
+      expect(windowEdge.className).toContain('pointer-events-none')
+      expect(windowEdge.className).toContain('rounded-[18px]')
 
       const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
       expect(likeBtn).toHaveClass('mini-glass-btn')
@@ -1164,13 +1214,19 @@ describe('MiniPlayerView', () => {
       expect(nextBtn).toHaveClass('mini-skip-btn', 'mini-bare-btn', 'h-[38px]', 'w-[38px]')
       expect(nextBtn).not.toHaveClass('mini-glass-btn')
 
-      const emptyHeart = screen.getByRole('button', { name: '添加到喜欢' }).querySelector('svg')
+      const likeButton = screen.getByRole('button', { name: '添加到喜欢' })
+      const emptyHeart = likeButton.querySelector('.mini-like-heart-outline')
       expect(emptyHeart).not.toBeNull()
       expect(emptyHeart).toHaveAttribute('width', '21')
       expect(emptyHeart).toHaveAttribute('height', '21')
       expect(emptyHeart).toHaveAttribute('stroke-width', '2.3')
       expect(emptyHeart).toHaveAttribute('fill', 'none')
       expect(emptyHeart).toHaveClass('mini-control-icon')
+      expect(likeButton.querySelector('.mini-like-heart-fill')).toHaveAttribute(
+        'fill',
+        'currentColor'
+      )
+      expect(likeButton.querySelector('[data-mini-heart]')).toHaveAttribute('data-liked', 'false')
 
       const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
       expect(frame.querySelector('[data-mini-album-surface]')).toHaveClass('rounded-[18px]')
@@ -1245,7 +1301,9 @@ describe('MiniPlayerView', () => {
       useLibraryStore.setState({ likedPaths: new Set([SONG.path]) })
       render(<MiniPlayerView />)
 
-      const filledHeart = screen.getByRole('button', { name: '取消喜欢' }).querySelector('svg')
+      const filledHeart = screen
+        .getByRole('button', { name: '取消喜欢' })
+        .querySelector('.mini-like-heart-fill')
       expect(filledHeart).not.toBeNull()
       expect(filledHeart).toHaveAttribute('width', '22')
       expect(filledHeart).toHaveAttribute('height', '22')
@@ -1387,12 +1445,11 @@ describe('MiniPlayerView', () => {
       )
       expect(arrowPaths).toEqual(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'])
 
-      // 外圈与图标一致：点击先触发 260ms 轻弹反馈，再退出
+      // 先留出 260ms 按压回弹时间，再退出
       vi.useFakeTimers()
       try {
         fireEvent.click(returnBtn)
         expect(onExit).not.toHaveBeenCalled()
-        expect(returnBtn).toHaveAttribute('data-apple-pop', 'true')
         expect(returnBtn.querySelector('[data-mini-return-icon]')).toHaveClass('mini-exit-icon')
         act(() => {
           vi.advanceTimersByTime(MINI_EXIT_FEEDBACK_MS)
