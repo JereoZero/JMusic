@@ -29,8 +29,13 @@ fn main() {
     emit_build_channel();
     emit_aura_dev_version();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        for spec in &SWIFT_DYLIBS {
-            build_swift_dylib(spec);
+        // Aura 使用 React Mini，不加载原生 Mini 与按钮玻璃覆盖层；对应 Rust 模块与命令已按
+        // feature 门控，这里也不再编译 Swift dylib，避免 Aura 构建产生无用编译产物与包体占用。
+        // tauri.aura.macos.conf.json 同步清空 bundle.resources，避免打包引用未生成的 dylib。
+        if env::var("CARGO_FEATURE_AURA_BETA").is_err() {
+            for spec in &SWIFT_DYLIBS {
+                build_swift_dylib(spec);
+            }
         }
     }
     tauri_build::build();
