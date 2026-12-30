@@ -33,19 +33,53 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain('background: var(--jlocal-glass-surface-hover-bg);')
     expect(css).toContain('border-color: var(--jlocal-glass-surface-hover-border);')
 
-    // Windows 小窗液态玻璃：仅 WebView2 支持 backdrop-filter: url(...) 时启用，按 36/38/46 按钮换折射图
-    expect(css).toContain('@supports (backdrop-filter: url(#jlocal-mini-lens-46)) {')
-    expect(css).toContain('url(#jlocal-mini-lens-36)')
-    expect(css).toContain('url(#jlocal-mini-lens-38)')
-    expect(css).toContain('url(#jlocal-mini-lens-46)')
-    expect(css).toContain('brightness(0.94) saturate(175%)')
-    expect(css).toContain('conic-gradient(')
-    expect(css).toContain('from 135deg at 50% 50%')
-    expect(css).toContain('mask-composite: exclude;')
-    expect(css).toContain('[data-mini-player-root] .mini-glass-btn::before {')
-    expect(css).toContain('[data-mini-player-root] .mini-glass-btn::after {')
-    expect(css).toContain('[data-mini-player-root] .mini-glass-btn:hover::after {')
-    expect(css).toContain('rgba(10, 10, 14, 0.2) 100%')
+    // Windows 小窗液态玻璃（重做）：仅 Windows 有封面时启用按钮内封面副本折射，
+    // 不再走 backdrop-filter: url()（WebView2 的 backdrop 路径不渲染 feImage 位移图）。
+    expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-glass-btn-refract {')
+    expect(css).toContain('backdrop-filter: none;')
+    expect(css).toContain('scale: 1 !important;')
+    expect(css).not.toContain('@supports (backdrop-filter: url(#jlocal-mini-lens-46))')
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-glass-btn-refract::before,'
+    )
+    expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-glass-copy {')
+    expect(css).toContain(
+      'filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-36);'
+    )
+    expect(css).toContain(
+      'filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-38);'
+    )
+    expect(css).toContain(
+      'filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-46);'
+    )
+    expect(css).toContain('clip-path: circle(23px at 50% 50%);')
+    // 外圈清晰折射环：低模糊 + 同一张强位移图，环形遮罩让边缘线条/色块明显弯折
+    expect(css, 'rim 36 filter').toContain(
+      'filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-36);'
+    )
+    expect(css).toContain(
+      'filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-38);'
+    )
+    expect(css).toContain(
+      'filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-46);'
+    )
+    expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-36 {')
+    expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-38 {')
+    expect(css).toContain('.mini-glass-copy-rim.mini-glass-copy-46 {')
+    expect(css).toContain(
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 11px, #000 14.2px);'
+    )
+    expect(css).toContain(
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 11.7px, #000 14.9px);'
+    )
+    expect(css).toContain(
+      'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 14.5px, #000 17.7px);'
+    )
+    expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-glass-highlight {')
+    expect(css).toContain('inset 0 1.2px 1px rgba(255, 255, 255, 0.66),')
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:hover .mini-glass-highlight {'
+    )
     // 歌词 6 播放/退出键继续消费薄白玻璃 token，不跟着小窗控制键透明化/折射
     expect(lyricsCss).toContain('border: 1px solid var(--jlocal-glass-surface-border);')
     expect(lyricsCss).toContain('background: var(--jlocal-glass-surface-bg);')

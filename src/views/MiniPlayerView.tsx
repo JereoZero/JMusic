@@ -37,6 +37,8 @@ import { toggleSongLike } from '../utils/songActions'
 import Tooltip from '../components/Tooltip'
 import MiniLyricsOverlay from '../components/player/MiniLyricsOverlay'
 import { MiniLiquidGlassDefs } from '../components/player/MiniLiquidGlassDefs'
+import { useMiniGlassRefraction } from '../hooks/useMiniGlassRefraction'
+import { MINI_GLASS_BUTTON_SIZES } from '../utils/miniGlassRefraction'
 import MiniProgressBar from '../components/player/MiniProgressBar'
 import MiniQueuePanel from '../components/player/MiniQueuePanel'
 import CrossfadeImage from '../components/CrossfadeImage'
@@ -113,8 +115,33 @@ const MINI_CONTROL_BTN =
 
 /** 与歌词 6 一致的控键缩放节奏：hover 260ms / 离开 560ms / 按压 100ms，曲线 cubic-bezier(0.22,1,0.36,1) */
 const MINI_GLASS_BTN_CLASS = 'mini-glass-btn'
+/** Windows 液态玻璃重做：按钮内封面副本折射 + 顶层高光（不带 backdrop-filter） */
+const MINI_GLASS_REFRACT_CLASS = 'mini-glass-btn-refract'
 const MINI_SKIP_BTN_CLASS = 'mini-skip-btn'
 const MINI_BARE_SKIP_BTN_CLASS = 'mini-bare-btn'
+
+/** 玻璃圆键内与专辑封面逐像素对齐的副本：磨砂内芯 + 外圈清晰折射环（尺寸 = 按钮直径 + 两侧各 16px 采样余量） */
+function MiniGlassCopy({ size }: { size: number }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        data-mini-glass-copy={size}
+        className={`mini-glass-copy mini-glass-copy-${size}`}
+      />
+      <span
+        aria-hidden="true"
+        data-mini-glass-copy={size}
+        className={`mini-glass-copy mini-glass-copy-${size} mini-glass-copy-rim`}
+      />
+    </>
+  )
+}
+
+/** 玻璃圆键顶层：细棱边 + 顶部柔高光，避免 SVG 镜面光在 8-bit 高度图上起波纹 */
+function MiniGlassHighlight() {
+  return <span aria-hidden="true" className="mini-glass-highlight" />
+}
 
 const MINI_HOVER_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.08] [--dock-press-scale:0.9]'
 const MINI_PLAY_SCALE_CLASS = 'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.92]'
@@ -397,6 +424,15 @@ export default function MiniPlayerView({
   const showLyricsOverlay = showLyrics && !showQueue
   const lyricWindow = useCurrentLyricWindow(currentSong?.path, 1)
 
+  // Windows 液态玻璃重做：仅 Windows 且当前有封面时启用按钮内折射副本；
+  // 无封面或非 Windows（Mac 原生 Mini / Web 回退）继续使用旧薄白玻璃。
+  const glassCoverUrl = isWindows ? coverDataUrl(cover) : null
+  const glassRefractEnabled = Boolean(glassCoverUrl)
+  const glassLayoutKey = glassRefractEnabled
+    ? `${showQueue ? 'queue' : showLyricsOverlay ? 'lyrics' : 'normal'}:${onExit ? 'exit' : 'no-return'}`
+    : null
+  const glassRefractClass = glassRefractEnabled ? MINI_GLASS_REFRACT_CLASS : undefined
+
   // 暂停 / 右上角返回按钮的毛玻璃：Windows 使用按钮自身的 CSS backdrop-filter（Chromium 可
   // 模糊页面内的封面），不再烘焙整图预模糊；非 Windows Web 回退仍保留预计算小图，避免
   // WebKit 首次 hover 临时做 backdrop-filter 时闪黑灰。
@@ -476,7 +512,9 @@ export default function MiniPlayerView({
   // 进度线走 ref 直接改 DOM：currentTime 每 250ms 由后端进度事件更新一次（不做 CSS 过渡，避免主线程逐帧重算），
   // 订阅进 state 会让整个 mini 视图反复重渲染
   const progressRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   const albumFrameRef = useRef<HTMLDivElement>(null)
+  useMiniGlassRefraction(rootRef, albumFrameRef, glassLayoutKey, glassCoverUrl)
   // 滚轮调进度：只先移动进度条预览，停下 200ms 后才真正 seek 一次；等待后端回位期间不被旧进度覆盖
   const wheelTimerRef = useRef<number | null>(null)
   const wheelPreviewTimeRef = useRef<number | null>(null)
@@ -825,6 +863,7 @@ export default function MiniPlayerView({
 
   return (
     <div
+      ref={rootRef}
       className="relative h-screen w-screen select-none overflow-hidden bg-transparent"
       style={
         showQueue
@@ -1099,11 +1138,16 @@ export default function MiniPlayerView({
                       className={cn(
                         MINI_CONTROL_BTN,
                         MINI_GLASS_BTN_CLASS,
+                        glassRefractClass,
                         'mini-exit-btn hit-expand [--hit-expand:3px] pointer-events-auto h-9 w-9'
                       )}
                       aria-label={actionLabel}
                     >
+                      {glassRefractEnabled && (
+                        <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.return} />
+                      )}
                       <MiniExpandIcon />
+                      {glassRefractEnabled && <MiniGlassHighlight />}
                     </button>
                   </Tooltip>
                 </div>
@@ -1136,12 +1180,14 @@ export default function MiniPlayerView({
                   className={cn(
                     MINI_CONTROL_BTN,
                     MINI_GLASS_BTN_CLASS,
+                    glassRefractClass,
                     MINI_HOVER_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
                   style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                   aria-label={modeMeta.label}
                 >
+                  {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.mode} />}
                   <span className="mini-control-icon relative z-[1] flex items-center justify-center">
                     {playMode === 'list' ? (
                       <MiniListBulletIcon />
@@ -1149,6 +1195,7 @@ export default function MiniPlayerView({
                       <PlayModeIcon mode={playMode} size={20} />
                     )}
                   </span>
+                  {glassRefractEnabled && <MiniGlassHighlight />}
                 </button>
               </Tooltip>
               <Tooltip label="上一首" side="top" disabled={macWindowInactive}>
@@ -1185,12 +1232,15 @@ export default function MiniPlayerView({
                   className={cn(
                     MINI_CONTROL_BTN,
                     MINI_GLASS_BTN_CLASS,
+                    glassRefractClass,
                     MINI_PLAY_SCALE_CLASS,
                     'mini-play-btn hit-expand [--hit-expand:2px] pointer-events-auto h-[46px] w-[46px]'
                   )}
                   aria-label={isPlaying ? '暂停' : '播放'}
                 >
+                  {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.pause} />}
                   <MiniPlayGlyph />
+                  {glassRefractEnabled && <MiniGlassHighlight />}
                 </button>
               </Tooltip>
               <Tooltip label="下一首" side="top" disabled={macWindowInactive}>
@@ -1229,6 +1279,7 @@ export default function MiniPlayerView({
                   className={cn(
                     MINI_CONTROL_BTN,
                     MINI_GLASS_BTN_CLASS,
+                    glassRefractClass,
                     MINI_HOVER_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
@@ -1236,12 +1287,14 @@ export default function MiniPlayerView({
                   aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                   aria-pressed={isLiked}
                 >
+                  {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.like} />}
                   <Heart
                     size={isLiked ? 22 : 21}
                     strokeWidth={isLiked ? 2.4 : 2.3}
                     fill={isLiked ? 'currentColor' : 'none'}
                     className="mini-control-icon relative z-[1]"
                   />
+                  {glassRefractEnabled && <MiniGlassHighlight />}
                 </button>
               </Tooltip>
             </div>

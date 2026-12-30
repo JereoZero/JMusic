@@ -29,8 +29,8 @@ html.platform-windows .eyebrow {
 
 /* 共享薄白玻璃基线（歌词 6 播控、完整标题提示共用同一组 token）：
    - 老版本薄白玻璃配方：半透明白玻底 + 背景模糊/提饱和 + 1px 白边与内高光；
-   - Windows 小窗控制键在不支持折射滤镜时回退到这套配方；支持时由下方 @supports 覆盖为
-     液态玻璃（SVG 透镜折射 + 低模糊 + 单环镜面棱边 + 烟熏下缘）；
+   - Windows 小窗控制键无封面时回退到这套配方；有封面时由下方 Windows 专属规则覆盖为
+     液态玻璃（按钮内封面副本 + SVG 超椭圆边缘折射 + 2px 磨砂 + 顶部高光/细棱边）；
    - 材质与遮罩独立：遮罩继续走当前 L3 档位，不因材质调整退回旧暗幕。 */
 :root {
   --jlocal-glass-surface-bg: rgba(255, 255, 255, 0.14);
@@ -47,7 +47,8 @@ html.platform-windows .eyebrow {
    - 材质为老版薄白玻璃：rgba(255,255,255,.14) + blur(18px) saturate(150%) + 1px 白边；
      模式/喜欢/播放/右上扩大为玻璃圆，上一首/下一首均为裸双三角；
    - 缩放交给全局 dock-hover-scale（进入 260ms / 离开 560ms / 按压 100ms，cubic-bezier(0.22,1,0.36,1)），
-     按歌词 6 的数值：模式/上一首/下一首/喜欢 1.08→0.9，播放 1.05→0.92，退出不缩放。 */
+     按歌词 6 的数值：模式/上一首/下一首/喜欢 1.08→0.9，播放 1.05→0.92，退出不缩放；
+     Windows 折射玻璃圆键例外：按钮整体不缩放（副本跟着缩放会与真实封面错位），悬停由高光提亮反馈。 */
 [data-mini-hover-layer] .mini-control-icon-glass {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
 }
@@ -87,117 +88,146 @@ html.platform-windows .eyebrow {
   border-color: var(--jlocal-glass-surface-hover-border);
 }
 
-/* Windows 小窗液态玻璃重做（WebView2 支持 backdrop-filter: url(#...) 时启用）：
-   - 折射：SVG 圆形透镜位移图在边缘弯折背景，尺寸对应 36/38/46 三个玻璃圆键；
-   - 低模糊 + 轻微压暗/提饱和：保留背景细节不再糊成白雾，下缘烟熏渐变托住亮封面上的白图标；
-   - 单环镜面棱边（conic 高光）+ 左上柔高光 + 悬停内发光，去掉旧版外边框与内描边叠出的双圈；
-   - 不支持 url() 滤镜时整段不生效，保留上方共享薄白玻璃配方（歌词 6 播控同款）。 */
-@supports (backdrop-filter: url(#jlocal-mini-lens-46)) {
-  [data-mini-player-root] .mini-glass-btn {
-    border: 0;
-    background:
-      radial-gradient(
-        64% 56% at 28% 18%,
-        rgba(255, 255, 255, 0.32) 0%,
-        rgba(255, 255, 255, 0.07) 42%,
-        rgba(255, 255, 255, 0) 70%
-      ),
-      linear-gradient(
-        158deg,
-        rgba(255, 255, 255, 0.08) 0%,
-        rgba(255, 255, 255, 0.015) 38%,
-        rgba(10, 10, 14, 0.2) 100%
-      );
-    -webkit-backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-38);
-    backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-38);
-    box-shadow:
-      0 6px 18px -3px rgba(0, 0, 0, 0.42),
-      0 1px 3px rgba(0, 0, 0, 0.3),
-      inset 0 1px 0 rgba(255, 255, 255, 0.32),
-      inset 0 -2px 5px rgba(0, 0, 0, 0.14);
-  }
+/* Windows 小窗液态玻璃（重做）：按钮内与专辑封面逐像素对齐的副本 + SVG 超椭圆边缘折射（最大 ±12px、折射带约占直径 18.5%）
+   + CSS 2px 磨砂内芯 + 外圈 0.25px 低模糊清晰折射环（边缘线条/色块明显弯折，液态玻璃识别关键）
+   + 顶部柔高光/细棱边；不使用 backdrop-filter: url()（WebView2 不渲染 feImage 位移图）。
+   仅 Windows 且有封面时挂 .mini-glass-btn-refract / .mini-glass-copy / .mini-glass-copy-rim / .mini-glass-highlight；
+   无封面与其他平台继续使用上方薄白玻璃回退。 */
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract {
+  border: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: visible;
+  box-shadow:
+    0 9px 18px -6px rgba(0, 0, 0, 0.44),
+    0 2px 5px rgba(0, 0, 0, 0.24);
+  /* 悬停/按压不再缩放整个按钮：副本跟着按钮缩放会与背后真实封面错位，悬停反馈改由高光提亮承担 */
+  scale: 1 !important;
+}
 
-  [data-mini-player-root] [data-mini-control='return'].mini-glass-btn {
-    -webkit-backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-36);
-    backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-36);
-  }
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:hover {
+  border: 0;
+  background: transparent;
+  border-color: transparent;
+}
 
-  [data-mini-player-root] [data-mini-control='pause'].mini-glass-btn {
-    -webkit-backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-46);
-    backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-46);
-  }
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract::before,
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract::after {
+  content: none;
+}
 
-  [data-mini-player-root] .mini-glass-btn::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: 1px;
-    background: conic-gradient(
-      from 135deg at 50% 50%,
-      rgba(255, 255, 255, 0.68) 0deg,
-      rgba(255, 255, 255, 0.16) 48deg,
-      rgba(255, 255, 255, 0.03) 130deg,
-      rgba(255, 255, 255, 0.1) 225deg,
-      rgba(255, 255, 255, 0.34) 310deg,
-      rgba(255, 255, 255, 0.68) 360deg
+html.platform-windows
+  [data-mini-player-root]
+  .mini-glass-btn-refract
+  > :not(.mini-glass-copy):not(.mini-glass-highlight) {
+  position: relative;
+  z-index: 3;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy {
+  position: absolute;
+  left: -16px;
+  top: -16px;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-36 {
+  width: 68px;
+  height: 68px;
+  clip-path: circle(18px at 50% 50%);
+  filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-36);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-38 {
+  width: 70px;
+  height: 70px;
+  clip-path: circle(19px at 50% 50%);
+  filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-38);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-46 {
+  width: 78px;
+  height: 78px;
+  clip-path: circle(23px at 50% 50%);
+  filter: blur(2px) saturate(1.35) brightness(1.03) url(#jlocal-mini-lens-46);
+}
+
+/* 外圈清晰折射环：与内芯共用同一张透镜位移图，但几乎不磨砂，只保留外沿折射带。
+   环形遮罩（透明→实心带 1.6px 羽化）露出被强烈弯折的背景线条/色块；36/38/46 对应
+   按钮半径 18/19/23px，折射环内沿分别约 12.6/13.3/16.1px。 */
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim {
+  z-index: 1;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim.mini-glass-copy-36 {
+  filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-36);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 11px,
+    #000 14.2px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 11px, #000 14.2px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim.mini-glass-copy-38 {
+  filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-38);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 11.7px,
+    #000 14.9px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 11.7px, #000 14.9px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim.mini-glass-copy-46 {
+  filter: blur(0.25px) saturate(1.18) brightness(1.04) url(#jlocal-mini-lens-46);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 14.5px,
+    #000 17.7px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 14.5px, #000 17.7px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  border-radius: 999px;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      64% 38% at 36% 2%,
+      rgba(255, 255, 255, 0.46) 0%,
+      rgba(255, 255, 255, 0.14) 34%,
+      rgba(255, 255, 255, 0.03) 56%,
+      rgba(255, 255, 255, 0) 78%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.02) 36%,
+      rgba(255, 255, 255, 0) 58%,
+      rgba(255, 255, 255, 0.06) 100%
     );
-    -webkit-mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask:
-      linear-gradient(#000 0 0) content-box,
-      linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    pointer-events: none;
-    z-index: 2;
-  }
+  box-shadow:
+    inset 0 1.2px 1px rgba(255, 255, 255, 0.66),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.2),
+    inset 0 -0.5px 1px rgba(0, 0, 0, 0.05);
+  transition: filter 0.2s ease;
+}
 
-  [data-mini-player-root] .mini-glass-btn::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background:
-      radial-gradient(
-        68% 60% at 28% 18%,
-        rgba(255, 255, 255, 0.26) 0%,
-        rgba(255, 255, 255, 0.06) 44%,
-        rgba(255, 255, 255, 0) 72%
-      ),
-      linear-gradient(
-        158deg,
-        rgba(255, 255, 255, 0.1) 0%,
-        rgba(255, 255, 255, 0.02) 48%,
-        rgba(255, 255, 255, 0.04) 100%
-      );
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.22s ease;
-    z-index: 0;
-  }
-
-  [data-mini-player-root] .mini-glass-btn:hover {
-    border-color: transparent;
-    background:
-      radial-gradient(
-        64% 56% at 28% 18%,
-        rgba(255, 255, 255, 0.32) 0%,
-        rgba(255, 255, 255, 0.07) 42%,
-        rgba(255, 255, 255, 0) 70%
-      ),
-      linear-gradient(
-        158deg,
-        rgba(255, 255, 255, 0.08) 0%,
-        rgba(255, 255, 255, 0.015) 38%,
-        rgba(10, 10, 14, 0.2) 100%
-      );
-  }
-
-  [data-mini-player-root] .mini-glass-btn:hover::after {
-    opacity: 1;
-  }
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:hover .mini-glass-highlight {
+  filter: brightness(1.12);
 }
 
 [data-mini-player-root] .mini-skip-btn {
