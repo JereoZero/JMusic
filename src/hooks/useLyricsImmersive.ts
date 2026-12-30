@@ -32,6 +32,10 @@ function getImmersiveStyleLogLabel(style: ImmersiveLyricsStyle): string {
       return 'Apple 歌词 · 7-1 整行柔光扫过'
     case 'apple-token-72':
       return 'Apple 歌词 · 7-2 整行渐亮轻浮'
+    case 'classic':
+      return '歌词 1 · 光场版（暂停光盘弹出）'
+    case 'vinyl':
+      return '歌词 12 · 黑胶舞台版（整盘旋转）'
     default:
       return '原版'
   }

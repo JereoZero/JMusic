@@ -209,9 +209,11 @@ export default function LyricsView({
   // 在通用护栏之上再压一档强调色与色板饱和度，只保留专辑色相和深浅层次。
   const isFxScene = immersiveStyle === 'flat-fx'
 
-  // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时：样式 1 回退中性银白，其余回退主题色），
+  const usesClassicStageStyle = immersiveStyle === 'classic' || immersiveStyle === 'vinyl'
+
+  // 沉浸模式的强调色从专辑主色提亮得到（无封面 / 灰阶封面时：样式 1 / 11 回退中性银白，其余回退主题色），
   // 让线条、光晕、当前歌词高亮都和当前专辑封面联动。
-  const fallbackAccent = immersiveStyle === 'classic' ? CLASSIC_NEUTRAL_ACCENT : primaryColor
+  const fallbackAccent = usesClassicStageStyle ? CLASSIC_NEUTRAL_ACCENT : primaryColor
   let immersiveAccent = fallbackAccent
   try {
     const albumBase = colord(bgColor)
@@ -283,7 +285,7 @@ export default function LyricsView({
   // 这里的回退值仅用于变量缺失时兜底，不随平滑取色逐帧变化，避免 memo 失效。
   const paneFallback = useMemo(() => {
     const fallbackBase = '#181818'
-    const neutralFallback = immersiveStyle === 'classic' ? CLASSIC_NEUTRAL_ACCENT : primaryColor
+    const neutralFallback = usesClassicStageStyle ? CLASSIC_NEUTRAL_ACCENT : primaryColor
     let fallbackAccent = neutralFallback
     try {
       const parsed = colord(fallbackBase)
@@ -307,7 +309,7 @@ export default function LyricsView({
         0.5
       ),
     }
-  }, [immersiveStyle, isFxScene, primaryColor])
+  }, [isFxScene, primaryColor, usesClassicStageStyle])
 
   // 歌词页封面是 280×280，coverStore 里的 200px 图会被放大而发糊：
   // 单独取 512px 高清档，拿到前先用 200px 顶上（避免空白闪烁）
@@ -332,7 +334,7 @@ export default function LyricsView({
   const classicCoverHoldRef = useRef<string | null>(null)
   const classicCoverHoldActiveRef = useRef(false)
   let classicCoverSrc = coverSrc
-  if (immersiveStyle === 'classic' && currentSong) {
+  if (usesClassicStageStyle && currentSong) {
     if (!classicCoverHoldActiveRef.current) {
       classicCoverHoldActiveRef.current = true
       classicCoverHoldRef.current = coverSrc
@@ -1039,6 +1041,7 @@ export default function LyricsView({
 
     return createPortal(
       <LyricsClassicImmersive
+        variant={immersiveStyle === 'vinyl' ? 'vinyl' : 'lightfield'}
         accent={immersiveAccent}
         accentGlow={immersiveAccentGlow}
         accentSoft={immersiveAccentSoft}

@@ -259,8 +259,10 @@ fn main() {
 
             // 窗口标题按编译版本设置：Pro 配置不再覆盖 app.windows，否则会替换掉
             // Windows 平台配置中的 create=false 与 startup-mini.html 启动入口。
+            // 开发/测试构建标题追加“测试版 · worktree”，避免与正式安装版及其他分支混淆。
             if let Some(window) = app_handle.get_webview_window("main") {
-                if let Err(error) = window.set_title(crate::branding::APP_DISPLAY_NAME) {
+                let window_title = crate::branding::window_title(startup_channel);
+                if let Err(error) = window.set_title(&window_title) {
                     warn!("Failed to set main window title: {error}");
                 }
             }
