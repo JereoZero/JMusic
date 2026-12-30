@@ -2,6 +2,14 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.7',
+    date: '2026-12-30',
+    changes: [
+      '歌词一 P4：优化光场版左侧歌曲信息与主控布局，长标题左栏省略并保留顶部完整歌名，长歌词与多歌手信息不再溢出；上一首/下一首恢复旧版双三角样式',
+      '歌词 6：修复专辑封面悬停与播放/暂停缩放冲突，按压时不再缩小，暂停收束与恢复回弹更顺；背景改用预模糊 PNG 与轻噪点层，减轻暗部色带',
+    ],
+  },
+  {
     version: 'v1.15.6',
     date: '2026-12-30',
     changes: [
@@ -68,6 +76,14 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.7',
+    date: '2026-12-30',
+    changes: [
+      'Lyrics Style 1 P4: refined the light-field left info and controls layout; long titles truncate in the side column while the top pill keeps the full title, and long lyric lines and multi-artist metadata no longer overflow; previous/next restore the classic double-triangle icon',
+      'Lyrics Style 6: resolved the conflict between album-cover hover and play/pause scaling so pressing no longer shrinks it, with smoother pause settle and resume bounce; the blurred background now uses a pre-blurred PNG with a subtle grain layer to reduce banding in dark areas',
+    ],
+  },
   {
     version: 'v1.15.6',
     date: '2026-12-30',

@@ -337,6 +337,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.15.7 (2026-12-30)
+
+- Lyrics Style 1 P4: refined the light-field left info and controls layout; long titles truncate in the side column while the top pill keeps the full title, and long lyric lines and multi-artist metadata no longer overflow; previous/next restore the classic double-triangle icon.
+- Lyrics Style 6: resolved the conflict between album-cover hover and play/pause scaling so pressing no longer shrinks it, with smoother pause settle and resume bounce; the blurred background now uses a pre-blurred PNG with a subtle grain layer to reduce banding in dark areas.
+
 ### v1.15.6 (2026-12-30)
 
 - Settings "Software update": a dedicated software update card now sits below About, showing the current version, a primary "Copy for AI to update" button and a secondary "Check for updates" action; failed checks show an actionable hint instead of a technical error.
