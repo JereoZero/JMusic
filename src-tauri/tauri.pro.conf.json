@@ -3,7 +3,9 @@
   "productName": "JlocalMusic Pro",
   "identifier": "com.jlocalmusic.pro",
   "build": {
-    "beforeBuildCommand": "npm run gen:types && npm run build:pro"
+    "beforeDevCommand": "npm run dev:pro",
+    "beforeBuildCommand": "npm run gen:types && npm run build:pro",
+    "frontendDist": "../dist-pro"
   },
   "bundle": {
     "icon": [
@@ -14,7 +16,7 @@
       "icons/pro/icon.png",
       "icons/pro/icon.ico"
     ],
-"windows": {
+    "windows": {
       "nsis": {
         "installerIcon": "icons/pro/icon.ico"
       }

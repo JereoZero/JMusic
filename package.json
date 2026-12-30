@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:pro": "vite --mode pro",
     "dev:aura": "vite --mode aura",
     "prebuild": "npm run gen:types",
     "build": "tsc && vite build",
@@ -13,6 +14,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
+    "tauri:dev:pro": "tauri dev --config src-tauri/tauri.pro.conf.json --features pro-formats",
     "tauri:dev:aura": "node scripts/tauri-aura.mjs dev",
     "tauri:build": "tauri build",
     "tauri:build:pro": "tauri build --config src-tauri/tauri.pro.conf.json --features pro-formats",
@@ -47,7 +49,8 @@
     "version:minor": "node scripts/version.js minor",
     "version:major": "node scripts/version.js major",
     "diagnostics": "bash scripts/collect-diagnostics.sh",
-    "tauri:build:win-fast": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows-fast-build.ps1"
+    "tauri:build:win-fast": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows-fast-build.ps1",
+    "tauri:build:win-fast:pro": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows-fast-build.ps1 -Edition pro"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.15.4",
