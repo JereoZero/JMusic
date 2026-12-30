@@ -57,7 +57,12 @@ const _RailPlaylistCover = memo(function RailPlaylistCover({
   playlist: PlaylistSummary
   active: boolean
 }) {
-  const { cover } = useSongCover(playlist.cover_path ?? '', 'rail', true)
+  const coverPath = playlist.cover_path ?? ''
+  const { cover } = useSongCover(coverPath, 'rail', true)
+  // 网格 / 启动预热已缓存同一歌单的 512px 或 112px 封面时先兜底显示，避免 rail 256px 首趟缺图。
+  const { cover: xlargePreview } = useSongCover(coverPath, 'xlarge', false)
+  const { cover: smallPreview } = useSongCover(coverPath, 'small', false)
+  const displayCover = cover ?? xlargePreview ?? smallPreview
   return (
     <span
       data-cover-visual=""
@@ -67,9 +72,9 @@ const _RailPlaylistCover = memo(function RailPlaylistCover({
       )}
       style={active ? { boxShadow: '0 0 0 2px var(--primary-color, #fff)' } : undefined}
     >
-      {cover ? (
+      {displayCover ? (
         <img
-          src={coverDataUrl(cover) ?? undefined}
+          src={coverDataUrl(displayCover) ?? undefined}
           alt=""
           decoding="async"
           className="h-full w-full object-cover"
