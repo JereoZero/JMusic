@@ -741,7 +741,7 @@ export function useSettingsGeneral() {
     }
   }
 
-  const tabProps: Omit<SettingsGeneralTabProps, 'primaryColor' | 'onShowShortcuts'> = {
+  const tabProps: Omit<SettingsGeneralTabProps, 'primaryColor'> = {
     musicFolder,
     secondaryFolders,
     loading,

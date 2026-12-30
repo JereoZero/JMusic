@@ -67,18 +67,19 @@ interface SettingsInfoRowProps {
   description?: ReactNode
   children?: ReactNode
   className?: string
-  /** 兼容旧调用；当前布局统一把操作控件放在说明下方靠左。 */
+  /** 标题在左、操作控件在右；align 控制右侧控件的纵向对齐。 */
   align?: 'center' | 'start'
   titleClassName?: string
   descriptionClassName?: string
 }
 
-/** 设置信息行：左侧只保留标题与操作控件；详细说明改为悬停标题时的提示，不再常驻占位。 */
+/** 设置信息行：标题与说明在左，操作控件（按钮、开关、分段选择等）统一靠右。 */
 export function SettingsInfoRow({
   title,
   description,
   children,
   className,
+  align = 'center',
   titleClassName,
 }: SettingsInfoRowProps) {
   const descriptionText =
@@ -89,8 +90,14 @@ export function SettingsInfoRow({
         : null
 
   return (
-    <div className={cn('py-4 first:pt-0 last:pb-0', className)}>
-      <div className="min-w-0">
+    <div
+      className={cn(
+        'flex justify-between gap-4 py-4 first:pt-0 last:pb-0',
+        align === 'start' ? 'items-start' : 'items-center',
+        className
+      )}
+    >
+      <div className="min-w-0 flex-1">
         <h3 className={cn('text-[13px] font-medium leading-snug text-zinc-100', titleClassName)}>
           {descriptionText ? (
             <Tooltip
@@ -105,10 +112,17 @@ export function SettingsInfoRow({
             title
           )}
         </h3>
-        {children && (
-          <div className="mt-2.5 flex max-w-full flex-wrap items-center gap-2.5">{children}</div>
-        )}
       </div>
+      {children && (
+        <div
+          className={cn(
+            'flex max-w-[68%] min-w-0 shrink-0 flex-wrap items-center justify-end gap-2.5',
+            align === 'start' && 'items-start'
+          )}
+        >
+          {children}
+        </div>
+      )}
     </div>
   )
 }

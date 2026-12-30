@@ -83,7 +83,7 @@ export default function SettingsFolderSection({
         ))}
       </SettingsRows>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-white/[0.07] pt-4">
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5 border-t border-white/[0.07] pt-4">
         <button
           type="button"
           onClick={handleRescan}

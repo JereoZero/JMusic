@@ -287,11 +287,7 @@ export default function SettingsView({
                     className="space-y-7"
                     entranceClassName="animate-settings-tab-in"
                   >
-                    <SettingsGeneralTab
-                      primaryColor={primaryColor}
-                      onShowShortcuts={onShowShortcuts}
-                      {...generalTabProps}
-                    />
+                    <SettingsGeneralTab primaryColor={primaryColor} {...generalTabProps} />
                   </OneShotEntranceDiv>
                 </motion.div>
               )}
@@ -356,6 +352,7 @@ export default function SettingsView({
                   >
                     <SettingsAboutHelpTab
                       primaryColor={primaryColor}
+                      onShowShortcuts={onShowShortcuts}
                       libraryPromptItems={generalTabProps.libraryPromptItems}
                       copiedLibraryPromptId={generalTabProps.copiedLibraryPromptId}
                       handleCopyLibraryPrompt={generalTabProps.handleCopyLibraryPrompt}

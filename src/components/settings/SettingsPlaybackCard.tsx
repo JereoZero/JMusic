@@ -36,7 +36,29 @@ export default function SettingsPlaybackCard({
 
   return (
     <SettingsPanel>
-      <SettingsCardHeader icon={Volume2} title="播放设置" hint="音质与输出" />
+      <SettingsCardHeader
+        icon={Volume2}
+        title="播放设置"
+        hint="音质与输出"
+        right={
+          <button
+            type="button"
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((open) => !open)}
+            className={cn(s1ButtonSecondaryClass, 'h-8 px-3 text-[12px]')}
+          >
+            <SlidersHorizontal size={14} className="text-zinc-400" />
+            高级
+            <ChevronDown
+              size={15}
+              className={cn(
+                'text-zinc-500 transition-transform duration-200',
+                advancedOpen && 'rotate-180'
+              )}
+            />
+          </button>
+        }
+      />
       <SettingsRows>
         <SettingsInfoRow title="音频输出设备" description="切换后当前歌曲继续播放">
           <div className="flex items-center gap-2.5">
@@ -69,64 +91,41 @@ export default function SettingsPlaybackCard({
           </div>
         </SettingsInfoRow>
 
-        <div className="py-4 last:pb-0">
-          <button
-            type="button"
-            aria-expanded={advancedOpen}
-            onClick={() => setAdvancedOpen((open) => !open)}
-            className="m3-state gravity-press-soft flex w-full items-center justify-between gap-3 py-0.5 text-left"
-          >
-            <span className="flex items-center gap-2 text-[13px] font-medium text-zinc-100">
-              <SlidersHorizontal size={15} className="text-zinc-400" />
-              高级
-            </span>
-            <ChevronDown
-              size={17}
-              className={cn(
-                'shrink-0 text-zinc-500 transition-transform duration-200',
-                advancedOpen && 'rotate-180'
-              )}
-            />
-          </button>
-          {advancedOpen && (
-            <div
-              data-testid="settings-playback-advanced"
-              className="mt-3.5 border-t border-white/[0.07] pt-4"
-            >
-              <SettingsInfoRow title="ReplayGain 响度对齐" description="按标签自动平衡音量">
-                <div className={s1SegmentedClass}>
-                  {(['off', 'track', 'album'] as const).map((mode) => {
-                    const active = replayGainMode === mode
-                    const label = mode === 'off' ? '关闭' : mode === 'track' ? '按曲目' : '按专辑'
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        disabled={playbackBusy}
-                        aria-pressed={active}
-                        onClick={() => handleChangeReplayGain(mode)}
-                        className={cn(
-                          s1SegmentButtonClass,
-                          active ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
-                        )}
-                        style={
-                          active
-                            ? {
-                                backgroundColor: primaryColor,
-                                color: getOnPrimary(primaryColor),
-                              }
-                            : undefined
-                        }
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
-                </div>
-              </SettingsInfoRow>
-            </div>
-          )}
-        </div>
+        {advancedOpen && (
+          <div data-testid="settings-playback-advanced" className="pt-4">
+            <SettingsInfoRow title="ReplayGain 响度对齐" description="按标签自动平衡音量">
+              <div className={s1SegmentedClass}>
+                {(['off', 'track', 'album'] as const).map((mode) => {
+                  const active = replayGainMode === mode
+                  const label = mode === 'off' ? '关闭' : mode === 'track' ? '按曲目' : '按专辑'
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={playbackBusy}
+                      aria-pressed={active}
+                      onClick={() => handleChangeReplayGain(mode)}
+                      className={cn(
+                        s1SegmentButtonClass,
+                        active ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
+                      )}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: primaryColor,
+                              color: getOnPrimary(primaryColor),
+                            }
+                          : undefined
+                      }
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+            </SettingsInfoRow>
+          </div>
+        )}
       </SettingsRows>
     </SettingsPanel>
   )

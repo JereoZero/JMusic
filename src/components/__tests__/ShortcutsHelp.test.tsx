@@ -40,4 +40,18 @@ describe('ShortcutsHelp 焦点约束与热键阻塞（S1-04 / S1-05）', () => {
     unmount()
     trigger.remove()
   })
+
+  it('只展示少量常用快捷键，不再列出列表操作与滑块等进阶条目', () => {
+    const { unmount } = render(<ShortcutsHelp open onClose={vi.fn()} />)
+    expect(screen.getByRole('dialog', { name: '键盘快捷键' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(8)
+    expect(screen.getByText('播放 / 暂停')).toBeInTheDocument()
+    expect(screen.getByText('上一首 / 下一首')).toBeInTheDocument()
+    expect(screen.getByText('全局搜索')).toBeInTheDocument()
+    expect(screen.queryByText('滑块（聚焦后）')).toBeNull()
+    expect(screen.queryByText('歌曲列表')).toBeNull()
+    expect(screen.queryByText('Ctrl 1–6')).toBeNull()
+    expect(screen.queryByText('对话框')).toBeNull()
+    unmount()
+  })
 })

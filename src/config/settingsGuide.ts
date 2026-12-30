@@ -19,7 +19,7 @@ export const GUIDE_SECTIONS: { title: string; items: GuideItem[] }[] = [
       },
       {
         title: '播放、搜索与快捷键',
-        desc: `单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；${MOD_KEY_LABEL}K 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；${MOD_KEY_LABEL}/ 查看全部快捷键。`,
+        desc: `单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；${MOD_KEY_LABEL}K 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；${MOD_KEY_LABEL}/ 查看常用快捷键。`,
       },
       {
         title: '喜欢 / 隐藏',

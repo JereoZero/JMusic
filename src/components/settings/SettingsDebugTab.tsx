@@ -11,7 +11,7 @@ import StandardHiddenFeatureSwitches, {
 } from './StandardHiddenFeatureSwitches'
 import ProFormatSwitches from './ProFormatSwitches'
 import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
-import { s1ButtonDangerClass } from './settingsContentClasses'
+import { s1ButtonDangerClass, s1ButtonSecondaryClass } from './settingsContentClasses'
 import { IS_PRO_EDITION } from '../../config/edition'
 
 function formatCacheBytes(bytes: number): string {
@@ -63,34 +63,38 @@ export default function SettingsDebugTab({
     <>
       <SettingsPanel>
         <div data-testid="developer-card">
-          <SettingsCardHeader icon={Power} title="开发者模式" hint="只控制下方选项显示" />
-          <div className="mt-4">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={developerMode}
-              aria-label="开发者模式"
-              onClick={() => setDeveloperMode(!developerMode)}
-              className={cn(
-                'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-8 w-14 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
-                !developerMode && 'bg-[var(--surface-3)]'
-              )}
-              style={developerMode ? { backgroundColor: primaryColor } : undefined}
-            >
-              <span
+          <SettingsCardHeader
+            icon={Power}
+            title="开发者模式"
+            hint="只控制下方选项显示"
+            right={
+              <button
+                type="button"
+                role="switch"
+                aria-checked={developerMode}
+                aria-label="开发者模式"
+                onClick={() => setDeveloperMode(!developerMode)}
                 className={cn(
-                  'absolute left-0.5 top-0.5 h-7 w-7 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                  developerMode && 'translate-x-6'
+                  'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-8 w-14 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+                  !developerMode && 'bg-[var(--surface-3)]'
                 )}
-              />
-            </button>
-          </div>
+                style={developerMode ? { backgroundColor: primaryColor } : undefined}
+              >
+                <span
+                  className={cn(
+                    'absolute left-0.5 top-0.5 h-7 w-7 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                    developerMode && 'translate-x-6'
+                  )}
+                />
+              </button>
+            }
+          />
           {developerMode && (
             <div
               data-developer-options
               className="mt-4 space-y-3 border-t border-white/[0.07] pt-4"
             >
-              <div className="flex flex-col items-start gap-3 rounded-[16px] border border-white/[0.07] bg-white/[0.025] px-4 py-4">
+              <div className="flex items-center justify-between gap-3 rounded-[16px] border border-white/[0.07] bg-white/[0.025] px-4 py-4">
                 <div className="min-w-0">
                   <Tooltip
                     label="锁定后仅禁止调节下方开关。"
@@ -193,23 +197,27 @@ export default function SettingsDebugTab({
 
       <SettingsPanel>
         <div data-testid="logs-card">
-          <SettingsCardHeader icon={FileText} title="日志与诊断" hint="系统日志与崩溃报告" />
-          <div className="mt-4">
-            <Tooltip
-              label="复制系统日志、持久化日志、操作日志与最近崩溃报告到剪贴板，遇到问题发给助手即可定位"
-              side="bottom"
-              align="center"
-            >
-              <button
-                type="button"
-                onClick={onCopyLogs}
-                className="flex shrink-0 items-center gap-2 whitespace-nowrap h-10 rounded-full px-4 text-[13px] font-medium bg-white/[0.06] text-zinc-200 hover:text-white m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]"
+          <SettingsCardHeader
+            icon={FileText}
+            title="日志与诊断"
+            hint="系统日志与崩溃报告"
+            right={
+              <Tooltip
+                label="复制系统日志、持久化日志、操作日志与最近崩溃报告到剪贴板，遇到问题发给助手即可定位"
+                side="bottom"
+                align="right"
               >
-                <Copy size={15} />
-                复制日志
-              </button>
-            </Tooltip>
-          </div>
+                <button
+                  type="button"
+                  onClick={onCopyLogs}
+                  className={cn(s1ButtonSecondaryClass, 'h-8 px-3 text-[12px]')}
+                >
+                  <Copy size={14} />
+                  复制日志
+                </button>
+              </Tooltip>
+            }
+          />
         </div>
       </SettingsPanel>
 
