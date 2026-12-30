@@ -1769,11 +1769,14 @@ impl AudioPlayer {
         #[cfg(not(feature = "pro-formats"))]
         let had_outgoing = false;
 
+        // 进度任务已中止且持 play_lock，当前曲锁调倍率在退出淡出期间不会再变化；
+        // 先取出倍率，把 handle 的输出秒换算回结算使用的原曲秒。
+        let playback_speed = self.gapless.lock().await.playback_speed();
         let (position, had_active) = {
             let mut handle_guard = self.handle.lock().await;
             let had_active = handle_guard.is_some();
             let position = if let Some(ref mut h) = *handle_guard {
-                let position = h.position();
+                let position = h.position() * playback_speed;
                 h.stop(fade_tween);
                 position
             } else {
