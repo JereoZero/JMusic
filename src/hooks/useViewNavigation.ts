@@ -8,7 +8,12 @@ import {
 import type { ViewEnterDirection } from '../utils/viewEnterMotion'
 import { CLOSE_LYRICS_EVENT, LOCATE_CURRENT_EVENT, RESET_SONG_LIST_SCROLL_EVENT } from './index'
 import { captureLyricsEntryOrigin } from '../utils/lyricsEntryMotion'
-import { requestNavigateBack, requestNavigateForward } from '../utils/navigationEvents'
+import {
+  requestBrowseResetRoot,
+  requestNavigateBack,
+  requestNavigateForward,
+  VIEW_HISTORY_BACK_EVENT,
+} from '../utils/navigationEvents'
 import type { ViewType } from '../types'
 
 interface ViewNavigationProps {
@@ -87,11 +92,15 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
   )
 
   const handleViewChange = useCallback(
-    (view: ViewType, options?: { detailExpected?: boolean }) => {
+    (view: ViewType, options?: { detailExpected?: boolean; fromEntityNav?: boolean }) => {
       // 明确点了某个导航项就是想看那个视图，mini 卡片不该继续占着主内容区
       cancelToNormal()
       pushViewHistory(view)
       const from = currentViewRef.current
+      // 主动左键点侧栏进入专辑 / 歌手：清除跨详情返回标记，按视图记忆恢复或打开
+      if (!options?.fromEntityNav && (view === 'albums' || view === 'artists')) {
+        useEntityNavStore.getState().setBrowseDetailOrigin(view, null)
+      }
       if (view !== 'settings') {
         previousViewRef.current = view
       }
@@ -101,23 +110,18 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
       if (from === view && (view === 'local' || view === 'liked')) {
         window.dispatchEvent(new Event(RESET_SONG_LIST_SCROLL_EVENT))
       }
+      // 重新点击已激活的「专辑 / 歌手」：回到本视图根列表并滚动到顶部
+      if (from === view && (view === 'albums' || view === 'artists')) {
+        useEntityNavStore.getState().setBrowseDetailOrigin(view, null)
+        requestBrowseResetRoot(view)
+      }
       scheduleViewSwitch(view)
     },
     [cancelToNormal, pushViewHistory, scheduleViewSwitch]
   )
 
-  // 视图返回 / 前进：先让当前视图的详情页消费，否则按视图历史切换
-  const navigateViewHistory = useCallback(
+  const stepViewHistory = useCallback(
     (delta: -1 | 1) => {
-      if (delta < 0) {
-        if (requestNavigateBack()) return
-        if (showLyricsRef.current) {
-          window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
-          return
-        }
-      } else if (requestNavigateForward()) {
-        return
-      }
       const history = viewHistoryRef.current
       const nextIndex = history.index + delta
       if (nextIndex < 0 || nextIndex >= history.entries.length) return
@@ -139,6 +143,33 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
     [cancelToNormal, scheduleViewSwitch]
   )
 
+  // 视图返回 / 前进：先让当前视图的详情页消费，否则按视图历史切换
+  const navigateViewHistory = useCallback(
+    (delta: -1 | 1) => {
+      if (delta < 0) {
+        if (requestNavigateBack()) return
+        if (showLyricsRef.current) {
+          window.dispatchEvent(new Event(CLOSE_LYRICS_EVENT))
+          return
+        }
+      } else if (requestNavigateForward()) {
+        return
+      }
+      stepViewHistory(delta)
+    },
+    [stepViewHistory]
+  )
+
+  // 详情页跨实体关联打开后的「返回来源详情」：直接走视图历史后退，不再触发详情页消费
+  useEffect(() => {
+    const onViewHistoryBack = (e: Event) => {
+      e.preventDefault()
+      stepViewHistory(-1)
+    }
+    window.addEventListener(VIEW_HISTORY_BACK_EVENT, onViewHistoryBack)
+    return () => window.removeEventListener(VIEW_HISTORY_BACK_EVENT, onViewHistoryBack)
+  }, [stepViewHistory])
+
   // 点击侧栏空白处：歌词模式下退出歌词页。
   // 走事件而不是直接 setShowLyrics(false)，让 LyricsView 自己播完 200ms 退场动画。
   // 非歌词模式下什么都不做（空白处点击不该有副作用）。
@@ -159,12 +190,29 @@ export function useViewNavigation({ cancelToNormal }: ViewNavigationProps) {
       consumeEntityNav()
       return
     }
+    if (entityNavRequest.type === 'album') {
+      // 从歌手视图点专辑关联时记录来源，目标专辑详情返回时可退回来源歌手详情
+      useEntityNavStore
+        .getState()
+        .setBrowseDetailOrigin('albums', currentViewRef.current === 'artists' ? 'artists' : null)
+      handleViewChange('albums', { detailExpected: true, fromEntityNav: true })
+      return
+    }
+    if (entityNavRequest.type === 'artist') {
+      useEntityNavStore
+        .getState()
+        .setBrowseDetailOrigin('artists', currentViewRef.current === 'albums' ? 'albums' : null)
+      handleViewChange('artists', { detailExpected: true, fromEntityNav: true })
+      return
+    }
+    if (entityNavRequest.type === 'browse') {
+      const target = entityNavRequest.mode
+      useEntityNavStore.getState().setBrowseDetailOrigin(target, null)
+      handleViewChange(target, { detailExpected: false, fromEntityNav: true })
+      return
+    }
     if (entityNavRequest.type === 'playlist') {
       handleViewChange('playlists', { detailExpected: true })
-    } else {
-      handleViewChange('albums', {
-        detailExpected: entityNavRequest.type === 'album' || entityNavRequest.type === 'artist',
-      })
     }
   }, [entityNavRequest, handleViewChange, consumeEntityNav])
 

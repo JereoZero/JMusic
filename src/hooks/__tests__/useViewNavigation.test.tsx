@@ -4,7 +4,12 @@ import { useEntityNavStore } from '../../stores/entityNavStore'
 import { resetViewDetailOpen, setViewDetailOpen } from '../../app/viewDetailState'
 import { useViewNavigation } from '../useViewNavigation'
 import { CLOSE_LYRICS_EVENT, LOCATE_CURRENT_EVENT } from '..'
-import { NAV_BACK_EVENT, NAV_FORWARD_EVENT } from '../../utils/navigationEvents'
+import {
+  BROWSE_RESET_ROOT_EVENT,
+  NAV_BACK_EVENT,
+  NAV_FORWARD_EVENT,
+  requestViewHistoryBack,
+} from '../../utils/navigationEvents'
 
 function setup() {
   const cancelToNormal = vi.fn()
@@ -18,7 +23,10 @@ function hasDispatchedEvent(spy: { mock: { calls: unknown[][] } }, type: string)
 
 describe('useViewNavigation', () => {
   beforeEach(() => {
-    useEntityNavStore.setState({ request: null })
+    useEntityNavStore.setState({
+      request: null,
+      browseDetailOrigin: { albums: null, artists: null },
+    })
     resetViewDetailOpen()
   })
 
@@ -285,10 +293,16 @@ describe('useViewNavigation', () => {
     expect(useEntityNavStore.getState().request).toBeNull()
   })
 
-  it('通过实体导航找专辑 / 歌手 / 歌单（带二级详情）时切入从左到右（right）', async () => {
+  it('通过实体导航找专辑 / 歌手 / 歌单（带二级详情）时切入对应视图并从左到右（right）', async () => {
     const { result } = setup()
 
     act(() => useEntityNavStore.getState().navigate({ type: 'artist', key: 'artist-key' }))
+    await waitFor(() => expect(result.current.currentView).toBe('artists'))
+    expect(result.current.viewEnterDir).toBe('right')
+
+    act(() => result.current.handleViewChange('liked'))
+    await waitFor(() => expect(result.current.currentView).toBe('liked'))
+    act(() => useEntityNavStore.getState().navigate({ type: 'album', key: 'album-key' }))
     await waitFor(() => expect(result.current.currentView).toBe('albums'))
     expect(result.current.viewEnterDir).toBe('right')
 
@@ -297,6 +311,68 @@ describe('useViewNavigation', () => {
     act(() => useEntityNavStore.getState().navigate({ type: 'playlist', id: 'playlist-id' }))
     await waitFor(() => expect(result.current.currentView).toBe('playlists'))
     expect(result.current.viewEnterDir).toBe('right')
+  })
+
+  it('收到 browse 请求时按 mode 切入独立专辑 / 歌手视图（清空状态型入口走一级方向 left）', async () => {
+    const { result } = setup()
+
+    act(() => useEntityNavStore.getState().navigate({ type: 'browse', mode: 'artists' }))
+    await waitFor(() => expect(result.current.currentView).toBe('artists'))
+    expect(result.current.viewEnterDir).toBe('left')
+
+    act(() => useEntityNavStore.getState().navigate({ type: 'browse', mode: 'albums' }))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(result.current.viewEnterDir).toBe('left')
+  })
+
+  it('重复点击已激活的专辑 / 歌手派发回根列表事件，并携带对应模式', async () => {
+    const { result } = setup()
+    const events: Array<{ mode?: string }> = []
+    const listener = (e: Event) => events.push((e as CustomEvent).detail ?? {})
+    window.addEventListener(BROWSE_RESET_ROOT_EVENT, listener)
+
+    try {
+      act(() => result.current.handleViewChange('albums'))
+      await waitFor(() => expect(result.current.currentView).toBe('albums'))
+      act(() => result.current.handleViewChange('albums'))
+      expect(events).toEqual([{ mode: 'albums' }])
+
+      act(() => result.current.handleViewChange('artists'))
+      await waitFor(() => expect(result.current.currentView).toBe('artists'))
+      act(() => result.current.handleViewChange('artists'))
+      expect(events).toEqual([{ mode: 'albums' }, { mode: 'artists' }])
+
+      // 切到其他视图不误触发回根事件
+      act(() => result.current.handleViewChange('liked'))
+      await waitFor(() => expect(result.current.currentView).toBe('liked'))
+      expect(events).toHaveLength(2)
+    } finally {
+      window.removeEventListener(BROWSE_RESET_ROOT_EVENT, listener)
+    }
+  })
+
+  it('从歌手进入专辑关联详情时记录来源视图，返回事件沿视图历史退回歌手', async () => {
+    const { result } = setup()
+    act(() => result.current.handleViewChange('artists'))
+    await waitFor(() => expect(result.current.currentView).toBe('artists'))
+
+    act(() => useEntityNavStore.getState().navigate({ type: 'album', key: 'album-key' }))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    expect(useEntityNavStore.getState().browseDetailOrigin.albums).toBe('artists')
+
+    let handled = false
+    act(() => {
+      handled = requestViewHistoryBack()
+    })
+    expect(handled).toBe(true)
+    await waitFor(() => expect(result.current.currentView).toBe('artists'))
+
+    // 反向：从专辑进入歌手详情，来源记录为 albums
+    act(() => result.current.handleViewChange('albums'))
+    await waitFor(() => expect(result.current.currentView).toBe('albums'))
+    act(() => useEntityNavStore.getState().navigate({ type: 'artist', key: 'artist-key' }))
+    await waitFor(() => expect(result.current.currentView).toBe('artists'))
+    expect(useEntityNavStore.getState().browseDetailOrigin.artists).toBe('albums')
   })
 
   it('handleToggleLyrics 切换歌词开合状态：关闭走关闭事件，等待退场后再卸载', () => {

@@ -24,7 +24,7 @@ const SONGS: Song[] = [
 ]
 
 function setup() {
-  const browse = renderHook(() => useAlbumsBrowse({ onCloseMenus: () => {} }))
+  const browse = renderHook(() => useAlbumsBrowse({ mode: 'artists', onCloseMenus: () => {} }))
   const locate = renderHook(() => useAlbumsLocate(browse.result.current))
   return { browse: browse.result, locate: locate.result }
 }

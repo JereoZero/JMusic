@@ -7,7 +7,7 @@ import { useEntityNavStore } from '../stores/entityNavStore'
 import { usePersistedSearch, useDebouncedValue } from './index'
 import { usePinyinEngine } from './usePinyinEngine'
 import { useEscapeLayer } from './useEscapeLayer'
-import { NAV_BACK_EVENT } from '../utils/navigationEvents'
+import { NAV_BACK_EVENT, requestViewHistoryBack } from '../utils/navigationEvents'
 import type { Album, AlbumSortKey } from '../utils/albums'
 import { albumKeyOfSong } from '../utils/albums'
 import type { Artist, ArtistSortKey } from '../utils/artists'
@@ -21,28 +21,21 @@ import {
   sortArtistsList,
 } from '../utils/librarySelectors'
 import { RailAlbumCover, RailArtistCover } from '../components/albums/AlbumCovers'
-
-/** 「专辑 / 歌手」浏览方式 */
-export type BrowseMode = 'albums' | 'artists'
-
-// 默认优先展示歌手：每次进入专辑页都先落在「歌手」，而不是记住上次停留的页签
-export const MODE_OPTIONS: { key: BrowseMode; label: string }[] = [
-  { key: 'artists', label: '歌手' },
-  { key: 'albums', label: '专辑' },
-]
+import type { BrowseMode } from '../types'
 
 interface UseAlbumsBrowseOptions {
-  /** 切换浏览方式 / 选中条目时关闭打开的专辑 / 歌手右键菜单 */
+  /** 本视图固定浏览模式：专辑 / 歌手各自是独立常驻视图，不再共享一个 mode 状态 */
+  mode: BrowseMode
+  /** 选中条目 / 消费跨视图请求时关闭打开的专辑 / 歌手右键菜单 */
   onCloseMenus: () => void
 }
 
 /**
  * 专辑 / 歌手浏览的状态、派生列表与导航编排：
- * 浏览模式、双搜索词、排序、选中实体、二级菜单筛选、当前播放高亮、实体导航跳转、
+ * 固定浏览模式、双搜索词、排序、选中实体、二级菜单筛选、当前播放高亮、实体导航跳转、
  * 详情 Esc 返回与后退事件。列表分组 / 筛选 / 排序一律复用 `librarySelectors` 既有 selector。
  */
-export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
-  const [mode, setMode] = useState<BrowseMode>('artists')
+export function useAlbumsBrowse({ mode, onCloseMenus }: UseAlbumsBrowseOptions) {
   // 两种浏览方式各用独立的搜索词：切回来时不会带着另一种方式的关键词
   const [albumSearchInput, setAlbumSearchInput] = usePersistedSearch('albums')
   const [artistSearchInput, setArtistSearchInput] = usePersistedSearch('artists')
@@ -58,6 +51,9 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
   const [railSearchQuery, setRailSearchQuery] = useState('')
   // 专辑浏览时按歌手筛选（由歌手详情「N 张专辑」进入）；null 表示显示全部专辑
   const [artistAlbumFilterKey, setArtistAlbumFilterKey] = useState<string | null>(null)
+  const clearDetailOrigin = useCallback(() => {
+    useEntityNavStore.getState().setBrowseDetailOrigin(mode, null)
+  }, [mode])
 
   const currentSong = usePlayerStore((s) => s.currentSong)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -192,47 +188,51 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
     [currentAlbumKey]
   )
 
-  const handleModeChange = useCallback(
-    (next: BrowseMode) => {
-      // 手动切换浏览方式或由跨视图导航进入时，清除上一次的歌手专辑筛选
-      onCloseMenus()
-      setArtistAlbumFilterKey(null)
-      setMode(next)
-    },
-    [onCloseMenus]
-  )
-
   // 跨视图跳转（任意列表行内点击「专辑名 / 歌手名」）：
-  // 打开对应详情，并把浏览方式同步过去，这样从详情返回时看到的是同类网格
+  // 每个视图只消费自己的请求，且打开详情 / 清空筛选均不干扰另一视图已保留的状态
   const entityNavRequest = useEntityNavStore((s) => s.request)
   const consumeEntityNav = useEntityNavStore((s) => s.consume)
   useEffect(() => {
     if (!entityNavRequest) return
-    if (entityNavRequest.type === 'album') {
+    const navStore = useEntityNavStore.getState()
+    if (entityNavRequest.type === 'album' && mode === 'albums') {
+      onCloseMenus()
       setSelectedArtistKey(null)
       setSelectedAlbumKey(entityNavRequest.key)
-      handleModeChange('albums')
       if (entityNavRequest.locateCurrent) {
         const playing = usePlayerStore.getState().currentSong
         if (playing) requestLocateCurrentSong(playing.path)
       }
-    } else if (entityNavRequest.type === 'artist') {
+    } else if (entityNavRequest.type === 'artist' && mode === 'artists') {
+      onCloseMenus()
       setSelectedAlbumKey(null)
       setSelectedArtistKey(entityNavRequest.key)
-      handleModeChange('artists')
       if (entityNavRequest.locateCurrent) {
         const playing = usePlayerStore.getState().currentSong
         if (playing) requestLocateCurrentSong(playing.path)
       }
-    } else if (entityNavRequest.type === 'browse') {
+    } else if (entityNavRequest.type === 'browse' && entityNavRequest.mode === mode) {
+      navStore.setBrowseDetailOrigin(mode, null)
+      onCloseMenus()
       setSelectedAlbumKey(null)
       setSelectedArtistKey(null)
-      handleModeChange(entityNavRequest.mode)
+      setLocateRequest(null)
+      if (mode === 'albums') {
+        setArtistAlbumFilterKey(entityNavRequest.artistKey ?? null)
+        if (entityNavRequest.artistKey) setAlbumSearchInput('')
+      }
     } else {
       return
     }
     consumeEntityNav()
-  }, [entityNavRequest, consumeEntityNav, handleModeChange, requestLocateCurrentSong])
+  }, [
+    entityNavRequest,
+    mode,
+    consumeEntityNav,
+    onCloseMenus,
+    requestLocateCurrentSong,
+    setAlbumSearchInput,
+  ])
 
   // 条目因隐藏/扫描变化消失时回到网格
   useEffect(() => {
@@ -248,75 +248,111 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
     if (artistAlbumFilterKey && !albumFilterArtist) setArtistAlbumFilterKey(null)
   }, [artistAlbumFilterKey, albumFilterArtist])
 
-  // 详情页 Esc 返回网格：走 Esc 分层栈，浮层 / 多选激活时自动让出优先级
+  // 详情页 Esc / Alt+← 返回：若来自另一实体详情，先沿视图历史退回来源详情；否则回到本视图网格
   const hasDetail = Boolean(selectedAlbum || selectedArtist)
   const closeDetail = useCallback(() => {
     setSelectedAlbumKey(null)
     setSelectedArtistKey(null)
     setLocateRequest(null)
-  }, [])
-  useEscapeLayer(hasDetail, closeDetail)
+    clearDetailOrigin()
+  }, [clearDetailOrigin])
+  const handleDetailBack = useCallback(() => {
+    if (!hasDetail) return
+    // 来源详情仍在全局导航记录里时走视图历史退回；若用户已主动点过侧栏，记录会被清空，此时关闭本详情
+    const origin = useEntityNavStore.getState().browseDetailOrigin[mode]
+    if (origin) {
+      clearDetailOrigin()
+      if (requestViewHistoryBack()) return
+    }
+    closeDetail()
+  }, [hasDetail, mode, clearDetailOrigin, closeDetail])
+  // 走 Esc 分层栈，浮层 / 多选激活时自动让出优先级
+  useEscapeLayer(hasDetail, handleDetailBack)
 
-  // Alt+← / 鼠标侧键：先把专辑 / 歌手详情关掉，再走视图返回历史
+  // Alt+← / 鼠标侧键：先把详情按来源路径退回，再走视图返回历史
   useEffect(() => {
     const onBack = (e: Event) => {
-      if (!selectedAlbumKey && !selectedArtistKey) return
+      if (!hasDetail) return
       e.preventDefault()
-      closeDetail()
+      handleDetailBack()
     }
     window.addEventListener(NAV_BACK_EVENT, onBack)
     return () => window.removeEventListener(NAV_BACK_EVENT, onBack)
-  }, [selectedAlbumKey, selectedArtistKey, closeDetail])
+  }, [hasDetail, handleDetailBack])
 
-  const handleOpenAlbum = useCallback((album: Album) => {
-    setLocateRequest(null)
-    setSelectedAlbumKey(album.key)
-  }, [])
-
-  const handleOpenArtist = useCallback((artist: Artist) => {
-    setLocateRequest(null)
-    setSelectedArtistKey(artist.key)
-  }, [])
-
-  const handleSelectRailAlbum = useCallback(
+  const handleOpenAlbum = useCallback(
     (album: Album) => {
-      onCloseMenus()
+      clearDetailOrigin()
       setLocateRequest(null)
       setSelectedArtistKey(null)
       setSelectedAlbumKey(album.key)
     },
-    [onCloseMenus]
+    [clearDetailOrigin]
+  )
+
+  const handleOpenArtist = useCallback(
+    (artist: Artist) => {
+      clearDetailOrigin()
+      setLocateRequest(null)
+      setSelectedAlbumKey(null)
+      setSelectedArtistKey(artist.key)
+    },
+    [clearDetailOrigin]
+  )
+
+  const handleSelectRailAlbum = useCallback(
+    (album: Album) => {
+      onCloseMenus()
+      clearDetailOrigin()
+      setLocateRequest(null)
+      setSelectedArtistKey(null)
+      setSelectedAlbumKey(album.key)
+    },
+    [onCloseMenus, clearDetailOrigin]
   )
 
   const handleSelectRailArtist = useCallback(
     (artist: Artist) => {
       onCloseMenus()
+      clearDetailOrigin()
       setLocateRequest(null)
       setSelectedAlbumKey(null)
       setSelectedArtistKey(artist.key)
     },
+    [onCloseMenus, clearDetailOrigin]
+  )
+
+  // 专辑详情点击歌手名：切到独立的歌手视图并打开该歌手详情（保留当前专辑详情供返回）
+  const handleOpenArtistByKey = useCallback(
+    (artistKey: string) => {
+      onCloseMenus()
+      useEntityNavStore.getState().navigate({ type: 'artist', key: artistKey })
+    },
     [onCloseMenus]
   )
 
-  // 专辑详情点击歌手名：直接打开该歌手详情，并把浏览方式切到歌手
-  const handleOpenArtistByKey = useCallback((artistKey: string) => {
-    setArtistAlbumFilterKey(null)
-    setSelectedAlbumKey(null)
-    setSelectedArtistKey(artistKey)
-    setMode('artists')
-  }, [])
-
-  // 歌手详情「N 张专辑」：像点击专辑 / 歌手切换一样进入专辑网格，并筛选出该歌手的专辑
+  // 歌手详情「N 张专辑」：切到独立的专辑视图并筛选该歌手的专辑（保留当前歌手详情供返回）
   const handleOpenArtistAlbums = useCallback(
     (artist: Artist) => {
-      setSelectedAlbumKey(null)
-      setSelectedArtistKey(null)
-      setArtistAlbumFilterKey(artist.key)
-      setAlbumSearchInput('')
-      setMode('albums')
+      onCloseMenus()
+      useEntityNavStore.getState().navigate({
+        type: 'browse',
+        mode: 'albums',
+        artistKey: artist.key,
+      })
     },
-    [setAlbumSearchInput]
+    [onCloseMenus]
   )
+
+  // 再次点击已激活侧栏项：回到本视图根列表（关闭详情、清除歌手筛选与定位），搜索/排序保留
+  const handleResetToRoot = useCallback(() => {
+    onCloseMenus()
+    clearDetailOrigin()
+    setSelectedAlbumKey(null)
+    setSelectedArtistKey(null)
+    setArtistAlbumFilterKey(null)
+    setLocateRequest(null)
+  }, [onCloseMenus, clearDetailOrigin])
 
   return {
     // 状态
@@ -376,7 +412,6 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
     requestLocateCurrentSong,
     // 动作
     handleRefreshList,
-    handleModeChange,
     handleOpenAlbum,
     handleOpenArtist,
     handleSelectRailAlbum,
@@ -384,5 +419,7 @@ export function useAlbumsBrowse({ onCloseMenus }: UseAlbumsBrowseOptions) {
     handleOpenArtistByKey,
     handleOpenArtistAlbums,
     closeDetail,
+    handleDetailBack,
+    handleResetToRoot,
   }
 }

@@ -18,6 +18,7 @@ import LikedView from './views/LikedView'
 import {
   LocalView,
   AlbumsView,
+  ArtistsView,
   PlaylistsView,
   HiddenView,
   HistoryView,
@@ -238,7 +239,9 @@ function AppContent() {
         case 'local':
           return <LocalView />
         case 'albums':
-          return <AlbumsView />
+          return <AlbumsView mode="albums" />
+        case 'artists':
+          return <ArtistsView />
         case 'playlists':
           return <PlaylistsView />
         case 'hidden':

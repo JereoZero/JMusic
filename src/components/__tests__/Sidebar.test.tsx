@@ -41,15 +41,32 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '历史' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '本地' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '专辑' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '歌手' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '歌单' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '隐藏' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '设置' })).toBeInTheDocument()
+  })
+
+  it('主导航按单层 7 项平铺：喜欢 / 歌单 / 本地 / 专辑 / 歌手 / 历史 / 隐藏，无分组标题或分隔线', () => {
+    const { container } = render(<Sidebar {...defaultProps} />)
+    const nav = container.querySelector('nav.sidebar-nav-primary') as HTMLElement
+    expect(
+      Array.from(nav.querySelectorAll('button')).map((btn) => btn.getAttribute('aria-label'))
+    ).toEqual(['喜欢', '歌单', '本地', '专辑', '歌手', '历史', '隐藏'])
+    expect(nav.querySelector('[role="separator"], hr')).toBeNull()
+    expect(nav.querySelector('[data-nav-group], .sidebar-nav-group')).toBeNull()
   })
 
   it('点击专辑应该调用 onViewChange', () => {
     render(<Sidebar {...defaultProps} />)
     fireEvent.click(screen.getByRole('button', { name: '专辑' }))
     expect(defaultProps.onViewChange).toHaveBeenCalledWith('albums')
+  })
+
+  it('点击歌手应该调用 onViewChange', () => {
+    render(<Sidebar {...defaultProps} />)
+    fireEvent.click(screen.getByRole('button', { name: '歌手' }))
+    expect(defaultProps.onViewChange).toHaveBeenCalledWith('artists')
   })
 
   it('点击歌单应该调用 onViewChange', () => {
@@ -160,7 +177,7 @@ describe('Sidebar', () => {
       expect(root).toHaveAttribute('data-sidebar-collapsed', 'false')
       expect(root.className).toContain('w-[148px]')
       // 展开态所有导航项（含未选中 / 选中 / 收起 / 设置）统一用户选定的 128px；148px 侧栏内左右留白各 10px
-      for (const name of ['喜欢', '历史', '本地', '专辑', '歌单', '隐藏', '收起', '设置']) {
+      for (const name of ['喜欢', '历史', '本地', '专辑', '歌手', '歌单', '隐藏', '收起', '设置']) {
         const btn = screen.getByRole('button', { name })
         expect(btn.className).toContain('w-[128px]')
         expect(btn.className).toContain('h-12')

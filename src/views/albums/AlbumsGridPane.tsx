@@ -10,7 +10,7 @@ import {
   GridSkeleton,
 } from '../../components/albums/AlbumsGridParts'
 import { ALBUM_FALLBACK_ICON, ARTIST_FALLBACK_ICON } from '../../components/albums/albumShared'
-import { MODE_OPTIONS, type BrowseMode } from '../../hooks/useAlbumsBrowse'
+import type { BrowseMode } from '../../types'
 import { prefetchArtistAvatars } from '../../hooks/useArtistAvatar'
 import { artistCoverPrefetchTargets, prefetchAlbumCovers } from '../../utils/albumCoverPrefetch'
 import { ALBUM_SORT_OPTIONS, type Album, type AlbumSortKey } from '../../utils/albums'
@@ -20,7 +20,6 @@ import { cn } from '../../utils/cn'
 
 interface AlbumsGridPaneProps {
   mode: BrowseMode
-  onModeChange: (mode: BrowseMode) => void
   albumSearchInput: string
   setAlbumSearchInput: (value: string) => void
   artistSearchInput: string
@@ -55,10 +54,9 @@ interface AlbumsGridPaneProps {
   albumContextMenuNode: ReactNode
 }
 
-/** 主列表分支：标题 / 搜索 / 刷新 / 浏览方式与排序切换 + 专辑 / 歌手封面网格（含空态骨架）。 */
+/** 主列表分支：标题 / 搜索 / 刷新 / 排序切换 + 专辑或歌手封面网格（含空态骨架）。 */
 export function AlbumsGridPane({
   mode,
-  onModeChange,
   albumSearchInput,
   setAlbumSearchInput,
   artistSearchInput,
@@ -151,13 +149,6 @@ export function AlbumsGridPane({
           onLocateCurrent={onLocateCurrent}
           actions={
             <div className="flex items-center gap-2">
-              <SegmentedControl
-                options={MODE_OPTIONS}
-                value={mode}
-                onChange={onModeChange}
-                primaryColor={primaryColor}
-                ariaLabel="浏览方式"
-              />
               {/* 两种浏览方式的排序维度不同，分别渲染让泛型能各自推断 */}
               {isArtists ? (
                 <SegmentedControl

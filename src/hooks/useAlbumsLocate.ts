@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import type { VirtualCoverGridHandle } from '../components/VirtualCoverGrid'
 import { LOCATE_CURRENT_EVENT } from './index'
 import { APP_CONFIG } from '../config'
+import { useEntityNavStore } from '../stores/entityNavStore'
 import { songBelongsToArtist } from '../utils/artists'
 import type { useAlbumsBrowse } from './useAlbumsBrowse'
 
@@ -108,6 +109,7 @@ export function useAlbumsLocate(browse: ReturnType<typeof useAlbumsBrowse>) {
       return
     }
     if (!selectedAlbum || target.key !== selectedAlbum.key) {
+      useEntityNavStore.getState().setBrowseDetailOrigin('albums', null)
       setSelectedArtistKey(null)
       setSelectedAlbumKey(target.key)
     }
@@ -135,6 +137,7 @@ export function useAlbumsLocate(browse: ReturnType<typeof useAlbumsBrowse>) {
       return
     }
     if (!selectedArtist || target.key !== selectedArtist.key) {
+      useEntityNavStore.getState().setBrowseDetailOrigin('artists', null)
       setSelectedAlbumKey(null)
       setSelectedArtistKey(target.key)
     }
@@ -147,6 +150,16 @@ export function useAlbumsLocate(browse: ReturnType<typeof useAlbumsBrowse>) {
     setSelectedAlbumKey,
     setSelectedArtistKey,
   ])
+
+  /** 再次点击当前侧栏项：清除定位脉冲并立即把网格滚回顶部（不走平滑动画） */
+  const handleResetToTop = useCallback(() => {
+    if (locateTimerRef.current) {
+      clearTimeout(locateTimerRef.current)
+      locateTimerRef.current = null
+    }
+    setLocatedKey(null)
+    gridRef.current?.scrollToIndex(0, { align: 'start', behavior: 'auto' })
+  }, [])
 
   // Agent 的 locate 命令：网格视图自行定位；进入专辑 / 歌手详情后由详情页的同名 hook 接管
   useEffect(() => {
@@ -165,5 +178,6 @@ export function useAlbumsLocate(browse: ReturnType<typeof useAlbumsBrowse>) {
     handleLocateCurrent,
     handleLocateAlbumCurrent,
     handleLocateArtistCurrent,
+    handleResetToTop,
   }
 }
