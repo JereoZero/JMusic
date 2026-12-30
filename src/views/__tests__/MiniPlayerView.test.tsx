@@ -438,10 +438,8 @@ describe('MiniPlayerView', () => {
 
       const base = fs.readFileSync(`${cwd}/src/styles/base/base.css`, 'utf8') as string
       expect(base).toContain('.mini-glass-btn')
-      expect(base).toContain('--jlocal-glass-surface-bg: rgba(20, 20, 24, 0.42)')
-      expect(base).toContain(
-        '--jlocal-glass-surface-filter: blur(18px) saturate(1.45) brightness(0.92)'
-      )
+      expect(base).toContain('--jlocal-glass-surface-bg: rgba(255, 255, 255, 0.14)')
+      expect(base).toContain('--jlocal-glass-surface-filter: blur(18px) saturate(150%)')
       expect(base).toContain('background: var(--jlocal-glass-surface-bg)')
       expect(base).not.toContain('.mini-aux-btn')
       expect(base).toContain(

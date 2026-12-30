@@ -633,8 +633,8 @@
   animation: lyrics-apple-skip-prev-in-b 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
-/* 歌词 6 播控玻璃：与小窗控制键共用 :root 的 --jlocal-glass-surface-* 深色中性玻璃 token，
-   避免两处各自复制 rgba(255,255,255,.14) 薄白毛玻璃后再次漂移 */
+/* 歌词 6 播控玻璃：与小窗控制键共用 :root 的 --jlocal-glass-surface-* 老版薄白液态玻璃 token，
+   避免两处各自复制 rgba(255,255,255,.14) 后再次漂移 */
 .lyrics-apple-play {
   display: inline-flex;
   align-items: center;
