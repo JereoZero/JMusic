@@ -36,6 +36,7 @@ import { isWindows } from '../utils/platform'
 import { toggleSongLike } from '../utils/songActions'
 import Tooltip from '../components/Tooltip'
 import MiniLyricsOverlay from '../components/player/MiniLyricsOverlay'
+import { MiniLiquidGlassDefs } from '../components/player/MiniLiquidGlassDefs'
 import MiniProgressBar from '../components/player/MiniProgressBar'
 import MiniQueuePanel from '../components/player/MiniQueuePanel'
 import CrossfadeImage from '../components/CrossfadeImage'
@@ -840,6 +841,8 @@ export default function MiniPlayerView({
       data-mini-scrim-test={scrimTestEnabled ? scrimLevelMeta.id : undefined}
       onContextMenu={handleContextMenu}
     >
+      <MiniLiquidGlassDefs />
+
       {/* 专辑框外壳：本身不裁切，让右下角缩放热区能命中；
           视觉圆角、封面与悬浮层由内层 surface 裁切。 */}
       <div

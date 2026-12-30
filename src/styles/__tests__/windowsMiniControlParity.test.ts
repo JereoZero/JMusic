@@ -8,14 +8,14 @@ async function readText(relativePath: string): Promise<string> {
 }
 
 describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () => {
-  it('图标只用单层轻投影，控制键与歌词 6 共用老版薄白液态玻璃 token', async () => {
+  it('玻璃图标单层投影加强对比，控制键保留薄白回退并叠加液态玻璃折射分支', async () => {
     const css = await readText('src/styles/base/base.css')
     const lyricsCss = await readText('src/styles/lyrics/apple-css.css')
     expect(css).toContain('[data-mini-hover-layer] .mini-control-icon-glass {')
-    expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));')
+    expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));')
     expect(css).toContain('[data-mini-hover-layer] .mini-control-icon {')
     expect(css).toContain('filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.38));')
-    // 旧的双层黑影不得回流；玻璃材质恢复为老版薄白液态玻璃 token
+    // 旧的双层黑影不得回流；薄白玻璃 token 保留给歌词 6 播控与不支持折射滤镜时的回退
     expect(css).not.toContain('drop-shadow(0 1px 5px rgba(0, 0, 0, 0.38))')
     expect(css).toContain('--jlocal-glass-surface-bg: rgba(255, 255, 255, 0.14);')
     expect(css).toContain('--jlocal-glass-surface-border: rgba(255, 255, 255, 0.16);')
@@ -32,7 +32,21 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
     expect(css).toContain('[data-mini-player-root] .mini-glass-btn:hover {')
     expect(css).toContain('background: var(--jlocal-glass-surface-hover-bg);')
     expect(css).toContain('border-color: var(--jlocal-glass-surface-hover-border);')
-    // 歌词 6 播放/退出键消费同一组 token，不再各自复制薄白玻璃数值
+
+    // Windows 小窗液态玻璃：仅 WebView2 支持 backdrop-filter: url(...) 时启用，按 36/38/46 按钮换折射图
+    expect(css).toContain('@supports (backdrop-filter: url(#jlocal-mini-lens-46)) {')
+    expect(css).toContain('url(#jlocal-mini-lens-36)')
+    expect(css).toContain('url(#jlocal-mini-lens-38)')
+    expect(css).toContain('url(#jlocal-mini-lens-46)')
+    expect(css).toContain('brightness(0.94) saturate(175%)')
+    expect(css).toContain('conic-gradient(')
+    expect(css).toContain('from 135deg at 50% 50%')
+    expect(css).toContain('mask-composite: exclude;')
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn::before {')
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn::after {')
+    expect(css).toContain('[data-mini-player-root] .mini-glass-btn:hover::after {')
+    expect(css).toContain('rgba(10, 10, 14, 0.2) 100%')
+    // 歌词 6 播放/退出键继续消费薄白玻璃 token，不跟着小窗控制键透明化/折射
     expect(lyricsCss).toContain('border: 1px solid var(--jlocal-glass-surface-border);')
     expect(lyricsCss).toContain('background: var(--jlocal-glass-surface-bg);')
     expect(lyricsCss).toContain('backdrop-filter: var(--jlocal-glass-surface-filter);')

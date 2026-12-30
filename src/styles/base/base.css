@@ -27,9 +27,11 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
-/* 共享薄白玻璃基线（小窗控制键、完整标题提示与歌词 6 播控共用同一组 token）：
-   - 即老版本小窗的液态玻璃配方：半透明白玻底 + 背景模糊/提饱和 + 1px 白边与内高光；
-   - 材质与遮罩独立：遮罩继续走当前 L3 档位，不因恢复材质退回旧暗幕。 */
+/* 共享薄白玻璃基线（歌词 6 播控、完整标题提示共用同一组 token）：
+   - 老版本薄白玻璃配方：半透明白玻底 + 背景模糊/提饱和 + 1px 白边与内高光；
+   - Windows 小窗控制键在不支持折射滤镜时回退到这套配方；支持时由下方 @supports 覆盖为
+     液态玻璃（SVG 透镜折射 + 低模糊 + 单环镜面棱边 + 烟熏下缘）；
+   - 材质与遮罩独立：遮罩继续走当前 L3 档位，不因材质调整退回旧暗幕。 */
 :root {
   --jlocal-glass-surface-bg: rgba(255, 255, 255, 0.14);
   --jlocal-glass-surface-border: rgba(255, 255, 255, 0.16);
@@ -47,7 +49,7 @@ html.platform-windows .eyebrow {
    - 缩放交给全局 dock-hover-scale（进入 260ms / 离开 560ms / 按压 100ms，cubic-bezier(0.22,1,0.36,1)），
      按歌词 6 的数值：模式/上一首/下一首/喜欢 1.08→0.9，播放 1.05→0.92，退出不缩放。 */
 [data-mini-hover-layer] .mini-control-icon-glass {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
 }
 
 [data-mini-hover-layer] .mini-control-icon {
@@ -83,6 +85,119 @@ html.platform-windows .eyebrow {
 [data-mini-player-root] .mini-glass-btn:hover {
   background: var(--jlocal-glass-surface-hover-bg);
   border-color: var(--jlocal-glass-surface-hover-border);
+}
+
+/* Windows 小窗液态玻璃重做（WebView2 支持 backdrop-filter: url(#...) 时启用）：
+   - 折射：SVG 圆形透镜位移图在边缘弯折背景，尺寸对应 36/38/46 三个玻璃圆键；
+   - 低模糊 + 轻微压暗/提饱和：保留背景细节不再糊成白雾，下缘烟熏渐变托住亮封面上的白图标；
+   - 单环镜面棱边（conic 高光）+ 左上柔高光 + 悬停内发光，去掉旧版外边框与内描边叠出的双圈；
+   - 不支持 url() 滤镜时整段不生效，保留上方共享薄白玻璃配方（歌词 6 播控同款）。 */
+@supports (backdrop-filter: url(#jlocal-mini-lens-46)) {
+  [data-mini-player-root] .mini-glass-btn {
+    border: 0;
+    background:
+      radial-gradient(
+        64% 56% at 28% 18%,
+        rgba(255, 255, 255, 0.32) 0%,
+        rgba(255, 255, 255, 0.07) 42%,
+        rgba(255, 255, 255, 0) 70%
+      ),
+      linear-gradient(
+        158deg,
+        rgba(255, 255, 255, 0.08) 0%,
+        rgba(255, 255, 255, 0.015) 38%,
+        rgba(10, 10, 14, 0.2) 100%
+      );
+    -webkit-backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-38);
+    backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-38);
+    box-shadow:
+      0 6px 18px -3px rgba(0, 0, 0, 0.42),
+      0 1px 3px rgba(0, 0, 0, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.32),
+      inset 0 -2px 5px rgba(0, 0, 0, 0.14);
+  }
+
+  [data-mini-player-root] [data-mini-control='return'].mini-glass-btn {
+    -webkit-backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-36);
+    backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-36);
+  }
+
+  [data-mini-player-root] [data-mini-control='pause'].mini-glass-btn {
+    -webkit-backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-46);
+    backdrop-filter: blur(1.5px) brightness(0.94) saturate(175%) url(#jlocal-mini-lens-46);
+  }
+
+  [data-mini-player-root] .mini-glass-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: conic-gradient(
+      from 135deg at 50% 50%,
+      rgba(255, 255, 255, 0.68) 0deg,
+      rgba(255, 255, 255, 0.16) 48deg,
+      rgba(255, 255, 255, 0.03) 130deg,
+      rgba(255, 255, 255, 0.1) 225deg,
+      rgba(255, 255, 255, 0.34) 310deg,
+      rgba(255, 255, 255, 0.68) 360deg
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  [data-mini-player-root] .mini-glass-btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background:
+      radial-gradient(
+        68% 60% at 28% 18%,
+        rgba(255, 255, 255, 0.26) 0%,
+        rgba(255, 255, 255, 0.06) 44%,
+        rgba(255, 255, 255, 0) 72%
+      ),
+      linear-gradient(
+        158deg,
+        rgba(255, 255, 255, 0.1) 0%,
+        rgba(255, 255, 255, 0.02) 48%,
+        rgba(255, 255, 255, 0.04) 100%
+      );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+    z-index: 0;
+  }
+
+  [data-mini-player-root] .mini-glass-btn:hover {
+    border-color: transparent;
+    background:
+      radial-gradient(
+        64% 56% at 28% 18%,
+        rgba(255, 255, 255, 0.32) 0%,
+        rgba(255, 255, 255, 0.07) 42%,
+        rgba(255, 255, 255, 0) 70%
+      ),
+      linear-gradient(
+        158deg,
+        rgba(255, 255, 255, 0.08) 0%,
+        rgba(255, 255, 255, 0.015) 38%,
+        rgba(10, 10, 14, 0.2) 100%
+      );
+  }
+
+  [data-mini-player-root] .mini-glass-btn:hover::after {
+    opacity: 1;
+  }
 }
 
 [data-mini-player-root] .mini-skip-btn {
