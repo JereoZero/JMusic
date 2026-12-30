@@ -400,17 +400,18 @@ describe('MiniPlayerView', () => {
       expect(usePlayerSettingsStore.getState().settings.playMode).toBe('hot')
       const hotBtn = screen.getByRole('button', { name: '随机热播' })
       expect(hotBtn.querySelector('[data-mode-icon="hot"]')).not.toBeNull()
+      expect(hotBtn.style.color).toBe('')
 
       fireEvent.click(hotBtn)
       expect(usePlayerSettingsStore.getState().settings.playMode).toBe('list')
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
 
-    it('随机播放 / 单曲循环开启时按钮显示对应模式与强调色，使用玻璃圆并挂统一缩放节奏', async () => {
+    it('随机播放 / 单曲循环开启时按钮显示对应模式与纯白图标（不再用主题色），使用玻璃圆并挂统一缩放节奏', async () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
       const { unmount } = render(<MiniPlayerView />)
       const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
-      expect(shuffleBtn.style.color).toContain('color-mix')
+      expect(shuffleBtn.style.color).toBe('')
       expect(shuffleBtn.style.backgroundColor).toBe('')
       expect(shuffleBtn.className).not.toContain('bg-white/20')
       expect(shuffleBtn.className).not.toContain('mini-mode-btn')
@@ -426,6 +427,7 @@ describe('MiniPlayerView', () => {
       render(<MiniPlayerView />)
       const loopBtn = screen.getByRole('button', { name: '单曲循环' })
       expect(loopBtn).toHaveClass('mini-glass-btn')
+      expect(loopBtn.style.color).toBe('')
       expect(loopBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
       expect(loopBtn.querySelector('[data-mode-icon="loop"]')).not.toBeNull()
 
@@ -523,13 +525,16 @@ describe('MiniPlayerView', () => {
       expect(toggleLike).toHaveBeenCalledWith('/music/1.mp3', true)
     })
 
-    it('已喜欢的歌曲显示「取消喜欢」、按下态与强调色，玻璃圆不再常驻主题色圆底', () => {
+    it('已喜欢的歌曲显示「取消喜欢」、按下态与玻璃提亮主题色，玻璃圆不再常驻主题色圆底', () => {
       useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
       render(<MiniPlayerView />)
 
       const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
       expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
       expect(likeBtn.style.color).toContain('color-mix')
+      expect(likeBtn.style.color).toContain('in oklab')
+      expect(likeBtn.style.color).toContain('64%')
+      expect(likeBtn.style.color).not.toContain('in srgb')
       expect(likeBtn.className).not.toContain('bg-white/30')
       expect(likeBtn).toHaveClass('mini-glass-btn')
       expect(likeBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
@@ -1114,7 +1119,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByRole('button', { name: '返回正常模式' })).not.toBeInTheDocument()
     })
 
-    it('专辑框带内描边高光，激活态按钮改用强调色图标与玻璃圆', () => {
+    it('专辑框带内描边高光，已喜欢心形改用 oklab 提亮主题色与玻璃圆', () => {
       useLibraryStore.setState({ likedPaths: new Set([SONG.path]) })
       render(<MiniPlayerView />)
 
@@ -1126,7 +1131,8 @@ describe('MiniPlayerView', () => {
 
       const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
       expect(likeBtn).toHaveClass('mini-glass-btn')
-      expect(likeBtn.style.color).toContain('color-mix')
+      expect(likeBtn.style.color).toContain('in oklab')
+      expect(likeBtn.style.color).toContain('64%')
       expect(frame.querySelector('[data-mini-hover-glass]')).toBeNull()
     })
 

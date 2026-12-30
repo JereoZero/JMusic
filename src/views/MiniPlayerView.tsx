@@ -63,8 +63,10 @@ const PLAY_MODE_META: Record<PlayMode, { label: string; description?: string }> 
   hot: { label: '随机热播', description: '增加高播放次数歌曲的权重' },
 }
 
-/** 与 macOS 测试10一致的强调色：主题原色向白混 12%，只比主界面稍白一点 */
-const MINI_ACCENT_COLOR = 'color-mix(in srgb, var(--primary-color) 88%, white)'
+/** Windows 小窗玻璃上已喜欢心形的专用色：主题色在 oklab 感知空间向白混 36%（提亮并降低饱和），
+    保留封面/主题色色相，避免高饱和深色在玻璃里发暗、糊成“傻黑”；比直接 88% 主题原色更清新干脆，
+    在浅色玻璃（如浅灰封面）和深色玻璃上都保持可辨识。左侧模式键不再用主题色，统一纯白。 */
+const MINI_LIKED_HEART_COLOR = 'color-mix(in oklab, var(--primary-color) 64%, white)'
 
 /** 仅保留右下角缩放热区（与 macOS 原生 Mini 对齐）：240 下 96px、330+ 封顶 112px，向内收更好按 */
 const MINI_RESIZE_CORNER_STYLE = 'clamp(96px, 34vw, 112px)'
@@ -334,7 +336,6 @@ export default function MiniPlayerView({
   const playMode = usePlayerSettingsStore((s) => s.settings.playMode)
   const cyclePlayMode = usePlayQueueStore((s) => s.cyclePlayMode)
   const modeMeta = PLAY_MODE_META[playMode]
-  const isModeActive = playMode !== 'list'
 
   // 「正在播放」列表：直接读取播放队列，点击任意一行即可切歌
   const queue = usePlayQueueStore((s) => s.queue)
@@ -1189,7 +1190,6 @@ export default function MiniPlayerView({
                     MINI_HOVER_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
-                  style={isModeActive ? { color: MINI_ACCENT_COLOR } : undefined}
                   aria-label={modeMeta.label}
                 >
                   {glassRefractEnabled && <MiniGlassCopy size={MINI_GLASS_BUTTON_SIZES.mode} />}
@@ -1288,7 +1288,7 @@ export default function MiniPlayerView({
                     MINI_HOVER_SCALE_CLASS,
                     'hit-expand [--hit-expand:2px] pointer-events-auto h-[38px] w-[38px]'
                   )}
-                  style={isLiked ? { color: MINI_ACCENT_COLOR } : undefined}
+                  style={isLiked ? { color: MINI_LIKED_HEART_COLOR } : undefined}
                   aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
                   aria-pressed={isLiked}
                 >
