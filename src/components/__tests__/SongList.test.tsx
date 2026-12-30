@@ -736,3 +736,84 @@ describe('SongList 冷启动骨架屏交叉淡入', () => {
     expect(container.querySelector('.skeleton-crossfade-in')).toBeNull()
   })
 })
+
+describe('SongList 列表移除退场与重排', () => {
+  it('移除歌曲时保留原位 ghost 行短暂淡出，随后自动清理', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT)
+    const onPlay = vi.fn()
+    const onToggleLike = vi.fn()
+    const onToggleHidden = vi.fn()
+    const renderList = (songs: Song[]) => (
+      <SongList
+        songs={songs}
+        currentSongPath={null}
+        likedPaths={new Set()}
+        hiddenPaths={new Set()}
+        onPlay={onPlay}
+        onToggleLike={onToggleLike}
+        onToggleHidden={onToggleHidden}
+      />
+    )
+
+    const { container, rerender } = render(renderList(makeSongs(4)))
+    expect(container.querySelectorAll('[data-song-removal-ghost]')).toHaveLength(0)
+
+    rerender(renderList(makeSongs(4).filter((_, index) => index !== 1)))
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-song-removal-ghost]')).toHaveLength(1)
+    })
+    const ghost = container.querySelector<HTMLElement>('[data-song-removal-ghost]')
+    expect(ghost?.textContent).toContain('歌曲 1')
+    expect(ghost?.querySelector('.song-row-remove-ghost-inner')).not.toBeNull()
+
+    await waitFor(
+      () => {
+        expect(container.querySelectorAll('[data-song-removal-ghost]')).toHaveLength(0)
+      },
+      { timeout: 1200 }
+    )
+  })
+
+  it('移除后其余可见行用一次性 WAAPI FLIP 从旧位置补间到新位置', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(VIEWPORT_HEIGHT)
+    const animateMock = vi.fn((_keyframes: Keyframe[], _options?: KeyframeAnimationOptions) => ({
+      addEventListener: vi.fn(),
+      cancel: vi.fn(),
+    }))
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      writable: true,
+      value: animateMock,
+    })
+    try {
+      const renderList = (songs: Song[]) => (
+        <SongList
+          songs={songs}
+          currentSongPath={null}
+          likedPaths={new Set()}
+          hiddenPaths={new Set()}
+          onPlay={vi.fn()}
+          onToggleLike={vi.fn()}
+          onToggleHidden={vi.fn()}
+        />
+      )
+      const { rerender } = render(renderList(makeSongs(4)))
+      animateMock.mockClear()
+      rerender(renderList(makeSongs(4).filter((_, index) => index !== 0)))
+
+      await waitFor(() => {
+        expect(animateMock).toHaveBeenCalled()
+      })
+      const keyframes = animateMock.mock.calls[0][0]
+      expect(keyframes[0].transform).toMatch(/translateY\(/)
+      const options = animateMock.mock.calls[0][1]
+      expect(options?.duration).toBe(180)
+      expect(options?.easing).toBe('cubic-bezier(0.22, 1, 0.36, 1)')
+    } finally {
+      delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate
+    }
+  })
+})

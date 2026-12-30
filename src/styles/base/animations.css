@@ -809,6 +809,44 @@ html.low-performance .play-mode-icon-layer {
   animation: none;
 }
 
+/* 歌曲列表 / 封面网格：移除项用原位浮层淡出上移，剩余项由 JS WAAPI FLIP 补间，不引入常驻过渡 */
+@keyframes song-row-remove-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+.song-row-remove-ghost-inner {
+  animation: song-row-remove-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+@keyframes grid-card-remove-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+.grid-card-remove-ghost-inner {
+  animation: grid-card-remove-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+html.low-performance .song-row-remove-ghost-inner,
+html.low-performance .grid-card-remove-ghost-inner {
+  animation: none;
+}
+
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
    避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
    主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
@@ -860,6 +898,8 @@ html.low-performance .play-mode-icon-layer {
   .skeleton-crossfade-in,
   .clear-control-pop,
   .play-mode-icon-layer,
+  .song-row-remove-ghost-inner,
+  .grid-card-remove-ghost-inner,
   .overlay-dialog-scrim-in,
   .overlay-dialog-in {
     animation: none !important;
