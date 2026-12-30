@@ -144,6 +144,19 @@ describe('MiniPlayerView', () => {
     expect(useMiniScrimTestStore.getState().enabled).toBe(false)
   })
 
+  it('遮罩测试开启时 Esc 由分层栈捕获，不再冒泡到全局退出监听', () => {
+    useMiniScrimTestStore.setState({ enabled: true, levelIndex: 2 })
+    const globalEsc = vi.fn()
+    window.addEventListener('keydown', globalEsc)
+    render(<MiniPlayerView />)
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+    expect(globalEsc).not.toHaveBeenCalled()
+    window.removeEventListener('keydown', globalEsc)
+  })
+
   it('小窗里 Ctrl+Alt+Shift+T 可以开关临时遮罩测试', () => {
     const { container } = render(<MiniPlayerView />)
     expect(useMiniScrimTestStore.getState().enabled).toBe(false)

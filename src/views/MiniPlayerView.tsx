@@ -20,6 +20,7 @@ import {
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import { useRetainedSongCover } from '../hooks/useSongCover'
+import { useEscapeLayer } from '../hooks/useEscapeLayer'
 import { resolveSongAlbumCoverPath } from '../utils/albumCoverCache'
 import { useMiniWindowResize } from '../hooks/useMiniWindowResize'
 import { useMacWindowHoverState } from '../hooks/useMacWindowHoverState'
@@ -336,6 +337,8 @@ export default function MiniPlayerView({
   const stepScrimLevel = useMiniScrimTestStore((s) => s.stepLevel)
   const stepScrimCover = useMiniScrimTestStore((s) => s.stepCover)
   const setScrimTestEnabled = useMiniScrimTestStore((s) => s.setEnabled)
+  // 遮罩测试开启时由 Esc 分层栈优先消费 Esc，只关 HUD，不触发全局退出小窗
+  useEscapeLayer(scrimTestEnabled, () => setScrimTestEnabled(false))
   const librarySongs = useLibraryStore((s) => s.songs)
   const testCoverSongs = useMemo(
     () => (scrimTestEnabled ? collectMiniScrimTestCovers(librarySongs) : []),
@@ -813,9 +816,6 @@ export default function MiniPlayerView({
       } else if (event.key === '.') {
         event.preventDefault()
         stepScrimCover(1, total)
-      } else if (event.key === 'Escape') {
-        event.preventDefault()
-        setScrimTestEnabled(false)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
