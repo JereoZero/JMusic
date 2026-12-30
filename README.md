@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.16.1** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.16.2** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -343,6 +343,13 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.16.2 (2026-12-31)
+
+- Main sidebar: the rail stays single-level; collapsed shows Liked, Playlists, Local and Artists, expanded shows Liked, Playlists, Local, Albums, Artists, History and Hidden; right-clicking empty space collapses or expands it, collapsed tooltips are repositioned, and nav pills are no longer clipped.
+- Navigation and press feedback: sidebar nav, album cards and playlist cards get press-and-release rebound; Albums and Artists become separate entries, clicking an artist in album detail opens a standalone artist view with back navigation, and clicking the active Albums entry returns to the grid root.
+- View switching: top-level view changes drop the full-page enter animation and opacity fade, keeping headings and list text fixed; album detail keeps its entrance motion.
+- Covers and avatars: cache and loading logic is consolidated into standalone services to reduce duplicate loads and flicker.
 
 ### v1.16.1 (2026-12-30)
 

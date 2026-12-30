@@ -2,6 +2,16 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_16: VersionEntry[] = [
   {
+    version: 'v1.16.2',
+    date: '2026-12-31',
+    changes: [
+      '主界面侧栏：一级导航保持单层平铺，收起态只保留喜欢、歌单、本地、歌手，展开态依次显示喜欢、歌单、本地、专辑、歌手、历史、隐藏；空白区右键可收起或展开，收起态提示位置修正，导航胶囊不再被裁切',
+      '导航与按压反馈：侧栏导航、专辑卡与歌单卡补齐按压回弹；专辑与歌手拆分为独立入口，专辑详情点击歌手进入独立歌手视图并可返回来源专辑详情，再次点击已激活的专辑回到网格根视图',
+      '视图切换：一级视图切换取消整页入场动画与透明度淡入，标题和列表文字全程固定原位；专辑二级详情保留入场动效',
+      '封面与头像：缓存与加载逻辑统一为独立服务，减少重复加载与切换时的抖动',
+    ],
+  },
+  {
     version: 'v1.16.1',
     date: '2026-12-30',
     changes: [
@@ -23,6 +33,16 @@ export const VERSION_HISTORY_V1_16: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_16: VersionEntry[] = [
+  {
+    version: 'v1.16.2',
+    date: '2026-12-31',
+    changes: [
+      'Main sidebar: the single-level rail keeps Liked, Playlists, Local and Artists when collapsed, and shows Liked, Playlists, Local, Albums, Artists, History and Hidden when expanded; right-clicking empty rail space collapses or expands it, collapsed tooltips are repositioned, and nav pills are no longer clipped',
+      'Navigation and press feedback: sidebar nav items, album cards and playlist cards now have press-and-release rebound; Albums and Artists are separate entries, clicking an artist in album detail opens a standalone artist view with back navigation, and clicking the active Albums entry again returns to the grid root',
+      'View switching: top-level view changes no longer play a full-page enter animation or opacity fade, keeping headings and list text fixed in place; album detail still keeps its entrance motion',
+      'Covers and avatars: cache and loading logic is consolidated into standalone services to reduce duplicate loads and flicker during switches',
+    ],
+  },
   {
     version: 'v1.16.1',
     date: '2026-12-30',

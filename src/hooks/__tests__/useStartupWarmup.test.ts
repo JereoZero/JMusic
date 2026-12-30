@@ -5,6 +5,7 @@ import type { Song } from '../../types'
 // 视图 / 弹层 chunk 以桩件替换，避免预热测试拉入完整视图依赖
 vi.mock('../../views/LocalView', () => ({ default: () => null }))
 vi.mock('../../views/AlbumsView', () => ({ default: () => null }))
+vi.mock('../../views/ArtistsView', () => ({ default: () => null }))
 vi.mock('../../views/PlaylistsView', () => ({ default: () => null }))
 vi.mock('../../views/HiddenView', () => ({ default: () => null }))
 vi.mock('../../views/HistoryView', () => ({ default: () => null }))

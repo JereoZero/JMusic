@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.16.2 (2026-12-31)
+
+> 1.16.2 小版本：按用户指令将 9 号正常检查的 1号与 2号改动直接并入 main 并推进小版本，不再等待 9号大检查。先 `--no-ff` 合入 1号 `session/1-arch-governance @ 1eaeed57`（merge `6b4a3b6e`，保留 6 个提交：`1921c01c`、`a19140ff`、`80ea9bea`、`3cda95c7`、`6c3b3060`、`1eaeed57`），再 `--no-ff` 合入 2号 `session/2-sidebar-nav @ 5065cfa0`（merge `a11a594a`，保留 7 个提交：`940f4d80`、`055f98b3`、`4ea3c9f6`、`be596d88`、`77c968f4`、`18952309`、`5065cfa0`）；两次合并均无冲突。推进前 9号复检 2号最新提交 `5065cfa0` 判为阻塞：2号在 `viewLoaders.ts` 将 `loadArtistsView` 加入 `IDLE_COMMON_PREFETCH_LOADERS`，但 `useStartupWarmup.test.ts` 未同步 `ArtistsView` mock，标准/Pro/Aura 三版全量单测均在预热用例失败（并纠正上一轮对 `77c968f4` 的 Pro/Aura 失败归因）。0号合入时在 `useStartupWarmup.test.ts` 补一行 `ArtistsView` 视图 mock（与其余视图桩件一致，9号探针已验证同文件 17/17 通过），不改生产代码。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；仅本地 commit + tag，未 push、未构建/打包/安装。
+
+### ✨ 主界面侧栏与导航
+
+- 2号 `940f4d80` / `055f98b3` / `4ea3c9f6`：一级导航改为单层平铺并拆分专辑、歌手入口，顺序保持喜欢 / 歌单 / 本地 / 专辑 / 歌手 / 历史 / 隐藏；收起态 68px 仅保留喜欢 / 歌单 / 本地 / 歌手，展开态 148px 完整显示，底部仅设置按钮，空白区右键可收起/展开。
+- 2号 `77c968f4`：修正收起态导航提示位置与导航胶囊裁切，完善导航悬停反馈。
+- 2号 `18952309` / `5065cfa0`：一级视图切换时标题与列表文字保持原位，取消整页入场动画与透明度淡入，切换首帧即最终位置；二级详情 `detail-pane-in` 入场动效保留。
+
+### ✨ 按压反馈与专辑浏览
+
+- 2号 `be596d88`：统一主界面点击按压 0.97 与松手回弹反馈，覆盖侧栏导航、专辑卡与歌单卡。
+- 2号 `940f4d80` / `055f98b3` / `77c968f4`：专辑与歌手拆为独立入口；专辑详情点击歌手进入独立歌手视图并可返回来源专辑详情，再次点击已激活的专辑回到网格根视图；专辑封面卡与浏览/定位逻辑同步调整。
+
+### 🧱 架构治理
+
+- 1号 `1eaeed57`：抽离封面（`songCoverCache`）与头像（`artistAvatarCache`）无 React 缓存服务，收口 stores→hooks 边界。
+- 1号 `a19140ff` / `80ea9bea`：新增 `coverPlayerBridge` 断开 `coverStore` 与 `playerStore` 循环依赖，并接入前端运行时循环依赖守卫。
+- 1号 `1921c01c` / `3cda95c7` / `6c3b3060`：统一三版前端门禁并补齐 `check:all` 覆盖；工作流 / Rust / 文档同步门禁改用跨平台 Node 入口；CI 补齐三版前端与架构检查。
+
+### ✅ 验证与版本
+
+- 0号合入后复验（日志 `E:\AI-dev-app\JLocal\logs\v1.16.2-local-verify\`）：`npm run check` 通过（297 passed + 1 skipped 文件 / 2332 passed / 20 skipped）；`npm run check:pro` 通过（298 passed 文件 / 2343 passed / 9 skipped）；`npm run check:aura` 通过（297 passed + 1 skipped 文件 / 2330 passed / 22 skipped）；`check:arch` 通过（473 个生产 TS/TSX 文件 / 1592 条运行时依赖边 / 0 循环 / 0 未解析 / stores→hooks 通过）；`check:workflows` 通过（1 个工作流文件）；`cargo metadata --locked --offline --no-deps` 与 `git diff --check` 通过。未执行三版构建、Rust 全量测试、打包/安装或 macOS 实机。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.16.2`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.16.1 (2026-12-30)
 
 > 1.16.1 小版本：按用户指令合入 5号 `fix/5-mini-material @ 0324bb7e`（merge `d684b9da`，保留 11 个提交历史：`bf0d50aa`、`bbe4c785`、`d5b0023e`、`7db8cac6`、`7a3bd856`、`044b0105`、`0942f8c8`、`5330d5dd`、`38c129c9`、`295c008c`、`0324bb7e`）。分支基于 v1.15.6，合并时仅 `SettingsGeneralTab.tsx` 冲突：保留 v1.16.0 新版 S1 设置页结构，并将 5号 `MiniScrimTestCard` 挂在「常规」与「高级维护」之间。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；仅本地 commit + tag，未 push、未构建/打包/安装。
