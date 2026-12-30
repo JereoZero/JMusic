@@ -1287,44 +1287,120 @@ html.platform-macos [data-lyrics-style='classic'] .lyrics-immersive-panel.lg-gla
 
 /* 10 系上一首 / 下一首：与样式 6 一致的双层左右滚动（点击时旧图标滚出、新图标从另一侧滚入） */
 @keyframes lyrics-10-skip-next-out-a {
-  0% { transform: translateX(0); opacity: 1; }
-  38% { transform: translateX(115%); opacity: 0; }
-  100% { transform: translateX(115%); opacity: 0; }
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
 }
 @keyframes lyrics-10-skip-next-out-b {
-  0% { transform: translateX(0); opacity: 1; }
-  38% { transform: translateX(115%); opacity: 0; }
-  100% { transform: translateX(115%); opacity: 0; }
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
 }
 @keyframes lyrics-10-skip-next-in-a {
-  0%, 38% { transform: translateX(-115%); opacity: 0; }
-  39% { transform: translateX(-115%); opacity: 1; }
-  100% { transform: translateX(0); opacity: 1; }
+  0%,
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(-115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 @keyframes lyrics-10-skip-next-in-b {
-  0%, 38% { transform: translateX(-115%); opacity: 0; }
-  39% { transform: translateX(-115%); opacity: 1; }
-  100% { transform: translateX(0); opacity: 1; }
+  0%,
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(-115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 @keyframes lyrics-10-skip-prev-out-a {
-  0% { transform: translateX(0); opacity: 1; }
-  38% { transform: translateX(-115%); opacity: 0; }
-  100% { transform: translateX(-115%); opacity: 0; }
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
 }
 @keyframes lyrics-10-skip-prev-out-b {
-  0% { transform: translateX(0); opacity: 1; }
-  38% { transform: translateX(-115%); opacity: 0; }
-  100% { transform: translateX(-115%); opacity: 0; }
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  38% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(-115%);
+    opacity: 0;
+  }
 }
 @keyframes lyrics-10-skip-prev-in-a {
-  0%, 38% { transform: translateX(115%); opacity: 0; }
-  39% { transform: translateX(115%); opacity: 1; }
-  100% { transform: translateX(0); opacity: 1; }
+  0%,
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 @keyframes lyrics-10-skip-prev-in-b {
-  0%, 38% { transform: translateX(115%); opacity: 0; }
-  39% { transform: translateX(115%); opacity: 1; }
-  100% { transform: translateX(0); opacity: 1; }
+  0%,
+  38% {
+    transform: translateX(115%);
+    opacity: 0;
+  }
+  39% {
+    transform: translateX(115%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 
 :is([data-lyrics-style='lightfield'], [data-lyrics-style='vinyl'])
@@ -1706,16 +1782,8 @@ html.platform-macos [data-lyrics-style='classic'] .lyrics-immersive-panel.lg-gla
   transform: translate(-50%, -55%) rotate(-1.8deg);
   border-radius: 26px;
   background:
-    radial-gradient(
-      110% 120% at 10% 0%,
-      rgba(255, 196, 138, 0.1) 0%,
-      transparent 46%
-    ),
-    repeating-linear-gradient(
-      112deg,
-      rgba(255, 240, 220, 0.018) 0 1px,
-      transparent 1px 8px
-    ),
+    radial-gradient(110% 120% at 10% 0%, rgba(255, 196, 138, 0.1) 0%, transparent 46%),
+    repeating-linear-gradient(112deg, rgba(255, 240, 220, 0.018) 0 1px, transparent 1px 8px),
     linear-gradient(152deg, #241f1c 0%, #171412 40%, #0d0b0a 72%, #080706 100%);
   border: 1px solid rgba(255, 224, 190, 0.13);
   box-shadow:

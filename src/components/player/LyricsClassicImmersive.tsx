@@ -611,19 +611,79 @@ export default function LyricsClassicImmersive({
                     </defs>
 
                     {/* 配重锤：短圆柱 + 亮边环，位于枢轴后上方 */}
-                    <rect x="47.5" y="24" width="5" height="24" rx="2.5" fill="url(#vinyl-arm-metal)" />
-                    <rect x="40.5" y="0.8" width="19" height="34" rx="9.5" fill="#000" opacity="0.5" />
-                    <rect x="41.5" y="0" width="17" height="33" rx="8.5" fill="url(#vinyl-arm-weight)" />
-                    <path d="M42.5 9.5H57.5" stroke="#f4eee4" strokeOpacity="0.3" strokeWidth="1.4" />
-                    <path d="M42.5 23.5H57.5" stroke="#070605" strokeOpacity="0.55" strokeWidth="1.2" />
-                    <rect x="45" y="3" width="2.2" height="26" rx="1.1" fill="#fff" opacity="0.18" />
+                    <rect
+                      x="47.5"
+                      y="24"
+                      width="5"
+                      height="24"
+                      rx="2.5"
+                      fill="url(#vinyl-arm-metal)"
+                    />
+                    <rect
+                      x="40.5"
+                      y="0.8"
+                      width="19"
+                      height="34"
+                      rx="9.5"
+                      fill="#000"
+                      opacity="0.5"
+                    />
+                    <rect
+                      x="41.5"
+                      y="0"
+                      width="17"
+                      height="33"
+                      rx="8.5"
+                      fill="url(#vinyl-arm-weight)"
+                    />
+                    <path
+                      d="M42.5 9.5H57.5"
+                      stroke="#f4eee4"
+                      strokeOpacity="0.3"
+                      strokeWidth="1.4"
+                    />
+                    <path
+                      d="M42.5 23.5H57.5"
+                      stroke="#070605"
+                      strokeOpacity="0.55"
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x="45"
+                      y="3"
+                      width="2.2"
+                      height="26"
+                      rx="1.1"
+                      fill="#fff"
+                      opacity="0.18"
+                    />
 
                     {/* 轴承底座：深色底环 + 金属枢轴，直径比旧版更大更稳 */}
                     <circle cx="50" cy="58" r="24" fill="#000" opacity="0.34" />
-                    <circle cx="50" cy="58" r="21" fill="#14110e" stroke="rgba(255,236,214,0.16)" strokeWidth="1" />
+                    <circle
+                      cx="50"
+                      cy="58"
+                      r="21"
+                      fill="#14110e"
+                      stroke="rgba(255,236,214,0.16)"
+                      strokeWidth="1"
+                    />
                     <circle cx="50" cy="58" r="17" fill="url(#vinyl-arm-pivot)" />
-                    <circle cx="50" cy="58" r="17" stroke="rgba(255,248,236,0.42)" strokeWidth="0.9" />
-                    <circle cx="50" cy="58" r="10.5" fill="#171310" stroke="rgba(255,244,230,0.22)" strokeWidth="0.9" />
+                    <circle
+                      cx="50"
+                      cy="58"
+                      r="17"
+                      stroke="rgba(255,248,236,0.42)"
+                      strokeWidth="0.9"
+                    />
+                    <circle
+                      cx="50"
+                      cy="58"
+                      r="10.5"
+                      fill="#171310"
+                      stroke="rgba(255,244,230,0.22)"
+                      strokeWidth="0.9"
+                    />
                     <circle cx="50" cy="58" r="4.4" fill="#ded7ca" />
                     <circle cx="48.6" cy="56.6" r="1.2" fill="#fff" opacity="0.7" />
 
@@ -686,9 +746,27 @@ export default function LyricsClassicImmersive({
                         stroke="rgba(255,248,238,0.34)"
                         strokeWidth="0.7"
                       />
-                      <path d="M45.5 211.5H54.5" stroke="#2b2722" strokeOpacity="0.55" strokeWidth="0.9" />
-                      <path d="M47 224.5V228.5" stroke="#e8e2d8" strokeOpacity="0.75" strokeWidth="1.1" strokeLinecap="round" />
-                      <circle cx="50" cy="196.5" r="2.2" fill="#d9d2c5" stroke="rgba(24,20,17,0.7)" strokeWidth="0.7" />
+                      <path
+                        d="M45.5 211.5H54.5"
+                        stroke="#2b2722"
+                        strokeOpacity="0.55"
+                        strokeWidth="0.9"
+                      />
+                      <path
+                        d="M47 224.5V228.5"
+                        stroke="#e8e2d8"
+                        strokeOpacity="0.75"
+                        strokeWidth="1.1"
+                        strokeLinecap="round"
+                      />
+                      <circle
+                        cx="50"
+                        cy="196.5"
+                        r="2.2"
+                        fill="#d9d2c5"
+                        stroke="rgba(24,20,17,0.7)"
+                        strokeWidth="0.7"
+                      />
                       <circle cx="49.3" cy="195.8" r="0.7" fill="#fff" opacity="0.8" />
                     </g>
 
@@ -706,7 +784,14 @@ export default function LyricsClassicImmersive({
                       strokeWidth="2.2"
                       strokeLinecap="round"
                     />
-                    <circle cx="86.5" cy="101" r="3.4" fill="#211c18" stroke="rgba(240,228,212,0.42)" strokeWidth="0.8" />
+                    <circle
+                      cx="86.5"
+                      cy="101"
+                      r="3.4"
+                      fill="#211c18"
+                      stroke="rgba(240,228,212,0.42)"
+                      strokeWidth="0.8"
+                    />
                   </svg>
                 </span>
               </>

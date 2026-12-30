@@ -1017,7 +1017,9 @@ describe('LyricsView', () => {
 
       rerender(<LyricsView onClose={() => {}} agentStyleRequest={{ style: secondStyle, seq: 2 }} />)
       await waitFor(() => {
-        expect(document.querySelector(`[data-lyrics-style="${secondRootStyle}"]`)).toBeInTheDocument()
+        expect(
+          document.querySelector(`[data-lyrics-style="${secondRootStyle}"]`)
+        ).toBeInTheDocument()
       })
       expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe(secondStyle)
 
@@ -1836,7 +1838,14 @@ describe('LyricsView', () => {
 
   it.runIf(!IS_PRO_EDITION)('标准版忽略旧版保存的隐藏样式偏好并统一回退样式 1', async () => {
     try {
-      for (const legacy of ['windows', 'flat-fx', 'apple-css-2', 'wild', 'apple-token', 'lightfield']) {
+      for (const legacy of [
+        'windows',
+        'flat-fx',
+        'apple-css-2',
+        'wild',
+        'apple-token',
+        'lightfield',
+      ]) {
         localStorage.setItem('jlocal:lyrics-immersive-style', legacy)
         const { unmount } = render(<LyricsView onClose={() => {}} />)
         await screen.findByText('这是第一句歌词')
@@ -1935,58 +1944,63 @@ describe('LyricsView', () => {
     }
   )
 
-  it.runIf(!IS_PRO_EDITION)('标准版沉浸歌词右键菜单样式区含 1 / 12 / 6，可切到 6 并返回主界面', async () => {
-    localStorage.removeItem('jlocal:lyrics-immersive-style')
-    try {
-      render(<LyricsView onClose={() => {}} />)
-      await screen.findByText('这是第一句歌词')
-      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
-      })
-
-      let line = document.querySelector('[data-line-index]') as HTMLElement
-      fireEvent.contextMenu(line)
-      let dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
-      let buttons = Array.from(dialog.querySelectorAll('button'))
-      expect(buttons[0].textContent).toContain('返回主界面')
-      expect(buttons[0].getAttribute('role')).toBe('menuitem')
-
-      const styleButtons = Array.from(
-        dialog.querySelectorAll('[role="menuitemradio"]')
-      ) as HTMLElement[]
-      expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '12', '6'])
-      expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
-      expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')
-
-      fireEvent.click(styleButtons[2])
-      await waitFor(() => {
-        expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
-      })
-      expect(document.querySelector('[data-apple-css-variant="6-1-2b6"]')).toBeInTheDocument()
-      expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
-      })
-
-      line = document.querySelector('[data-line-index]') as HTMLElement
-      fireEvent.contextMenu(line)
-      dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
-      buttons = Array.from(dialog.querySelectorAll('button'))
-      const reopenedStyleButtons = Array.from(
-        dialog.querySelectorAll('[role="menuitemradio"]')
-      ) as HTMLElement[]
-      expect(reopenedStyleButtons[2]).toHaveAttribute('aria-checked', 'true')
-
-      fireEvent.click(buttons[0])
-      await waitFor(
-        () => {
-          expect(document.querySelector('[data-lyrics-mode="normal"]')).toBeInTheDocument()
-        },
-        { timeout: 2200 }
-      )
-    } finally {
+  it.runIf(!IS_PRO_EDITION)(
+    '标准版沉浸歌词右键菜单样式区含 1 / 12 / 6，可切到 6 并返回主界面',
+    async () => {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
+      try {
+        render(<LyricsView onClose={() => {}} />)
+        await screen.findByText('这是第一句歌词')
+        fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+        })
+
+        let line = document.querySelector('[data-line-index]') as HTMLElement
+        fireEvent.contextMenu(line)
+        let dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+        let buttons = Array.from(dialog.querySelectorAll('button'))
+        expect(buttons[0].textContent).toContain('返回主界面')
+        expect(buttons[0].getAttribute('role')).toBe('menuitem')
+
+        const styleButtons = Array.from(
+          dialog.querySelectorAll('[role="menuitemradio"]')
+        ) as HTMLElement[]
+        expect(styleButtons.map((btn) => btn.textContent)).toEqual(['1', '12', '6'])
+        expect(styleButtons[0]).toHaveAttribute('aria-checked', 'true')
+        expect(styleButtons[1]).toHaveAttribute('aria-checked', 'false')
+
+        fireEvent.click(styleButtons[2])
+        await waitFor(() => {
+          expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
+        })
+        expect(document.querySelector('[data-apple-css-variant="6-1-2b6"]')).toBeInTheDocument()
+        expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
+        await waitFor(() => {
+          expect(
+            screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })
+          ).not.toBeInTheDocument()
+        })
+
+        line = document.querySelector('[data-line-index]') as HTMLElement
+        fireEvent.contextMenu(line)
+        dialog = screen.getByRole('dialog', { name: '歌词字号与偏移调整' })
+        buttons = Array.from(dialog.querySelectorAll('button'))
+        const reopenedStyleButtons = Array.from(
+          dialog.querySelectorAll('[role="menuitemradio"]')
+        ) as HTMLElement[]
+        expect(reopenedStyleButtons[2]).toHaveAttribute('aria-checked', 'true')
+
+        fireEvent.click(buttons[0])
+        await waitFor(
+          () => {
+            expect(document.querySelector('[data-lyrics-mode="normal"]')).toBeInTheDocument()
+          },
+          { timeout: 2200 }
+        )
+      } finally {
+        localStorage.removeItem('jlocal:lyrics-immersive-style')
+      }
     }
-  })
+  )
 })
