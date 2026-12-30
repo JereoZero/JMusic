@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.15.4 (2026-12-30)
+
+> 1.15.4 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck-58 @ 35e4c6f8`（merge commit `7e74d427`，基线 v1.15.3 `2514c089`），并合入 0 号退出音频淡出修复 `bc717bf5`（merge commit `b692f139`）。候选包含 5 号 Aura 隔离与修复 10 个提交（`c2ff257d`、`164efbee`、`b3d5d848`、`9abc8318`、`05d1efdf`、`566d2cc9`、`1fb7cd3b`、`34e3dce8`、`d63c0d27`、`2df6ea48`）与 8 号扫描/封面性能 6 个提交（`ea116bdf`、`81911d2b`、`29f3be79`、`f3482004`、`1084bcdd`、`82b6f63e`）。未纳入 6 号 AutoMix（`c6c03512`）、7 号维护性收敛（`8a054164`）等其余分支。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 📚 曲库与封面
+
+- `ea116bdf` / `81911d2b` / `29f3be79`：扫描预热首屏缩略图，并让冷启动及专辑、歌手、歌单、EntityRail 等入口的首屏封面就绪后再显示；仅新增或封面 token 变化路径参与预热，缩略图缓存预算回收移到预热之后。
+- `1084bcdd`：增量扫描复用目录枚举元数据，并跳过未变文件的重复去重处理。
+- `82b6f63e`：并行批量读取缩略图，缩短冷启动首屏预载等待。
+- `c2ff257d`：侧车歌词探测改用目录索引，降低曲库加载时的探测开销；补充相关单测。
+
+### ✨ Aura (Beta)
+
+- `164efbee` / `05d1efdf` / `566d2cc9` / `9abc8318`：编译期裁剪 Aura 中标准版/Pro 主界面专用的后端命令与模块（封面统计/歌手封面、日志/诊断、格式转换器、输出设备、原生窗口命令等），收敛 Windows 构建警告，并同步精简 Aura 右键菜单与状态。
+- `b3d5d848`：修复 Mini 紧凑视口下「新建歌单…」浮层底部被裁切的问题。
+- `1fb7cd3b`：macOS Aura 跳过未使用的原生 Swift dylib 编译并移出包体；`34e3dce8` 将 Aura 类型检查与前端产物目录（`dist-aura`）和标准版/Pro 隔离。
+- `d63c0d27` / `2df6ea48`：修复 9 号指出的 Aura `clippy::duplicated_attributes` 阻塞，并清理共享模块在 Rust 1.95 下的 clippy 告警。
+
+### 🔊 播放与退出
+
+- `bc717bf5`：退出应用前先淡出停止当前音轨、已调度 gapless 下一首与 AutoMix outgoing（40ms），等待输出缓冲刷完（100ms）后再释放音频后端并结算播放历史，修复退出时类似拔麦克风的“呲”声/卡碟爆音。
+
+### ✅ 验证与版本
+
+- 9号大检查（5号+8号联合候选 `35e4c6f8`）：前端标准 276 passed + 1 skipped 文件（2216 passed / 18 skipped），Pro 277 文件（2226 passed / 8 skipped，首轮 `PlaylistsView` Esc 偶发超时后独立复跑通过），Aura 276 passed + 1 skipped 文件（2214 passed / 20 skipped）；三套 build exit 0；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 520 / Pro 665 / Aura 462 passed，0 failed；2 / 7 / 2 ignored）通过；标准/Pro/Aura 隔离界面验证通过，0 exceptions / 0 consoleErrors。未覆盖：8号 141 首冷启动性能未独立复测；Mac Aura 实际打包包内无 dylib 与 Mac Aura 原生右键「加入歌单→新建歌单」实机待补；`PlaylistsView` Esc 偶发超时仍待跟进。
+- 0号合入复验（版本与文档同步后，日志 `E:\AI-dev-app\JLocal\logs\v1.15.4-local-verify\`）：`git diff --check`、`cargo fmt --all -- --check` 通过；标准/Pro/Aura 三套 `cargo clippy --locked --all-targets -- -D warnings` 均 exit 0；标准 `cargo test --locked` 520 passed / 0 failed / 2 ignored；Pro `cargo test --locked --features pro-formats --bin jlocal player::` 158 passed / 0 failed / 5 ignored（覆盖合入的 `bc717bf5` 退出淡出相关播放/gapless/AutoMix 路径）；`npm run check:pro` 277 files / 2226 passed / 8 skipped exit 0。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.4`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.3 (2026-12-30)
 
 > 1.15.3 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck @ d1e969a9`（merge commit `e789eb80`，基线 v1.15.2 `d25d34d5`）。候选包含 3 号歌词一 P4 光场渐变 `d5b19c0d`（merge `a5bbd327`）、2 号 P2-3/P3-1（`0e802094` 对应 `4ada84e6`、`59aa5818` 对应 `d869c804`）、4 号 Mac 右下角缩放热区 `6dd1a015`（replay 自 `86c5a67f`）与 0 号 macOS 原生 Mini 悬停/歌词遮罩恢复 `d1e969a9`（replay 自 `f0dd4c0`）。未纳入 5 号 Aura（`b0d7dc0f`）、6 号 AutoMix（`a642f4d0`）与 8 号封面缓存（`35b3a3dd`）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

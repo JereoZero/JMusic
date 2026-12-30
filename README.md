@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.3** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.4** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,12 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.15.4 (2026-12-30)
+
+- Library & covers: incremental scans reuse directory enumeration metadata to avoid extra work on unchanged files; cold start and the first screens of albums, artists and playlists prewarm and wait for covers to be ready, reading thumbnails in parallel batches for fewer missing or low-resolution covers and shorter waits; sidecar lyric lookup now uses a directory index to reduce library loading overhead.
+- Aura (Beta): further trimmed main-window-only backend capabilities for a leaner standalone footprint, with unused native Swift components removed from the macOS bundle; fixed the New Playlist popover being clipped at the bottom in compact Mini windows.
+- Playback & exit: fixed a click/pop or stutter at the end of music when quitting; active and queued tracks now fade out smoothly with the audio buffer flushed before exit.
 
 ### v1.15.3 (2026-12-30)
 

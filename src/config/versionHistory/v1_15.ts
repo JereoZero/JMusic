@@ -2,6 +2,15 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.4',
+    date: '2026-12-30',
+    changes: [
+      '曲库与封面：增量扫描复用目录枚举信息，减少未变文件的重复处理；冷启动与专辑、歌手、歌单页首屏优先预热并等待封面就绪，并行批量读取缩略图，减少封面缺图、低清和加载等待；侧边歌词探测改用目录索引，降低曲库加载开销',
+      'Aura (Beta)：进一步收敛主界面专用后台能力，精简独立包体，macOS 不再携带未使用的原生 Swift 组件；修复 Mini 紧凑窗口下新建歌单浮层底部被裁切的问题',
+      '播放与退出：修复退出应用时音乐末尾可能出现“呲”声或卡碟爆音的问题，退出前平滑淡出当前及待播放音轨并等待缓冲完成',
+    ],
+  },
+  {
     version: 'v1.15.3',
     date: '2026-12-30',
     changes: [
@@ -42,6 +51,15 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.4',
+    date: '2026-12-30',
+    changes: [
+      'Library & covers: incremental scans reuse directory enumeration metadata to avoid extra work on unchanged files; cold start and the first screens of albums, artists and playlists prewarm and wait for covers to be ready, reading thumbnails in parallel batches for fewer missing or low-resolution covers and shorter waits; sidecar lyric lookup now uses a directory index to reduce library loading overhead',
+      'Aura (Beta): further trimmed main-window-only backend capabilities for a leaner standalone footprint, with unused native Swift components removed from the macOS bundle; fixed the New Playlist popover being clipped at the bottom in compact Mini windows',
+      'Playback & exit: fixed a click/pop or stutter at the end of music when quitting; active and queued tracks now fade out smoothly with the audio buffer flushed before exit',
+    ],
+  },
   {
     version: 'v1.15.3',
     date: '2026-12-30',
