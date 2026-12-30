@@ -47,12 +47,12 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: '设置' })).toBeInTheDocument()
   })
 
-  it('主导航按单层 7 项平铺：喜欢 / 歌单 / 本地 / 歌手 / 专辑 / 历史 / 隐藏，无分组标题或分隔线', () => {
+  it('主导航按单层 7 项平铺：喜欢 / 歌单 / 本地 / 专辑 / 歌手 / 历史 / 隐藏，无分组标题或分隔线', () => {
     const { container } = render(<Sidebar {...defaultProps} />)
     const nav = container.querySelector('nav.sidebar-nav-primary') as HTMLElement
     expect(
       Array.from(nav.querySelectorAll('button')).map((btn) => btn.getAttribute('aria-label'))
-    ).toEqual(['喜欢', '歌单', '本地', '歌手', '专辑', '历史', '隐藏'])
+    ).toEqual(['喜欢', '歌单', '本地', '专辑', '歌手', '历史', '隐藏'])
     expect(nav.querySelector('[role="separator"], hr')).toBeNull()
     expect(nav.querySelector('[data-nav-group], .sidebar-nav-group')).toBeNull()
   })
