@@ -337,6 +337,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.15.7 (2026-12-30)
+
+- Lyrics Style 1 P4: aligned the light-field layout and fixed clipping/overflow for long titles, long lines and multi-artist metadata.
+- Lyrics Style 6: smoothed album-cover hover and play/pause scaling, and fixed banding in blurred backgrounds for painterly covers.
+
 ### v1.15.6 (2026-12-30)
 
 - Settings "Software update": a dedicated software update card now sits below About, showing the current version, a primary "Copy for AI to update" button and a secondary "Check for updates" action; failed checks show an actionable hint instead of a technical error.

@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.15.7 (2026-12-30)
+
+> 1.15.7 小版本：按用户指令合入 3 号 `session/3-lyrics-p4 @ e186bc7b`（merge commit `a7d55733`，基于 v1.15.5，含 3 个歌词提交 `5ff25482`、`38ee9eda`、`e186bc7b`）。9号对冻结 pinned 的正常检查通过（代码审计、定向测试、标准/Pro 隔离 UI 实测），合并前 `git merge-tree` 无冲突；合并后 0号复跑标准/Pro 定向测试通过。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 歌词
+
+- `5ff25482`：歌词一 P4 对齐光场版实际观感与主控前置布局，修复长标题、长句、多歌手元信息在面板内的显示与溢出问题。
+- `38ee9eda`：歌词 6 消除专辑封面悬停放大与播放/暂停时 `:active` 缩小的冲突，保留播放/暂停缩放的平顺收束与过冲回弹。
+- `e186bc7b`：歌词 6 模糊背景改为预模糊 PNG 并叠加轻噪点层，修复油画等封面在暗部出现明显色带的问题。
+
+### ✅ 验证与版本
+
+- 9号正常检查（冻结 pinned `e186bc7b`）：代码/差异审计无阻塞项；标准定向 6 文件 79 passed / 11 skipped、Pro 定向 6 文件 85 passed / 5 skipped；标准/Pro 隔离 UI 三首歌实测通过，歌词 6 悬停/暂停/恢复播放与背景噪点实测通过。
+- 0号合入复验：标准版 `npm run check` 通过（281 passed + 1 skipped 文件 / 2242 passed / 18 skipped 用例）；Pro `npm run check:pro` 首次全量有 1 项 `PlaylistsView.test.tsx` 详情页 Esc 用例失败，单文件复跑 40 passed，全量重跑通过（282 passed 文件 / 2252 passed / 8 skipped）；Aura `npm run check:aura` 通过（281 passed + 1 skipped 文件 / 2240 passed / 20 skipped）；`cargo metadata --locked --offline --no-deps` 与 `cargo check --locked --offline` 通过；合并后标准/Pro 6 文件定向测试 79 / 85 passed。日志留存 `E:\AI-dev-app\JLocal\logs\v1.15.7-local-verify\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.7`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.6 (2026-12-30)
 
 > 1.15.6 小版本：修复 `main` 状态并落在「关于」页更新入口重构上（`ca25713` + `8a27e61`）。将关于页的 AI 安装入口升级为独立的「软件更新」卡片，主按钮改为「复制给 AI 更新」，版本检查仍作为次要入口；项目地址改为只复制网址，由用户自行在浏览器打开；检查更新失败不再显示技术红字。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

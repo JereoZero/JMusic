@@ -2,6 +2,14 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.7',
+    date: '2026-12-30',
+    changes: [
+      '歌词一 P4：对齐光场版布局观感，修正长标题、长句和多歌手信息在面板内的显示与溢出问题',
+      '歌词 6：优化专辑封面悬停与播放/暂停缩放衔接，并修复油画等封面在模糊背景中的色带',
+    ],
+  },
+  {
     version: 'v1.15.6',
     date: '2026-12-30',
     changes: [
@@ -68,6 +76,14 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.7',
+    date: '2026-12-30',
+    changes: [
+      'Lyrics Style 1 P4: aligned the light-field layout and fixed clipping/overflow for long titles, long lines and multi-artist metadata',
+      'Lyrics Style 6: smoothed album-cover hover and play/pause scaling, and fixed banding in blurred backgrounds for painterly covers',
+    ],
+  },
   {
     version: 'v1.15.6',
     date: '2026-12-30',
