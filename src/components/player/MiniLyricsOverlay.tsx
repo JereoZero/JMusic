@@ -11,8 +11,8 @@ interface MiniLyricsOverlayProps {
   activeIndex: number
 }
 
-const MINI_LYRICS_TEXT_SHADOW =
-  'drop-shadow(0 1px 3px rgba(0,0,0,0.72)) drop-shadow(0 0 9px rgba(0,0,0,0.44))'
+/** 只留贴近字形的单层轻投影；不再用大半径双层 drop-shadow，避免小字号中文每个字后面糊出黑色方块 */
+const MINI_LYRICS_TEXT_SHADOW = '0 1px 2px rgba(0,0,0,0.55)'
 
 export default function MiniLyricsOverlay({ lines, activeIndex }: MiniLyricsOverlayProps) {
   const scrimTestEnabled = useMiniScrimTestStore((s) => s.enabled)
@@ -40,7 +40,7 @@ export default function MiniLyricsOverlay({ lines, activeIndex }: MiniLyricsOver
       {lines.length === 0 ? (
         <p
           className="text-center text-[12px] font-medium text-white/[0.92]"
-          style={{ filter: MINI_LYRICS_TEXT_SHADOW }}
+          style={{ textShadow: MINI_LYRICS_TEXT_SHADOW }}
         >
           暂无歌词
         </p>
@@ -58,7 +58,7 @@ export default function MiniLyricsOverlay({ lines, activeIndex }: MiniLyricsOver
                     ? 'text-[12.5px] font-semibold text-white'
                     : 'text-[11.5px] font-normal text-white/[0.58]'
                 )}
-                style={{ filter: MINI_LYRICS_TEXT_SHADOW }}
+                style={{ textShadow: MINI_LYRICS_TEXT_SHADOW }}
               >
                 {line}
               </p>

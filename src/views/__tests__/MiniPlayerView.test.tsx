@@ -574,7 +574,7 @@ describe('MiniPlayerView', () => {
       expect(active).toHaveClass('line-clamp-2')
     })
 
-    it('歌词遮罩使用贴边柔和渐变与较轻文字阴影，歌词模式不再叠底部悬停暗带', () => {
+    it('歌词遮罩使用贴边柔和渐变与贴近字形的单层轻投影，不再叠大半径 drop-shadow 黑块', () => {
       lyric.lines = ['上一句歌词', '当前句歌词', '下一句歌词']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
@@ -592,8 +592,10 @@ describe('MiniPlayerView', () => {
 
       const activeLyric = screen.getByText('当前句歌词')
       const activeStyle = activeLyric.getAttribute('style') ?? ''
-      expect(activeStyle).toContain('drop-shadow(rgba(0, 0, 0, 0.72) 0px 1px 3px)')
-      expect(activeStyle).toContain('drop-shadow(rgba(0, 0, 0, 0.44) 0px 0px 9px)')
+      expect(activeStyle).toContain('text-shadow')
+      expect(activeStyle).toContain('0px 1px 2px')
+      expect(activeStyle).not.toContain('filter')
+      expect(activeStyle).not.toContain('drop-shadow')
       expect(activeLyric.className).not.toContain('drop-shadow-[')
 
       expect(container.querySelector('[data-mini-hover-scrim="top"]')).not.toBeNull()

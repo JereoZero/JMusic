@@ -986,8 +986,8 @@ export default function MiniPlayerView({
           )}
 
           {/* 三行歌词：开启后常驻在专辑底部（不随 hover 显隐）。
-          不加毛玻璃或底框，只把底部过渡阴影加深并给文字叠两层黑色阴影，
-          保证亮色封面上白字清晰，同时保持封面干净；当前句高亮并允许换行 */}
+          不加毛玻璃或底框，只保留底部过渡渐变与贴近字形的单层轻投影，
+          不再用大半径双层 drop-shadow，避免小字号每个字后出现硬边黑块 */}
           {showLyricsOverlay && (
             <MiniLyricsOverlay lines={lyricWindow.lines} activeIndex={lyricWindow.activeIndex} />
           )}
