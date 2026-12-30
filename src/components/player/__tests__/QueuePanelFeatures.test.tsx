@@ -4,6 +4,11 @@ import QueuePanel from '../QueuePanel'
 import { usePlayQueueStore, usePlayerSettingsStore } from '../../../stores/playQueueStore'
 import type { Song } from '../../../types'
 
+vi.mock('../../../stores/dialogStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../stores/dialogStore')>()
+  return { ...actual, confirmDialog: vi.fn().mockResolvedValue(true) }
+})
+
 function makeQueue(count: number): Song[] {
   return Array.from({ length: count }, (_, i) => ({
     id: String(i + 1),
@@ -18,6 +23,7 @@ function makeQueue(count: number): Song[] {
 
 describe('QueuePanel 队列增强', () => {
   beforeEach(() => {
+    document.querySelectorAll('.queue-row-ghost').forEach((el) => el.remove())
     usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'list' } })
     globalThis.ResizeObserver = class {
       observe() {}
@@ -134,5 +140,40 @@ describe('QueuePanel 队列增强', () => {
       if (originalAnimate === undefined) delete proto.animate
       else proto.animate = originalAnimate
     }
+  })
+
+  it('「清空接下来」为被移除的可见行生成原位退场浮层', async () => {
+    render(<QueuePanel open onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('Song 4')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '更多队列操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '清空接下来' }))
+
+    const ghosts = Array.from(document.querySelectorAll('.queue-row-ghost'))
+    expect(ghosts).toHaveLength(2)
+    expect(ghosts.map((ghost) => ghost.textContent)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Song 3'), expect.stringContaining('Song 4')])
+    )
+  })
+
+  it('「仅保留当前播放」为其余可见行生成退场浮层', async () => {
+    render(<QueuePanel open onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('Song 4')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '更多队列操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '仅保留当前播放' }))
+
+    const ghosts = Array.from(document.querySelectorAll('.queue-row-ghost'))
+    expect(ghosts).toHaveLength(3)
+    expect(ghosts.some((ghost) => ghost.textContent?.includes('Song 2'))).toBe(false)
+  })
+
+  it('「清空队列」批量退场并切换到淡入的空队列引导', async () => {
+    render(<QueuePanel open onClose={vi.fn()} />)
+    await waitFor(() => expect(screen.getByText('Song 4')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '清空队列' }))
+
+    await waitFor(() => expect(usePlayQueueStore.getState().queue).toHaveLength(0))
+    expect(document.querySelectorAll('.queue-row-ghost')).toHaveLength(4)
+    expect(document.querySelector('.queue-empty-state-in')).not.toBeNull()
+    expect(screen.getByText('队列为空')).toBeInTheDocument()
   })
 })

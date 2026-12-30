@@ -707,8 +707,25 @@ html.low-performance .song-selection-toolbar-inner {
 }
 
 html.low-performance .queue-list-swap,
-html.low-performance .queue-row-ghost {
+html.low-performance .queue-row-ghost,
+html.low-performance .queue-empty-state-in {
   animation: none;
+}
+
+/* 队列清空 / 仅保留当前后，空态与筛选无匹配态短淡入上移，避免瞬间替换 */
+@keyframes queue-empty-state-in {
+  from {
+    opacity: 0.55;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.queue-empty-state-in {
+  animation: queue-empty-state-in 180ms var(--md-ease-gravity) backwards;
 }
 
 /* 冷启动骨架屏 → 真实内容短交叉淡入：旧骨架浮层淡出，内容轻亮起，不改变首屏挂载时机 */
@@ -894,6 +911,7 @@ html.low-performance .grid-card-remove-ghost-inner {
   .song-select-check,
   .queue-list-swap,
   .queue-row-ghost,
+  .queue-empty-state-in,
   .skeleton-crossfade-overlay,
   .skeleton-crossfade-in,
   .clear-control-pop,
