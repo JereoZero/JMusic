@@ -76,7 +76,15 @@ describe('Windows Mini 控制键与歌词 6 / Mac 原生 Mini 配方契约', () 
       'mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 14.5px, #000 17.7px);'
     )
     expect(css).toContain('html.platform-windows [data-mini-player-root] .mini-glass-highlight {')
-    expect(css).toContain('inset 0 1.2px 1px rgba(255, 255, 255, 0.66),')
+    expect(css).toContain('inset 0 -1px 2px rgba(255, 255, 255, 0.07),')
+    expect(css).not.toContain('inset 0 0 0 1px rgba(255, 255, 255, 0.2),')
+    // 边缘高光改成左上定向弧光：只保留外沿环形遮罩，不再用整圈 inset 白线
+    expect(css).toContain(
+      'html.platform-windows [data-mini-player-root] .mini-glass-highlight::before {'
+    )
+    expect(css).toContain('from 215deg at 50% 50%,')
+    expect(css).toContain('transparent calc(100% - 2.2px),')
+    expect(css).toContain('#000 calc(100% - 0.6px)')
     expect(css).toContain(
       'html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:hover .mini-glass-highlight {'
     )
