@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { LRUCache } from 'lru-cache'
 import { mutex } from 'async-mutex-lite'
 import api from '../api'
-import { setSystemMediaArtwork, usePlayerStore } from './playerStore'
+import { setSystemMediaArtwork } from './playerSystemMedia'
+import { getCoverPlayerCurrentSong, subscribeCoverPlayerCurrentSongPath } from './coverPlayerBridge'
 import { useThemeStore } from './themeStore'
 import {
   getCachedCover,
@@ -112,7 +113,7 @@ async function loadCoverAndColors(path: string | null) {
   // 用 large 尺寸：播放器封面与背景取色需要 200px 的图（列表行内用的是 112px）
   const prev = useCoverStore.getState()
   // 与列表 / 网格 / 详情共用专辑代表路径的封面与取色缓存；状态里的 path 仍保持当前歌曲实际路径
-  const currentSong = usePlayerStore.getState().currentSong
+  const currentSong = getCoverPlayerCurrentSong()
   const song = currentSong && currentSong.path === path ? currentSong : null
   const cachePath = song ? resolveAlbumCoverPath(albumKeyOfSong(song), song.path) : path
   const cachedCover = getCachedCover(cachePath, 'large') ?? null
@@ -197,14 +198,12 @@ export function initCoverStore() {
   if (unsubscribePlayer) return
   // 以初始化时已存在的 currentSong 作为基线：启动即 Mini 会先恢复播放状态再初始化封面 store，
   // 不能只等后续播放状态变化才加载首屏封面与取色。
-  let lastPath: string | null = usePlayerStore.getState().currentSong?.path ?? null
-  // 订阅 currentSong 变化（zustand subscribe 默认订阅整个 state，需自行比较）
-  unsubscribePlayer = usePlayerStore.subscribe((state) => {
-    const newPath = state.currentSong?.path ?? null
-    if (newPath !== lastPath) {
-      lastPath = newPath
-      void loadCoverAndColors(newPath)
-    }
+  let lastPath: string | null = getCoverPlayerCurrentSong()?.path ?? null
+  // 订阅 currentSong 路径变化（桥由 playerStore 注入，避免 store 间模块级循环依赖）
+  unsubscribePlayer = subscribeCoverPlayerCurrentSongPath((newPath) => {
+    if (newPath === lastPath) return
+    lastPath = newPath
+    void loadCoverAndColors(newPath)
   })
   if (lastPath !== null) {
     void loadCoverAndColors(lastPath)
@@ -243,7 +242,7 @@ export function invalidateCoverStoreCacheForPaths(paths: Iterable<string>) {
 
   // 当前歌曲可能通过专辑代表路径共享封面缓存，失效代表路径时同样需要重置并重载
   const currentPath = useCoverStore.getState().path
-  const currentSong = usePlayerStore.getState().currentSong
+  const currentSong = getCoverPlayerCurrentSong()
   const currentAlbumKey = currentSong?.path === currentPath ? albumKeyOfSong(currentSong) : null
   const currentCachePath =
     currentAlbumKey && currentSong
@@ -276,7 +275,7 @@ export function invalidateCoverStoreCacheForPaths(paths: Iterable<string>) {
  * clearCoverStoreCache 重置了 path，但 currentSong 未变不会触发订阅，需手动重载。
  */
 export function reloadCurrentCover() {
-  const currentPath = usePlayerStore.getState().currentSong?.path ?? null
+  const currentPath = getCoverPlayerCurrentSong()?.path ?? null
   void loadCoverAndColors(currentPath)
 }
 
