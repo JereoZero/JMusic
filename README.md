@@ -176,6 +176,17 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 - 🩺 **Diagnostics** — persistent log file, crash and frontend error capture, one-click "Export Diagnostics", and "Copy error info" on the error screen
 - 🔒 **Privacy First** — library data, playlists, play counts and caches stay on your machine; no account is required
 
+## ⚡ Performance & Responsiveness
+
+From the v1.12 / v1.13 performance baseline to v1.15.4, optimization work has focused on library scanning, first-screen covers, view switching and lyric sidecar lookup — the places that previously made you wait. Most loading and browsing paths are roughly 1.5–2.5× faster, with first-screen covers showing the biggest gain. Based on same-method Windows development-machine benchmarks:
+
+- **Covers appear sooner**: when first entering Local, Albums, History and similar views, first-screen covers are ready in about 0.05–0.12 s instead of 0.33–0.44 s — roughly 70%–86% less waiting, and far less of the empty-card-then-cover-pop-in feeling.
+- **Snappier view switching, fewer hitches**: hot-switching top-level views drops paint P95 from about 113–115 ms to 53–70 ms, estimated dropped frames from about 18–22 to 4–6 per round, and the longest frame gap from about 56–61 ms to 33–39 ms.
+- **Faster large-library loads and drags**: on a 141-track FLAC library, initial import scan goes from 12.22 s to 8.16 s; first-screen content readiness from 2.10 s to 1.55 s and first drag start from 14.58 s to 10.40 s; with an existing library and empty cache, the first screen goes from 9.94–10.67 s to 3.91–3.97 s and first drag from 7.55–8.19 s to 2.59–2.69 s.
+- **Efficiency, not brute force**: incremental scans skip unchanged files, sidecar lyric lookup uses a directory index, each unique cover is decoded once, only new or changed covers are prewarmed, and parallelism and caches are bounded; in the same UI benchmark, peak main-process memory dropped from about 174 MB to 149–163 MB.
+
+> These are same-method development-machine measurements and rough estimates; actual speed varies with library size, disk, cache state and hardware.
+
 ## 🖥️ System Track Switching & Media Controls (Windows / macOS)
 
 JlocalMusic integrates with system-level media controls on both Windows and macOS. No extra setup is needed — playback appears in the system media panel automatically:
@@ -328,6 +339,7 @@ This project uses the following open source libraries:
 
 ### v1.15.4 (2026-12-30)
 
+- Overall performance: from the v1.12/v1.13 baseline to this release, most loading and browsing paths are roughly 1.5–2.5× faster, first-screen covers roughly 3–7× faster, and view-switch dropped frames down by about 70%; on a 141-track library the initial scan drops from about 12.2 s to 8.2 s, and with an existing library and empty cache the first screen drops from about 10 s to around 4 s and first drag from about 7.5–8.2 s to 2.6–2.7 s. The gains come from less repeated scanning and lookup, shared cover decoding and bounded parallelism, without raising peak memory.
 - Library & covers: incremental scans reuse directory enumeration metadata to avoid extra work on unchanged files; cold start and the first screens of albums, artists and playlists prewarm and wait for covers to be ready, reading thumbnails in parallel batches for fewer missing or low-resolution covers and shorter waits; sidecar lyric lookup now uses a directory index to reduce library loading overhead.
 - Aura (Beta): further trimmed main-window-only backend capabilities for a leaner standalone footprint, with unused native Swift components removed from the macOS bundle; fixed the New Playlist popover being clipped at the bottom in compact Mini windows.
 - Playback & exit: fixed a click/pop or stutter at the end of music when quitting; active and queued tracks now fade out smoothly with the audio buffer flushed before exit.
