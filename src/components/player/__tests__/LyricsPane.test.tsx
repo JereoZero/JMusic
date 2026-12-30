@@ -451,21 +451,55 @@ describe('LyricsPane 四套沉浸布局翻译行窄窗/超长文本策略（S3-0
 })
 
 describe('LyricsPane 逐帧颜色 CSS 变量通道（S2-15）', () => {
-  it('经典沉浸当前句胶囊和面板使用 CSS 变量，props 颜色只作回退', () => {
+  it('经典沉浸面板使用设计稿深色玻璃，当前句胶囊由 CSS 变量驱动', () => {
     render(
       // @ts-expect-error refs 类型在 jsdom 下为 null 即可
       <LyricsPane {...baseProps({ variant: 'classic', lineIndex: 0, focusLineIndex: 0 })} />
     )
     const capsule = document.querySelector('.lg-lyric-capsule') as HTMLElement
     expect(capsule).not.toBeNull()
-    expect(capsule.style.backgroundColor).toContain('var(--lyrics-accent-16')
-    expect(capsule.style.boxShadow).toContain('var(--lyrics-accent-glow')
-    expect(capsule.style.textShadow).toContain('var(--lyrics-accent-glow')
+    expect(capsule).toHaveClass('lyrics-p4-line-inner', 'is-current')
+    // 胶囊材质走 common.css 中的 var(--lyrics-accent) / var(--lyrics-accent-glow)，不在行内写死颜色
+    expect(capsule.getAttribute('style')).toBeNull()
 
     const panel = document.querySelector('.lyrics-immersive-panel') as HTMLElement
     expect(panel).not.toBeNull()
-    expect(panel.style.backgroundImage).toContain('var(--lyrics-accent-10')
-    expect(panel.style.boxShadow).toContain('var(--lyrics-accent-glow')
+    expect(panel.style.backgroundImage).toContain('rgba(9, 15, 23, 0.38)')
+    expect(panel.style.borderColor).toContain('rgba(255, 255, 255, 0.14)')
+    expect(panel.style.boxShadow).toContain('rgba(255, 255, 255, 0.44)')
+  })
+
+  it('经典 P4 长句按右侧面板宽度自动收进面板，极长句才降级换行', () => {
+    const longLines = [
+      { time: 0, text: "Ugh, you're a monster" },
+      { time: 1, text: "Ugh, you're a monster" },
+      { time: 2, text: "I can swallow a bottle of alcohol and I'll feel like Godzilla" },
+      {
+        time: 3,
+        text: "If they sleepin' on me, the hoes better get insomnia, ADHD, hydroxycut",
+      },
+    ]
+    render(
+      // @ts-expect-error refs 类型在 jsdom 下为 null 即可
+      <LyricsPane
+        {...baseProps({
+          variant: 'classic',
+          lyricLines: longLines,
+          lineIndex: 0,
+          focusLineIndex: 0,
+          style2Viewport: { width: 612, height: 690 },
+        })}
+      />
+    )
+    const shortLine = document.querySelector('[data-line-index="1"]') as HTMLElement
+    const longLine = document.querySelector('[data-line-index="2"]') as HTMLElement
+    const extremeLine = document.querySelector('[data-line-index="3"]') as HTMLElement
+    // 1200 宽窗口的右侧面板约 612px：普通句约 25px，长句单行缩到 18px
+    expect(shortLine.style.fontSize).toBe('25px')
+    expect(parseFloat(longLine.style.fontSize)).toBeLessThan(parseFloat(shortLine.style.fontSize))
+    expect(longLine.querySelector('.lyrics-p4-line-inner')).not.toHaveClass('is-wrap')
+    // 单行最小字号仍放不下时才允许换行，避免 Godzilla 这类长英文句横向溢出
+    expect(extremeLine.querySelector('.lyrics-p4-line-inner')).toHaveClass('is-wrap')
   })
 
   it('平面特效面板与小节线使用 CSS 变量', () => {
