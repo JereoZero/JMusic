@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.15.8 (2026-12-30)
+
+> 1.15.8 小版本：按用户指令推进累计大检查与设置页 S1 改版。先 fast-forward 合入 9号累计大检查候选 `accept/9-20261230-7-6-bigcheck @ c3937373`（含 7号 `fix/7-base-formats @ 49722a0f` 与 6号 `session/6-automix-stage4 @ 7a850178`），再合入正常检查通过的 5号 `fix/5-toast-slim @ 1178abfd`（merge `47a4f267`），并合入设置页 S1 改版 `feat/settings-layout-s1 @ 4e00d658`（merge `a884d2ec`，解决 AutoMix 卡片/测试冲突并保留直白档位命名与 PRE-ALPHA 标记）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 设置页 S1 改版
+
+- 左侧目录分为「通用 / 界面 / 播放」，底部固定「调试 / 关于与帮助」，全部菜单按钮统一为最长项列宽；语言、快捷键等说明改为标题悬停提示，删除常驻说明并精简文案。
+- 通用页最下方独立「高级维护」折叠卡并迁入自动监听文件夹；播放页 AutoMix 置顶，响度对齐（ReplayGain）收进「高级」，无缝播放移除开关并固定开启。
+- 界面页背景主题恢复长条卡片布局；液态玻璃质感标记 Pre-Alpha，其余四个主题标记 Beta；AutoMix 标记 PRE-ALPHA。
+
+### ✨ Pro AutoMix
+
+- `58e276b3` 等：升级节拍锁调、调性/和声兼容、结构分析与过渡候选评分、等功率低频所有权交换；锁调时间拉伸仅在过渡重叠期变速，过渡结束自动恢复原速。
+- `7a850178`：档位名称改用时长与频率直白描述；制作人模式入口迁至 Pro 歌词右键菜单底部「制作人模式（beta）」开关，移除设置页与播放模式右键旧入口。
+
+### ✨ 提示与工程维护
+
+- `1178abfd`：标准版 / Pro 右下角 Sonner 提示改为更细长外形（垂直内边距 16px→7px，高约 35px），背景、文字、圆角、位置与动效不变。
+- `49722a0f` 等：补齐 Pro 独立开发/快速构建入口与 `dist-pro` 产物隔离；前端版次别名收敛到单一配置源；Pro 扩展格式清单改为单表驱动；恢复前端构建目标 `es2021`。
+
+### ✅ 验证与版本
+
+- 9号累计大检查（`c3937373`）：13/13 全量门禁、三版隔离 UI 冒烟与 Pro 制作人模式 7 步回归通过；5号 `1178abfd` 正常检查通过。
+- 0号本地复验（含合并冲突处理、Prettier 格式整理与 Rust 未使用变量警告清理后）：`npm run check` 通过（283 passed + 1 skipped 文件 / 2248 passed / 20 skipped 用例）；`npm run check:pro` 通过（284 passed 文件 / 2259 passed / 9 skipped）；`npm run check:aura` 通过（283 passed + 1 skipped 文件 / 2246 passed / 22 skipped）；`cargo fmt --check`、`cargo metadata --locked --offline --no-deps`、`cargo check --locked --offline`、`cargo clippy --locked --offline --all-targets -- -D warnings` 通过。日志留存 `E:\AI-dev-app\JLocal\logs\v1.15.8-local-verify\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.8`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.7 (2026-12-30)
 
 > 1.15.7 小版本：按用户指令合入 3 号 `session/3-lyrics-p4 @ e186bc7b`（merge commit `a7d55733`，基于 v1.15.5，含 3 个歌词提交 `5ff25482`、`38ee9eda`、`e186bc7b`）。9号对冻结 pinned 的正常检查通过（代码审计、定向测试、标准/Pro 隔离 UI 实测），合并前 `git merge-tree` 无冲突；合并后 0号复跑标准/Pro 定向测试通过。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

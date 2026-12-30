@@ -337,6 +337,13 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.15.8 (2026-12-30)
+
+- Settings redesign: the sidebar now splits into General / Interface / Playback, with Debug and About & Help pinned at the bottom and all items sharing the same width; explanations for language, shortcuts and more move to hover tooltips with tighter copy; Advanced maintenance sits at the bottom of General, AutoMix is pinned to the top of Playback, ReplayGain moves under Advanced, and gapless playback is always on.
+- Interface & themes: background themes return to the long-card layout; Liquid Glass Texture is marked Pre-Alpha while the other four themes are Beta; AutoMix is marked Pre-Alpha.
+- Pro AutoMix: upgraded beat/key-locked transitions with structure analysis and candidate scoring, restoring original speed when a transition ends; presets now use plain duration and frequency names; a Producer Mode (Beta) switch is added to the lyrics context menu.
+- Toast shape: standard / Pro bottom-right toasts are slimmer, with the same content and position.
+
 ### v1.15.7 (2026-12-30)
 
 - Lyrics Style 1 P4: refined the light-field left info and controls layout; long titles truncate in the side column while the top pill keeps the full title, and long lyric lines and multi-artist metadata no longer overflow; previous/next restore the classic double-triangle icon.

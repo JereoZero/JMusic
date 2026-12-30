@@ -2,6 +2,16 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.8',
+    date: '2026-12-30',
+    changes: [
+      '设置页改版：左侧目录分为通用 / 界面 / 播放，调试与关于与帮助固定在底部且按钮等宽；语言、快捷键等说明改为鼠标悬停提示，文案整体精简；高级维护收进通用页底部，AutoMix 置顶播放页，响度对齐收进播放页「高级」，无缝播放默认开启',
+      '界面与主题：背景主题恢复长条卡片布局；液态玻璃质感标记为 Pre-Alpha，其余四个主题标记为 Beta；AutoMix 标记为 Pre-Alpha',
+      'Pro AutoMix：升级节拍锁调、结构分析与过渡评分，过渡结束自动恢复原速；档位改用时长与频率直白命名；歌词右键菜单新增制作人模式（Beta）开关',
+      '提示外形：标准版 / Pro 右下角提示改为更细长外形，内容与位置不变',
+    ],
+  },
+  {
     version: 'v1.15.7',
     date: '2026-12-30',
     changes: [
@@ -76,6 +86,16 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.8',
+    date: '2026-12-30',
+    changes: [
+      'Settings redesign: the sidebar now splits into General / Interface / Playback, with Debug and About & Help pinned at the bottom and all items sharing the same width; explanations for language, shortcuts and more move to hover tooltips with tighter copy; Advanced maintenance sits at the bottom of General, AutoMix is pinned to the top of Playback, ReplayGain moves under Advanced, and gapless playback is always on',
+      'Interface & themes: background themes return to the long-card layout; Liquid Glass Texture is marked Pre-Alpha while the other four themes are Beta; AutoMix is marked Pre-Alpha',
+      'Pro AutoMix: upgraded beat/key-locked transitions with structure analysis and candidate scoring, restoring original speed when a transition ends; presets now use plain duration and frequency names; a Producer Mode (Beta) switch is added to the lyrics context menu',
+      'Toast shape: standard / Pro bottom-right toasts are slimmer, with the same content and position',
+    ],
+  },
   {
     version: 'v1.15.7',
     date: '2026-12-30',
