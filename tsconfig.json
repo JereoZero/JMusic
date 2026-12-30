@@ -20,5 +20,6 @@
     }
   },
   "include": ["src"],
+  "exclude": ["src/aura", "src/editions/aura"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }
