@@ -521,8 +521,14 @@ describe('LyricsView', () => {
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     })
-    expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '歌词字号与偏移调整' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
     expect(onClose).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+    })
     localStorage.removeItem('jlocal:lyrics-font-size')
   })
 
@@ -1705,7 +1711,9 @@ describe('LyricsView', () => {
       await waitFor(() => {
         expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
       })
-      expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+      })
     } finally {
       localStorage.removeItem('jlocal:lyrics-immersive-style')
     }
@@ -1783,7 +1791,11 @@ describe('LyricsView', () => {
           expect(document.querySelector('[data-lyrics-style="flat-fx"]')).toBeInTheDocument()
         })
         expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('flat-fx')
-        expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+        await waitFor(() => {
+          expect(
+            screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })
+          ).not.toBeInTheDocument()
+        })
 
         line = document.querySelector('[data-line-index]') as HTMLElement
         fireEvent.contextMenu(line)
@@ -1837,7 +1849,9 @@ describe('LyricsView', () => {
       })
       expect(document.querySelector('[data-apple-css-variant="6-1-2b6"]')).toBeInTheDocument()
       expect(localStorage.getItem('jlocal:lyrics-immersive-style')).toBe('apple-css')
-      expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: '歌词字号与偏移调整' })).not.toBeInTheDocument()
+      })
 
       line = document.querySelector('[data-line-index]') as HTMLElement
       fireEvent.contextMenu(line)

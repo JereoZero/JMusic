@@ -18,6 +18,7 @@ import { useBackgroundStore } from '../../stores/backgroundStore'
 import { useThemeStore, getPrimaryColor } from '../../stores/themeStore'
 import { cn } from '../../utils/cn'
 import { useEscapeLayer } from '../../hooks/useEscapeLayer'
+import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import { useBlockingOverlay } from '../../stores/overlayStore'
 import { applyPrimaryColorImmediate } from '../../hooks/primaryColorChannel'
 import { SettingCard } from './index'
@@ -128,6 +129,8 @@ export default function ThemeColorSection() {
   const freeHueFrameRef = useRef<number | null>(null)
   const freeHuePendingRef = useRef<number | null>(null)
   const freePointerIdRef = useRef<number | null>(null)
+  const freePickerPresence = useOverlayPresence(freePickerOpen ? true : null)
+  const customPickerPresence = useOverlayPresence(customPickerOpen ? true : null)
   const freePreviewActiveRef = useRef(false)
   const freeHueDraggingRef = useRef(false)
   freeHsvRef.current = freeHsv
@@ -619,13 +622,15 @@ export default function ThemeColorSection() {
       </SettingCard>
 
       {/* 第 6 个选项 · 自由选色：全色域色盘 + 色相滑条，取色时实时显示十六进制色号 */}
-      {freePickerOpen &&
+      {freePickerPresence.value &&
+        !customPickerOpen &&
         createPortal(
           <div
             ref={freePickerPanelRef}
             role="dialog"
             aria-label="自由选色主题色取色"
             data-no-drag
+            data-state={freePickerPresence.leaving ? 'closing' : 'open'}
             className="theme-overlay fixed z-[140] w-[288px] rounded-[20px] border border-white/15 bg-[var(--surface-3)] p-3.5 text-white shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl animate-menu-in"
             style={{ left: freePickerPos.left, top: freePickerPos.top }}
           >
@@ -740,13 +745,15 @@ export default function ThemeColorSection() {
         )}
 
       {/* 自定义主题色备选色板：fixed 挂 body，位置紧贴自定义按钮（正下方居中，空间不足翻到正上方） */}
-      {customPickerOpen &&
+      {customPickerPresence.value &&
+        !freePickerOpen &&
         createPortal(
           <div
             ref={customPickerPanelRef}
             role="dialog"
             aria-label="自定义主题色取色"
             data-no-drag
+            data-state={customPickerPresence.leaving ? 'closing' : 'open'}
             className="theme-overlay fixed z-[140] w-[264px] rounded-[20px] border border-white/15 bg-[var(--surface-3)] p-3.5 text-white shadow-[0_24px_60px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl animate-menu-in"
             style={{ left: customPickerPos.left, top: customPickerPos.top }}
           >

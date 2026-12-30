@@ -3,6 +3,7 @@ import type { CSSProperties, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, Minus, Plus, RotateCcw } from 'lucide-react'
 import Tooltip from '../Tooltip'
+import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import LyricsFullscreenIcon from './lyrics/LyricsFullscreenIcon'
 import { cn } from '../../utils/cn'
 import {
@@ -97,21 +98,22 @@ export default function LyricsFontMenu({
   onChangeFontSize,
 }: LyricsFontMenuProps) {
   const [offsetStepMs, setOffsetStepMs] = useState<LyricOffsetStepMs>(readOffsetStepMs)
+  const { value: visibleMenu, leaving } = useOverlayPresence(menu)
 
   // 打开后按真实渲染尺寸把菜单夹回视口内，避免 Pro 多歌词样式换行或窄窗口时被底边裁切。
   useLayoutEffect(() => {
-    if (!menu) return
+    if (!visibleMenu) return
     const element = menuRef.current
     if (!element) return
     const margin = 8
     const rect = element.getBoundingClientRect()
-    const x = Math.max(margin, Math.min(menu.x, window.innerWidth - rect.width - margin))
-    const y = Math.max(margin, Math.min(menu.y, window.innerHeight - rect.height - margin))
+    const x = Math.max(margin, Math.min(visibleMenu.x, window.innerWidth - rect.width - margin))
+    const y = Math.max(margin, Math.min(visibleMenu.y, window.innerHeight - rect.height - margin))
     element.style.left = `${x}px`
     element.style.top = `${y}px`
-  }, [menu, menuRef, isImmersive, immersiveStyle])
+  }, [visibleMenu, menuRef, isImmersive, immersiveStyle])
 
-  if (!menu) return null
+  if (!visibleMenu) return null
 
   const stepAriaLabel = OFFSET_STEP_ARIA_LABELS[offsetStepMs]
   const chooseOffsetStep = (step: LyricOffsetStepMs) => {
@@ -129,14 +131,15 @@ export default function LyricsFontMenu({
       role="dialog"
       aria-label="歌词字号与偏移调整"
       data-no-drag
+      data-state={leaving ? 'closing' : 'open'}
       className={cn(
         'theme-overlay lyrics-font-menu fixed z-[130] w-[228px] max-w-[calc(100vw-16px)] p-2 select-none animate-menu-in',
         'rounded-[16px] border border-[color:var(--hairline)]',
         'shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_18px_44px_-18px_rgba(0,0,0,0.78)]'
       )}
       style={{
-        left: menu.x,
-        top: menu.y,
+        left: visibleMenu.x,
+        top: visibleMenu.y,
         ...styleVars,
         ...(useFlatBg ? { backgroundColor: playerBarSurface } : {}),
       }}

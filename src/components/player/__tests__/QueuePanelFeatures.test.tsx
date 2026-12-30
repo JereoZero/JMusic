@@ -58,18 +58,26 @@ describe('QueuePanel 队列增强', () => {
     render(<QueuePanel open onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '更多队列操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '清空接下来' }))
+    expect(screen.getByRole('menu', { name: '队列操作' })).toHaveAttribute('data-state', 'closing')
     const state = usePlayQueueStore.getState()
     expect(state.queue.map((s) => s.title)).toEqual(['Song 1', 'Song 2'])
     expect(state.currentIndex).toBe(1)
+    await waitFor(() => {
+      expect(screen.queryByRole('menu', { name: '队列操作' })).toBeNull()
+    })
   })
 
   it('「仅保留当前播放」只留下当前歌曲', async () => {
     render(<QueuePanel open onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '更多队列操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '仅保留当前播放' }))
+    expect(screen.getByRole('menu', { name: '队列操作' })).toHaveAttribute('data-state', 'closing')
     const state = usePlayQueueStore.getState()
     expect(state.queue.map((s) => s.title)).toEqual(['Song 2'])
     expect(state.currentIndex).toBe(0)
+    await waitFor(() => {
+      expect(screen.queryByRole('menu', { name: '队列操作' })).toBeNull()
+    })
   })
 
   it('队列筛选只显示匹配歌曲，清空筛选后恢复', async () => {
