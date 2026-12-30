@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.2** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.3** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -325,6 +325,12 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.15.3 (2026-12-30)
+
+- Lyrics: full-screen Style 1's P4 light-field background now derives a warm/accent two-color light field from album cover colors and crossfades backgrounds and text transitions in sync when switching tracks.
+- Interface motion: loading skeletons crossfade briefly into content; clear-search, queue-filter clear, UI-scale and play-mode icons gain micro-state feedback.
+- Mini: keeps the Windows bottom-right-only resize hot zone and restores macOS native Mini's dedicated hover scrim and lyrics shading.
 
 ### v1.15.2 (2026-12-29)
 

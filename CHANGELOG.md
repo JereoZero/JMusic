@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.15.3 (2026-12-30)
+
+> 1.15.3 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck @ d1e969a9`（merge commit `e789eb80`，基线 v1.15.2 `d25d34d5`）。候选包含 3 号歌词一 P4 光场渐变 `d5b19c0d`（merge `a5bbd327`）、2 号 P2-3/P3-1（`0e802094` 对应 `4ada84e6`、`59aa5818` 对应 `d869c804`）、4 号 Mac 右下角缩放热区 `6dd1a015`（replay 自 `86c5a67f`）与 0 号 macOS 原生 Mini 悬停/歌词遮罩恢复 `d1e969a9`（replay 自 `f0dd4c0`）。未纳入 5 号 Aura（`b0d7dc0f`）、6 号 AutoMix（`a642f4d0`）与 8 号封面缓存（`35b3a3dd`）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 🎤 歌词
+
+- `d5b19c0d`：全屏歌词一 P4 背景改为由封面专辑色衍生的暖色/强调色双色光场渐变（`--p4-warm` / `--p4-accent` + 多层 radial-gradient）；切歌时背景与文字过渡采用双层交叉淡入同步衔接，过渡结束后回落单层 active；移除旧 preblur 背景图。
+
+### ✨ 界面与动效
+
+- `0e802094` P2-3：新增 `useSkeletonCrossfade`，加载骨架屏到内容切换时以短交叉淡入代替硬切，覆盖 `.skeleton-crossfade-in` / `.skeleton-crossfade-overlay` 样式与契约测试。
+- `59aa5818` P3-1：清空搜索按钮、队列筛选清空按钮、界面缩放选中态与底部播放模式图标补齐统一微状态反馈与退场过渡。
+
+### 🍎 macOS Mini
+
+- `6dd1a015`（源 `86c5a67f`）：macOS 原生 Mini 仅保留右下角缩放热区。
+- `d1e969a9`（源 `f0dd4c0`）：恢复 macOS 原生 Mini 专属悬停遮罩与歌词暗幕质感，不再沿用 Windows B 稳边渐变数值。
+
+### ✅ 验证与版本
+
+- 9号大检查（候选树 `d1e969a9`）：前端标准 271 passed + 1 skipped 文件（2197 passed / 16 skipped），Pro 272 文件（2207 / 6），Aura 271 + 1 skipped（2198 / 15）；三套 build exit 0；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 513 / Pro 658 / Aura 513 passed，0 failed；2 / 7 / 2 ignored）通过；标准版/Pro 版隔离界面验证通过（3 首带彩色封面样本曲库）：P4 光场换色与切歌双层交叉淡入、播停/切歌/退出全屏，2号清空搜索/队列筛选退场、播放模式图标微状态、界面缩放选中态与设置页签指示器、多选收拢回归均正常，0 exceptions / 0 consoleErrors。剩余人工确认项：骨架屏真实大曲库冷启动观感、P4 真实歌词与长曲名排版、动效帧率观感、Mac 合并后组合重编译验证、Aura 独立实机。
+- 本地复验（版本与文档同步后）：`git diff --check` 通过；`npm run check` 271 passed + 1 skipped 文件 / 2197 passed / 16 skipped，`npm run check:pro` 272 文件 / 2207 passed / 6 skipped，`npm run check:aura` 271 + 1 skipped 文件 / 2198 passed / 15 skipped；`cargo check --locked`（jlocal 1.15.3）通过；日志存于 `E:\AI-dev-app\JLocal\logs\v1.15.3-local-verify\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.3`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.2 (2026-12-29)
 
 > 1.15.2 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-9 @ 0cfcdf0f`（merge commit `4d1c6b06`，基线 v1.15.1 `73096568`）。候选包含 3 号歌词一 P4 光场主控前置布局 `422f745d`（1 commit）与 2 号 5 个提交（P1-1 `22ae9033`、P1-3 `139bc4bc`、P1-2 `d9b7fa57`、P2-1 `49b6caed`、P2-2 `650bfcf3`）。快照后新增的 2 号 P2-3/P3-1（`4ada84e6` / `d869c804`，现 7 commits）、5 号 Aura 裁剪 6 commits、8 号性能优化 6 commits 以及独立预览分支 `fix/0-mac-mini-hover-restore` 均未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

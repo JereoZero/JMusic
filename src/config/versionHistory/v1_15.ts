@@ -2,6 +2,15 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.3',
+    date: '2026-12-30',
+    changes: [
+      '歌词：全屏歌词一 P4 背景改为随封面专辑色衍生的暖色/强调色双色光场，切歌时背景与文字过渡双层交叉淡入同步衔接',
+      '界面动效：加载骨架屏到内容加入短交叉淡入；清空搜索、队列筛选清空、界面缩放与播放模式图标补齐微状态反馈',
+      'Mini：保留 Windows 仅右下角缩放热区，恢复 macOS 原生 Mini 专属悬停遮罩与歌词暗幕质感',
+    ],
+  },
+  {
     version: 'v1.15.2',
     date: '2026-12-29',
     changes: [
@@ -33,6 +42,15 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.3',
+    date: '2026-12-30',
+    changes: [
+      "Lyrics: full-screen Style 1's P4 background now builds a warm/accent two-color light field from album cover colors, with background and text crossfading in sync when switching tracks",
+      'Interface motion: loading skeletons crossfade briefly into content; clear-search, queue-filter clear, UI-scale and play-mode icons gain micro-state feedback',
+      "Mini: keeps the Windows bottom-right-only resize hot zone and restores macOS native Mini's dedicated hover scrim and lyrics shading",
+    ],
+  },
   {
     version: 'v1.15.2',
     date: '2026-12-29',
