@@ -1,4 +1,4 @@
-//! AutoMix 锁调时间拉伸（WSOLA）独立 DSP 与离线质量评测基础。
+//! AutoMix 锁调时间拉伸（WSOLA）DSP、离线质量评测与固定倍率流式解码器基础。
 //!
 //! 目标：在不改变音高（锁调）的前提下按倍率 `speed` 拉伸/压缩时长：
 //! - `speed = 1.0`：原样返回；
@@ -11,10 +11,14 @@
 //!    归一化互相关搜索与上一块自然延续最相似的输入片段（粗搜 + 局部细搜）；
 //! 3. 首块前半段直通、之后双窗权重和恒为 1，避免开头淡入；尾部做 10 ms 余弦收尾。
 //!
-//! 当前为第 1 阶段独立模块：只在测试构建下参与离线质量评测，尚未接入 Kira 播放解码器；
-//! 真正的实时播放还需在阶段 2 增加流式 `Decoder` 包装与播放时间轴/seek/切换映射。
+//! 当前包含离线整段实现与固定倍率的流式 `Decoder` 适配器（按输出窗口逐块合成、
+//! 按需读取内部解码器、支持输出时间轴 seek）；尚未接入 AutoMix 控制器/播放主链，
+//! 实时接入还需要规划器倍率决策、动态倍率切换与播放器时间轴映射。
 #![cfg_attr(not(test), allow(dead_code))]
 
+use std::collections::VecDeque;
+
+use kira::sound::streaming::Decoder as KiraDecoder;
 use kira::Frame;
 
 /// WSOLA 分析/合成窗长（秒）。40 ms 在 44.1/48 kHz 下约 1764/1920 帧，
@@ -254,6 +258,370 @@ pub(crate) fn wsola_stretch_stereo(
         }
     }
     Ok(output)
+}
+
+/// 固定倍率流式 WSOLA 解码器：包装任意 Kira `Decoder`，在输出时间轴上逐块合成。
+///
+/// - `num_frames()` / 进度 / `seek(index)` 均按拉伸后的输出时间轴；输出帧数由
+///   `stretched_frame_count(inner.num_frames(), speed)` 决定；
+/// - 内部只保留当前块前后少量输入帧，按需调用 `inner.decode()`，不会把整首曲目读入内存；
+/// - 支持 `seek` 后从最近的内部输入位置继续；`speed = 1.0` 时直接透传内部解码器。
+pub(crate) struct WsolaStreamDecoder<D> {
+    inner: D,
+    sample_rate: u32,
+    speed: f64,
+    total_input_frames: usize,
+    output_len: usize,
+    window: usize,
+    hop: usize,
+    search: isize,
+    tail_hold_len: usize,
+    hann: Vec<f32>,
+    /// 输入窗口：`input_buf[i]` 对应绝对输入帧 `input_buf_start + i`。
+    input_buf: Vec<Frame>,
+    input_buf_start: usize,
+    input_eof: bool,
+    /// 最近一次 seek 后的起始输出帧（绝对输出时间轴）。
+    base_output_pos: usize,
+    /// 已通过 `push_output` 产出的输出帧终点（绝对输出时间轴）。
+    emitted_output_end: usize,
+    blocks_generated: usize,
+    previous_input: isize,
+    start_input_frame: usize,
+    /// 上一块后半窗的加权结果，长度恒为 `hop`。
+    carry: Vec<Frame>,
+    /// 末尾淡出前暂存的最后 `tail_hold_len` 帧。
+    tail_hold: VecDeque<Frame>,
+    /// 已可返回、且不参与尾部淡出的输出帧。
+    ready: VecDeque<Frame>,
+    finished: bool,
+}
+
+impl<D: KiraDecoder> WsolaStreamDecoder<D> {
+    pub(crate) fn new(inner: D, speed: f64) -> Result<Self, TimeStretchError> {
+        let sample_rate = inner.sample_rate();
+        if sample_rate < MIN_ANALYSIS_SAMPLE_RATE {
+            return Err(TimeStretchError::InvalidSampleRate);
+        }
+        if !speed.is_finite() || !(MIN_STRETCH_SPEED..=MAX_STRETCH_SPEED).contains(&speed) {
+            return Err(TimeStretchError::InvalidSpeed);
+        }
+        let total_input_frames = inner.num_frames();
+        let unity_speed = (speed - 1.0).abs() <= 1e-9;
+        let output_len = if unity_speed {
+            total_input_frames
+        } else {
+            stretched_frame_count(total_input_frames, speed)
+        };
+        let mut window = ((sample_rate as f64) * WSOLA_WINDOW_SECS).round() as usize;
+        window = window.max(128);
+        if !window.is_multiple_of(2) {
+            window += 1;
+        }
+        let hop = window / 2;
+        if !unity_speed && total_input_frames > 0 && total_input_frames < window {
+            return Err(TimeStretchError::BufferTooShort);
+        }
+        let search = ((sample_rate as f64) * WSOLA_SEARCH_SECS).round().max(2.0) as isize;
+        let tail_hold_len = ((sample_rate as f64 * TAIL_FADE_SECS).round() as usize)
+            .min(hop)
+            .min(output_len);
+        Ok(Self {
+            inner,
+            sample_rate,
+            speed,
+            total_input_frames,
+            output_len,
+            window,
+            hop,
+            search,
+            tail_hold_len,
+            hann: hann_window(window),
+            input_buf: Vec::new(),
+            input_buf_start: 0,
+            input_eof: false,
+            base_output_pos: 0,
+            emitted_output_end: 0,
+            blocks_generated: 0,
+            previous_input: 0,
+            start_input_frame: 0,
+            carry: Vec::new(),
+            tail_hold: VecDeque::new(),
+            ready: VecDeque::new(),
+            finished: false,
+        })
+    }
+
+    fn unity_speed(&self) -> bool {
+        (self.speed - 1.0).abs() <= 1e-9
+    }
+
+    fn ensure_input_range(&mut self, start: usize, end: usize) -> Result<(), D::Error> {
+        let start = start.min(self.total_input_frames);
+        let end = end.min(self.total_input_frames);
+        if end <= self.input_buf_start || end <= start {
+            return Ok(());
+        }
+        if start < self.input_buf_start {
+            let actual = self.inner.seek(start)?.min(self.total_input_frames);
+            self.input_buf.clear();
+            self.input_buf_start = actual;
+            self.input_eof = false;
+        }
+        while self.input_buf_start + self.input_buf.len() < end && !self.input_eof {
+            let chunk = self.inner.decode()?;
+            if chunk.is_empty() {
+                self.input_eof = true;
+                break;
+            }
+            self.input_buf.extend_from_slice(&chunk);
+            let decoded_end = self.input_buf_start + self.input_buf.len();
+            if decoded_end > self.total_input_frames {
+                let keep = self.total_input_frames.saturating_sub(self.input_buf_start);
+                self.input_buf.truncate(keep);
+                self.input_eof = true;
+            }
+        }
+        if self.input_eof && self.input_buf_start + self.input_buf.len() < end {
+            let missing_end = end - self.input_buf_start;
+            self.input_buf.resize(missing_end, Frame::ZERO);
+        }
+        Ok(())
+    }
+
+    fn prune_input(&mut self, min_keep: usize) {
+        let keep = min_keep
+            .min(self.input_buf_start + self.input_buf.len())
+            .max(self.input_buf_start);
+        let drop_count = keep - self.input_buf_start;
+        if drop_count > 0 {
+            self.input_buf.drain(..drop_count);
+            self.input_buf_start = keep;
+        }
+    }
+
+    fn frame_at(&self, index: usize) -> Frame {
+        if index >= self.total_input_frames {
+            return Frame::ZERO;
+        }
+        let Some(offset) = index.checked_sub(self.input_buf_start) else {
+            return Frame::ZERO;
+        };
+        self.input_buf.get(offset).copied().unwrap_or(Frame::ZERO)
+    }
+
+    fn push_output(&mut self, frame: Frame) {
+        if self.tail_hold_len == 0 {
+            self.ready.push_back(frame);
+        } else {
+            self.tail_hold.push_back(frame);
+            if self.tail_hold.len() > self.tail_hold_len {
+                if let Some(front) = self.tail_hold.pop_front() {
+                    self.ready.push_back(front);
+                }
+            }
+        }
+        self.emitted_output_end += 1;
+    }
+
+    fn finalize(&mut self) {
+        if self.finished {
+            return;
+        }
+        while self.emitted_output_end < self.output_len {
+            self.push_output(Frame::ZERO);
+        }
+        let tail_len = self.tail_hold_len;
+        if tail_len > 0 {
+            for (i, frame) in self.tail_hold.iter_mut().enumerate() {
+                let phase = std::f64::consts::PI * (i as f64 + 1.0) / (tail_len as f64 + 1.0);
+                let gain = (0.5 + 0.5 * phase.cos()) as f32;
+                frame.left *= gain;
+                frame.right *= gain;
+            }
+        }
+        self.ready.extend(self.tail_hold.drain(..));
+        self.finished = true;
+    }
+
+    fn synthesize_next_segment(&mut self) -> Result<(), D::Error> {
+        if self.finished {
+            return Ok(());
+        }
+        let input_len = self.total_input_frames;
+        let out_start = self
+            .base_output_pos
+            .saturating_add(self.blocks_generated.saturating_mul(self.hop));
+        if out_start >= self.output_len || input_len == 0 {
+            self.finalize();
+            return Ok(());
+        }
+        let nominal = (out_start as f64 * self.speed).round() as isize;
+        if nominal >= input_len as isize {
+            // 与离线整段实现一致：输入已提前耗尽时，剩余输出保持静音后再做尾部淡出。
+            self.finalize();
+            return Ok(());
+        }
+        let nominal_clamped = nominal.clamp(0, input_len.saturating_sub(1) as isize) as usize;
+        let chosen = if self.blocks_generated == 0 {
+            let chosen = self.start_input_frame.min(input_len.saturating_sub(1));
+            self.ensure_input_range(chosen, chosen.saturating_add(self.window).min(input_len))?;
+            chosen
+        } else {
+            let template_start = self.previous_input + self.hop as isize;
+            if template_start < 0 || template_start as usize + self.hop > input_len {
+                let chosen = nominal_clamped.min(input_len.saturating_sub(1));
+                self.ensure_input_range(chosen, chosen.saturating_add(self.window).min(input_len))?;
+                chosen
+            } else {
+                let template_abs = template_start as usize;
+                let available = self.window.min(input_len - template_abs);
+                let max_start = input_len.saturating_sub(available);
+                let nominal_candidate = nominal_clamped.min(max_start);
+                let candidate_min = (nominal_candidate as isize - self.search)
+                    .clamp(0, max_start as isize) as usize;
+                let candidate_max = (nominal_candidate as isize + self.search)
+                    .clamp(0, max_start as isize) as usize;
+                let need_start = candidate_min.min(template_abs);
+                let need_end = (candidate_max + available).max(template_abs + available);
+                self.ensure_input_range(need_start, need_end)?;
+                let base = self.input_buf_start;
+                let template_local = template_abs - base;
+                let nominal_local = nominal_candidate - base;
+                let max_start_local = max_start - base;
+                let chosen_local = search_best_block(
+                    &self.input_buf,
+                    template_local,
+                    available,
+                    nominal_local,
+                    max_start_local,
+                    self.search,
+                    WSOLA_COARSE_STEP,
+                );
+                let chosen = base + chosen_local;
+                self.ensure_input_range(chosen, chosen.saturating_add(self.window).min(input_len))?;
+                chosen
+            }
+        };
+
+        let mut segment = Vec::with_capacity(self.hop);
+        let mut next_carry = Vec::with_capacity(self.hop);
+        for j in 0..self.hop {
+            let first_source = self.frame_at(chosen + j);
+            let first_weight = if self.blocks_generated == 0 {
+                1.0
+            } else {
+                self.hann[j]
+            };
+            let first_weighted = Frame::new(
+                first_source.left * first_weight,
+                first_source.right * first_weight,
+            );
+            let value = if self.blocks_generated == 0 {
+                first_weighted
+            } else {
+                let carry = self.carry.get(j).copied().unwrap_or(Frame::ZERO);
+                Frame::new(
+                    carry.left + first_weighted.left,
+                    carry.right + first_weighted.right,
+                )
+            };
+            segment.push(value);
+            let second_source = self.frame_at(chosen + self.hop + j);
+            let second_weight = self.hann[self.hop + j];
+            next_carry.push(Frame::new(
+                second_source.left * second_weight,
+                second_source.right * second_weight,
+            ));
+        }
+
+        let remaining = self.output_len - out_start;
+        for frame in segment.into_iter().take(self.hop.min(remaining)) {
+            self.push_output(frame);
+        }
+        self.carry = next_carry;
+        self.previous_input = chosen as isize;
+        self.blocks_generated = self.blocks_generated.saturating_add(1);
+
+        if self.emitted_output_end >= self.output_len {
+            self.finalize();
+            return Ok(());
+        }
+        let next_out_start = self
+            .base_output_pos
+            .saturating_add(self.blocks_generated.saturating_mul(self.hop));
+        if next_out_start < self.output_len {
+            let next_nominal = (next_out_start as f64 * self.speed).round().max(0.0) as usize;
+            let next_candidate_min = next_nominal.saturating_sub(self.search.max(0) as usize);
+            let next_template_start = chosen.saturating_add(self.hop);
+            let min_keep = next_candidate_min.min(next_template_start);
+            self.prune_input(min_keep);
+        }
+        Ok(())
+    }
+}
+
+impl<D: KiraDecoder> KiraDecoder for WsolaStreamDecoder<D> {
+    type Error = D::Error;
+
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    fn num_frames(&self) -> usize {
+        self.output_len
+    }
+
+    fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
+        if self.unity_speed() {
+            return self.inner.decode();
+        }
+        if self.finished && self.ready.is_empty() {
+            return Ok(Vec::new());
+        }
+        let target = self.hop.max(1);
+        while self.ready.len() < target && !self.finished {
+            self.synthesize_next_segment()?;
+        }
+        let take = self.ready.len().min(target);
+        let mut out = Vec::with_capacity(take);
+        out.extend(self.ready.drain(..take));
+        Ok(out)
+    }
+
+    fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
+        if self.unity_speed() {
+            return self.inner.seek(index);
+        }
+        let requested = index.min(self.output_len);
+        if requested >= self.output_len {
+            self.ready.clear();
+            self.tail_hold.clear();
+            self.carry.clear();
+            self.base_output_pos = self.output_len;
+            self.emitted_output_end = self.output_len;
+            self.finished = true;
+            return Ok(self.output_len);
+        }
+        let target_source = ((requested as f64) * self.speed).floor() as usize;
+        let target_source = target_source.min(self.total_input_frames);
+        let actual_source = self.inner.seek(target_source)?.min(self.total_input_frames);
+        let actual_output = ((actual_source as f64) / self.speed).floor() as usize;
+        let actual_output = actual_output.min(requested);
+        self.input_buf.clear();
+        self.input_buf_start = actual_source;
+        self.input_eof = false;
+        self.base_output_pos = actual_output;
+        self.emitted_output_end = actual_output;
+        self.blocks_generated = 0;
+        self.previous_input = actual_source as isize;
+        self.start_input_frame = actual_source;
+        self.carry.clear();
+        self.tail_hold.clear();
+        self.ready.clear();
+        self.finished = actual_output >= self.output_len;
+        Ok(actual_output)
+    }
 }
 
 /// 锁调节拍对齐规划：给定锚点曲目 A 与待接曲目 B 的 BPM，计算 B 需要采用的
@@ -687,5 +1055,165 @@ mod tests {
         ] {
             assert_eq!(locked_tempo_sync_speed(a, b, max), None, "{a}/{b}/{max}");
         }
+    }
+
+    struct MemoryDecoder {
+        sample_rate: u32,
+        frames: Vec<Frame>,
+        pos: usize,
+        chunk_frames: usize,
+    }
+
+    impl MemoryDecoder {
+        fn new(sample_rate: u32, frames: Vec<Frame>, chunk_frames: usize) -> Self {
+            Self {
+                sample_rate,
+                frames,
+                pos: 0,
+                chunk_frames: chunk_frames.max(1),
+            }
+        }
+    }
+
+    impl KiraDecoder for MemoryDecoder {
+        type Error = std::convert::Infallible;
+
+        fn sample_rate(&self) -> u32 {
+            self.sample_rate
+        }
+
+        fn num_frames(&self) -> usize {
+            self.frames.len()
+        }
+
+        fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
+            if self.pos >= self.frames.len() {
+                return Ok(Vec::new());
+            }
+            let end = (self.pos + self.chunk_frames).min(self.frames.len());
+            let chunk = self.frames[self.pos..end].to_vec();
+            self.pos = end;
+            Ok(chunk)
+        }
+
+        fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
+            self.pos = index.min(self.frames.len());
+            Ok(self.pos)
+        }
+    }
+
+    fn drain_stream<D: KiraDecoder>(
+        decoder: &mut WsolaStreamDecoder<D>,
+        max_calls: usize,
+    ) -> Vec<Frame>
+    where
+        D::Error: std::fmt::Debug,
+    {
+        let mut output = Vec::new();
+        for _ in 0..max_calls {
+            let chunk = decoder.decode().expect("decode");
+            if chunk.is_empty() {
+                break;
+            }
+            output.extend(chunk);
+        }
+        output
+    }
+
+    #[test]
+    fn streaming_decoder_matches_offline_wsola_exactly() {
+        let input = stereo_sines(440.0, 660.0, 0.6, RATE);
+        for speed in [1.03, 0.97, 1.25, 0.8] {
+            let offline = wsola_stretch_stereo(&input, RATE, speed).expect("offline");
+            let mut decoder =
+                WsolaStreamDecoder::new(MemoryDecoder::new(RATE, input.clone(), 777), speed)
+                    .expect("stream decoder");
+            assert_eq!(decoder.sample_rate(), RATE);
+            assert_eq!(decoder.num_frames(), offline.len(), "speed {speed}");
+            let streamed = drain_stream(&mut decoder, 10_000);
+            assert_eq!(streamed.len(), offline.len(), "speed {speed}");
+            for (index, (actual, expected)) in streamed.iter().zip(offline.iter()).enumerate() {
+                assert_eq!(
+                    actual, expected,
+                    "speed {speed}: mismatch at output frame {index}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn streaming_decoder_passthrough_at_unity_speed() {
+        let input = stereo_sines(330.0, 550.0, 0.05, RATE);
+        let expected = input.clone();
+        let mut decoder =
+            WsolaStreamDecoder::new(MemoryDecoder::new(RATE, input, 13), 1.0).expect("decoder");
+        assert_eq!(decoder.num_frames(), expected.len());
+        assert_eq!(drain_stream(&mut decoder, 10_000), expected);
+        assert_eq!(
+            decoder.seek(expected.len()).expect("seek eof"),
+            expected.len()
+        );
+        assert!(decoder.decode().expect("decode at eof").is_empty());
+    }
+
+    #[test]
+    fn streaming_decoder_seek_maps_output_time_and_continues() {
+        let input = stereo_sines(440.0, 660.0, 1.0, RATE);
+        let speed = 1.03;
+        let offline = wsola_stretch_stereo(&input, RATE, speed).expect("offline");
+        let mut decoder =
+            WsolaStreamDecoder::new(MemoryDecoder::new(RATE, input, 512), speed).expect("decoder");
+        let target = RATE as usize / 2;
+        let actual = decoder.seek(target).expect("seek");
+        let expected_source = ((target as f64) * speed).floor() as usize;
+        let expected_output = ((expected_source as f64) / speed).floor() as usize;
+        assert!(actual <= target);
+        assert_eq!(actual, expected_output);
+
+        let rest = drain_stream(&mut decoder, 10_000);
+        assert_eq!(rest.len(), offline.len() - actual);
+        assert_clean(&rest);
+        assert!(
+            stereo_rms(interior(&rest, 0.1, RATE)) > 0.05,
+            "seeked output should retain audio energy"
+        );
+
+        // 回到开头重新解码应与离线整段结果完全一致。
+        assert_eq!(decoder.seek(0).expect("rewind"), 0);
+        let from_start = drain_stream(&mut decoder, 10_000);
+        assert_eq!(from_start, offline);
+
+        // 越过结尾的 seek 收敛到输出末尾并返回空。
+        assert_eq!(
+            decoder.seek(offline.len() + 100).expect("seek end"),
+            offline.len()
+        );
+        assert!(decoder.decode().expect("decode after end").is_empty());
+    }
+
+    #[test]
+    fn streaming_decoder_validates_inputs_and_short_buffers() {
+        let short = vec![Frame::ZERO; 256];
+        assert!(matches!(
+            WsolaStreamDecoder::new(MemoryDecoder::new(4_000, short.clone(), 64), 1.03),
+            Err(TimeStretchError::InvalidSampleRate)
+        ));
+        assert!(matches!(
+            WsolaStreamDecoder::new(MemoryDecoder::new(RATE, short.clone(), 64), 0.49),
+            Err(TimeStretchError::InvalidSpeed)
+        ));
+        assert!(matches!(
+            WsolaStreamDecoder::new(MemoryDecoder::new(RATE, short.clone(), 64), 1.03),
+            Err(TimeStretchError::BufferTooShort)
+        ));
+        // 原速直通不受短缓冲限制；空输入在非原速下输出空。
+        let mut passthrough =
+            WsolaStreamDecoder::new(MemoryDecoder::new(RATE, short.clone(), 64), 1.0)
+                .expect("identity short");
+        assert_eq!(drain_stream(&mut passthrough, 100), short);
+        let mut empty = WsolaStreamDecoder::new(MemoryDecoder::new(RATE, Vec::new(), 64), 1.03)
+            .expect("empty input");
+        assert_eq!(empty.num_frames(), 0);
+        assert!(empty.decode().expect("decode empty").is_empty());
     }
 }
