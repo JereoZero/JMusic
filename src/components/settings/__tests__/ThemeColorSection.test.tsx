@@ -29,7 +29,8 @@ describe('ThemeColorSection', () => {
     const logoSwitch = screen.getByRole('switch', { name: 'Logo 跟随主题变色' })
     expect(logoSwitch).toBeInTheDocument()
     expect(logoSwitch).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByText(/默认开启/)).toBeInTheDocument()
+    // 行内说明已收成悬停提示，不再常驻左侧
+    expect(screen.getByRole('tooltip', { name: /只让 Logo 主色区域跟随主题色/ })).toBeInTheDocument()
     expect(screen.queryByText(/默认关闭/)).toBeNull()
 
     expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()

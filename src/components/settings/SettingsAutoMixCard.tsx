@@ -8,9 +8,9 @@ import type { AutoMixSettingsCardProps } from '../../editions/automixTypes'
 import { useOperationLogStore } from '../../stores/operationLogStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { cn } from '../../utils/cn'
-import { SettingCard, SettingRow } from './index'
+import { SettingsCardHeader, SettingsPanel } from './SettingsContent'
 import { handleSettingsError } from './settingsError'
-import { settingsSectionTitleClass } from './settingsCardStyles'
+import { s1SegmentButtonClass, s1SegmentedClass } from './settingsContentClasses'
 
 type EnabledMode = Exclude<AutoMixMode, 'off'>
 
@@ -232,68 +232,95 @@ export default function AutoMixSettingsCard({
   }
 
   return (
-    <SettingCard>
-      <div className="p-6">
-        <h3 className={settingsSectionTitleClass}>
-          <AudioLines size={20} style={{ color: primaryColor }} />
-          AutoMix 自动混音
-          <span
-            className="ml-1 rounded-full border border-[color:var(--hairline)] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-400"
-            data-i18n-ignore
-          >
-            PRO
-          </span>
-          <span
-            className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-300"
-            data-i18n-ignore
-          >
-            BETA
-          </span>
-        </h3>
-        <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-          切歌时让当前歌曲与下一首重叠过渡。选择过渡家族与细分档位，或关闭恢复普通换歌。
-        </p>
-
-        <div className="mt-4 space-y-3">
-          <SettingRow
-            title="过渡家族"
-            description="不同家族使用不同的过渡手法；任意音乐均可使用，下方标注更适合的类型"
-          >
-            <div
-              role="group"
-              aria-label="AutoMix 过渡家族"
-              className="flex flex-wrap items-center gap-1 rounded-full border border-[color:var(--hairline)] bg-white/[0.04] p-1"
+    <SettingsPanel>
+      <SettingsCardHeader
+        icon={AudioLines}
+        title="AutoMix 自动混音"
+        hint="切歌过渡"
+        right={
+          <>
+            <span
+              className="rounded-full border border-[color:var(--hairline)] px-2 py-0.5 text-[10px] font-semibold tracking-wide text-zinc-400"
+              data-i18n-ignore
             >
-              <button
-                type="button"
-                disabled={buttonsDisabled}
-                aria-pressed={automixMode === 'off'}
-                onClick={() => {
-                  if (automixMode !== 'off') void handleChange('off')
-                }}
-                className={cn(
-                  'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-8 rounded-full px-3 text-xs font-medium disabled:opacity-50',
-                  automixMode === 'off' ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
-                )}
-                style={
-                  automixMode === 'off'
-                    ? { backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }
-                    : undefined
-                }
-              >
-                关闭
-              </button>
-              {FAMILY_OPTIONS.map((family) => {
-                const active = activeFamily === family.id
+              PRO
+            </span>
+            <span
+              className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-300"
+              data-i18n-ignore
+            >
+              PRE-ALPHA
+            </span>
+          </>
+        }
+      />
+
+      <div className="space-y-4">
+        <div className="space-y-2.5">
+          <span className="block text-[11.5px] text-zinc-500">过渡家族</span>
+          <div role="group" aria-label="AutoMix 过渡家族" className={cn(s1SegmentedClass, 'w-fit')}>
+            <button
+              type="button"
+              disabled={buttonsDisabled}
+              aria-pressed={automixMode === 'off'}
+              onClick={() => {
+                if (automixMode !== 'off') void handleChange('off')
+              }}
+              className={cn(
+                s1SegmentButtonClass,
+                automixMode === 'off' ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
+              )}
+              style={
+                automixMode === 'off'
+                  ? { backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }
+                  : undefined
+              }
+            >
+              关闭
+            </button>
+            {FAMILY_OPTIONS.map((family) => {
+              const active = activeFamily === family.id
+              return (
+                <button
+                  key={family.id}
+                  type="button"
+                  disabled={buttonsDisabled}
+                  aria-pressed={active}
+                  onClick={() => handleFamilyChange(family)}
+                  className={cn(
+                    s1SegmentButtonClass,
+                    active ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
+                  )}
+                  style={
+                    active
+                      ? { backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }
+                      : undefined
+                  }
+                >
+                  {family.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {activeFamily && (
+          <div className="space-y-2.5">
+            <span className="block text-[11.5px] text-zinc-500">细分档位</span>
+            <div role="group" aria-label="AutoMix 细分档位" className={cn(s1SegmentedClass, 'w-fit')}>
+              {activeVariants.map((variant) => {
+                const active = automixMode === variant.value
                 return (
                   <button
-                    key={family.id}
+                    key={variant.value}
                     type="button"
                     disabled={buttonsDisabled}
                     aria-pressed={active}
-                    onClick={() => handleFamilyChange(family)}
+                    onClick={() => {
+                      if (!active) void handleChange(variant.value)
+                    }}
                     className={cn(
-                      'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-8 rounded-full px-3 text-xs font-medium disabled:opacity-50',
+                      s1SegmentButtonClass,
                       active ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
                     )}
                     style={
@@ -302,88 +329,51 @@ export default function AutoMixSettingsCard({
                         : undefined
                     }
                   >
-                    {family.label}
+                    {variant.label}
                   </button>
                 )
               })}
             </div>
-          </SettingRow>
+          </div>
+        )}
 
-          {activeFamily && (
-            <SettingRow
-              title="细分档位"
-              description="同一家族下的时长与力度细分；所有档位共用安全兜底，自动处理静音与节拍异常"
-            >
+        {activeMeta && ActiveIcon && (
+          <div className="rounded-[16px] border border-white/[0.065] bg-white/[0.032] px-4 py-3.5">
+            <div className="flex items-start gap-3">
               <div
-                role="group"
-                aria-label="AutoMix 细分档位"
-                className="flex flex-wrap items-center gap-1 rounded-full border border-[color:var(--hairline)] bg-white/[0.04] p-1"
+                className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${primaryColor} 18%, transparent)`,
+                  color: primaryColor,
+                }}
               >
-                {activeVariants.map((variant) => {
-                  const active = automixMode === variant.value
-                  return (
-                    <button
-                      key={variant.value}
-                      type="button"
-                      disabled={buttonsDisabled}
-                      aria-pressed={active}
-                      onClick={() => {
-                        if (!active) void handleChange(variant.value)
-                      }}
-                      className={cn(
-                        'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] h-8 rounded-full px-3 text-xs font-medium disabled:opacity-50',
-                        active ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
-                      )}
-                      style={
-                        active
-                          ? { backgroundColor: primaryColor, color: getOnPrimary(primaryColor) }
-                          : undefined
-                      }
-                    >
-                      {variant.label}
-                    </button>
-                  )
-                })}
+                <ActiveIcon size={16} />
               </div>
-            </SettingRow>
-          )}
-
-          {activeMeta && ActiveIcon && (
-            <div className="rounded-[14px] border border-[color:var(--hairline)] bg-[var(--surface-1)] p-4">
-              <div className="flex items-start gap-3">
-                <div
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                  style={{
-                    backgroundColor: `color-mix(in srgb, ${primaryColor} 18%, transparent)`,
-                    color: primaryColor,
-                  }}
-                >
-                  <ActiveIcon size={17} />
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-medium text-white">
+                  {FAMILY_LABELS[activeMeta.family]} · {activeMeta.label}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium text-white">
-                    {FAMILY_LABELS[activeMeta.family]} · {activeMeta.label}
-                  </div>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-400">{activeMeta.summary}</p>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">
-                    {activeMeta.fits}
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {activeMeta.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-full border border-[color:var(--hairline)] bg-white/[0.03] px-2.5 py-1 text-[11px] text-zinc-300"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-400">
+                  {activeMeta.summary}
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
+                  {activeMeta.fits}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {activeMeta.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full border border-white/[0.07] bg-white/[0.03] px-2.5 py-0.5 text-[10.5px] text-zinc-300"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                 </div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
-    </SettingCard>
+    </SettingsPanel>
   )
 }

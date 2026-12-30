@@ -289,10 +289,8 @@ fn main() {
                     .ok()
                     .flatten()
                     .filter(|v| !v.trim().is_empty());
-                let gapless = match db.get_setting("gapless").await {
-                    Ok(Some(value)) => value != "false" && value != "0",
-                    _ => true,
-                };
+                // 无缝播放固定开启，忽略历史持久化的关闭状态
+                let gapless = true;
                 let gain_mode = match db.get_setting("replay_gain_mode").await {
                     Ok(Some(value)) => replay_gain::ReplayGainMode::parse(&value),
                     _ => replay_gain::ReplayGainMode::Off,

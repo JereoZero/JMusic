@@ -21,7 +21,7 @@ import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import { useBlockingOverlay } from '../../stores/overlayStore'
 import { applyPrimaryColorImmediate } from '../../hooks/primaryColorChannel'
-import { SettingCard } from './index'
+import { SettingsInfoRow } from './SettingsContent'
 import Tooltip from '../Tooltip'
 
 /** 主题色块 hover 时的文字简介（色块本身不带文字标签） */
@@ -484,19 +484,14 @@ export default function ThemeColorSection() {
   const customHexValid = colord(customHexCandidate).isValid()
   const activeCustomColor = (customColor || DEFAULT_CUSTOM_COLOR).toLowerCase()
 
-  const sectionTitleClass =
-    'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'
-
   return (
     <>
-      {/* 主题色 */}
-      <SettingCard>
-        <div className="p-6">
-          <h3 className={sectionTitleClass}>
-            <Palette size={20} style={{ color: primaryColor }} />
-            主题色
-          </h3>
-          <div className="flex items-center gap-3">
+      {/* 主题色：与外层卡片标题合并展示，只保留行内容与取色浮层 */}
+      <SettingsInfoRow
+        title="主题色"
+        description="随专辑或自选颜色"
+      >
+        <div className="flex flex-wrap items-center justify-start gap-2.5">
             {/* 随专辑：默认主题，排在第一位 */}
             <Tooltip label={ADAPTIVE_THEME_HINT} side="bottom" align="left">
               {(() => {
@@ -508,7 +503,7 @@ export default function ThemeColorSection() {
                     aria-label="随专辑变色"
                     aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
                     className={cn(
-                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full',
+                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-10 h-10 rounded-full',
                       'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
                       currentThemeId === ADAPTIVE_THEME_ID
                         ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
@@ -516,7 +511,7 @@ export default function ThemeColorSection() {
                     )}
                     style={{ backgroundColor: accent }}
                   >
-                    <Sparkles size={15} style={{ color: getOnPrimary(accent) }} />
+                    <Sparkles size={17} style={{ color: getOnPrimary(accent) }} />
                   </button>
                 )
               })()}
@@ -532,7 +527,7 @@ export default function ThemeColorSection() {
                     aria-label={theme.name}
                     aria-pressed={isSelected}
                     className={cn(
-                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-9 h-9 rounded-full',
+                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-10 h-10 rounded-full',
                       ' dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]',
                       isSelected
                         ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
@@ -553,7 +548,7 @@ export default function ThemeColorSection() {
                 aria-haspopup="dialog"
                 aria-expanded={customPickerOpen}
                 className={cn(
-                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer',
+                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-10 h-10 rounded-full cursor-pointer',
                   'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
                   currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'preset'
                     ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
@@ -561,7 +556,7 @@ export default function ThemeColorSection() {
                 )}
                 style={{ backgroundColor: effectiveCustomAccent }}
               >
-                <Pipette size={15} style={{ color: getOnPrimary(effectiveCustomAccent) }} />
+                <Pipette size={17} style={{ color: getOnPrimary(effectiveCustomAccent) }} />
               </button>
             </Tooltip>
             {/* 第 6 个选项：自由选色（全色域色盘 + 色相，实时显示十六进制色号） */}
@@ -574,7 +569,7 @@ export default function ThemeColorSection() {
                 aria-haspopup="dialog"
                 aria-expanded={freePickerOpen}
                 className={cn(
-                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-9 h-9 rounded-full cursor-pointer',
+                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-10 h-10 rounded-full cursor-pointer',
                   'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
                   currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'free'
                     ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
@@ -583,7 +578,7 @@ export default function ThemeColorSection() {
                 style={{ background: FREE_COLOR_RAINBOW }}
               >
                 <Palette
-                  size={15}
+                  size={17}
                   className="text-white"
                   style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.45))' }}
                 />
@@ -591,35 +586,32 @@ export default function ThemeColorSection() {
             </Tooltip>
           </div>
 
-          <div className="mt-4 flex items-start justify-between gap-4 border-t border-[color:var(--hairline)] pt-4">
-            <div className="min-w-0">
-              <p className="text-[12px] font-semibold text-white/90">Logo 跟随主题变色</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-                默认开启。开启后仅把 Logo 的非白色主色区域替换为当前主题色，白色图形保持不变。
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={logoFollowTheme}
-              aria-label="Logo 跟随主题变色"
-              onClick={() => setLogoFollowTheme(!logoFollowTheme)}
-              className={cn(
-                'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
-                !logoFollowTheme && 'bg-[var(--surface-3)]'
-              )}
-              style={logoFollowTheme ? { backgroundColor: primaryColor } : undefined}
-            >
-              <span
-                className={cn(
-                  'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-                  logoFollowTheme && 'translate-x-5'
-                )}
-              />
-            </button>
-          </div>
-        </div>
-      </SettingCard>
+      </SettingsInfoRow>
+
+      <SettingsInfoRow
+        title="Logo 跟随主题变色"
+        description="只让 Logo 主色区域跟随主题色"
+      >
+        <button
+          type="button"
+          role="switch"
+          aria-checked={logoFollowTheme}
+          aria-label="Logo 跟随主题变色"
+          onClick={() => setLogoFollowTheme(!logoFollowTheme)}
+          className={cn(
+            'hit-expand-y [--hit-expand:8px] dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] relative h-8 w-14 shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/60',
+            !logoFollowTheme && 'bg-[var(--surface-3)]'
+          )}
+          style={logoFollowTheme ? { backgroundColor: primaryColor } : undefined}
+        >
+          <span
+            className={cn(
+              'absolute left-0.5 top-0.5 h-7 w-7 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+              logoFollowTheme && 'translate-x-6'
+            )}
+          />
+        </button>
+      </SettingsInfoRow>
 
       {/* 第 6 个选项 · 自由选色：全色域色盘 + 色相滑条，取色时实时显示十六进制色号 */}
       {freePickerPresence.value &&

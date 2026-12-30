@@ -27,19 +27,18 @@ export const HIDDEN_FEATURE_OPTIONS: ReadonlyArray<{
   /** 仅 macOS 有意义的隐藏功能在 Windows 设置页不显示 */
   macOSOnly?: boolean
 }> = [
-  { id: 'plane-1', label: '平面 1 主题', description: '专辑底色纯色平面，默认隐藏' },
-  { id: 'plane-2', label: '平面 2 主题', description: '比平面 1 略亮，右上压暗，默认隐藏' },
+  { id: 'plane-1', label: '平面 1 主题', description: '纯色平面，默认隐藏' },
+  { id: 'plane-2', label: '平面 2 主题', description: '略亮，右上压暗，默认隐藏' },
   {
     id: 'native-material',
     label: 'macOS 原生材质',
-    description: 'Mac 液态玻璃主题在 macOS 使用系统原生毛玻璃材质；关闭后该主题回退 CSS 背景',
+    description: '使用原生毛玻璃，关闭回退 CSS 背景',
     macOSOnly: true,
   },
   {
     id: 'native-mini',
     label: 'macOS 原生 Mini 播放器（SwiftUI）',
-    description:
-      'macOS 的 Mini 模式使用 SwiftUI 原生窗口；关闭后回退现有 React Mini。Windows 端不可用。',
+    description: '使用原生 SwiftUI 窗口，关闭回退 React Mini',
   },
 ]
 

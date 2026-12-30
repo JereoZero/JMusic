@@ -3,6 +3,7 @@ import { Activity } from 'react'
 import { render, screen, fireEvent, waitFor, cleanup, configure, within } from '../../test/utils'
 import SettingsView from '../SettingsView'
 import { IS_PRO_EDITION } from '../../config/edition'
+import { APP_CONFIG } from '../../config'
 import { useThemeStore } from '../../stores/themeStore'
 import { THEMES, DEFAULT_CUSTOM_COLOR } from '../../config/themes'
 import { useBackgroundStore, DEFAULT_HIDDEN_FEATURES } from '../../stores/backgroundStore'
@@ -146,8 +147,13 @@ configure({ asyncUtilTimeout: LOAD_TOLERANT_WAIT_MS })
 afterAll(() => configure({ asyncUtilTimeout: 1000 }))
 
 async function goInterfaceTab() {
-  fireEvent.click(screen.getByRole('button', { name: '视听' }))
+  fireEvent.click(screen.getByRole('button', { name: '界面' }))
   await screen.findByRole('group', { name: '界面主题设置' }, { timeout: LOAD_TOLERANT_WAIT_MS })
+}
+
+async function goPlaybackTab() {
+  fireEvent.click(screen.getByRole('button', { name: '播放' }))
+  await screen.findByRole('heading', { name: '播放设置' }, { timeout: LOAD_TOLERANT_WAIT_MS })
 }
 
 describe('SettingsView · 音乐文件夹与主题色', () => {
@@ -224,20 +230,22 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     useOperationLogStore.setState({ logs: [] })
   })
 
-  it('副文件夹与主文件夹合并在同一个「音乐文件夹」卡片里', async () => {
+  it('副文件夹与主文件夹合并在同一个「音乐与曲库」卡片里', async () => {
     render(<SettingsView />)
 
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
-    // 只有一个「音乐文件夹」标题，没有独立的「副文件夹」卡片标题
-    expect(screen.getAllByText('音乐文件夹')).toHaveLength(1)
+    // 只有一张「音乐与曲库」卡片，没有独立的「副文件夹」卡片标题
+    expect(screen.getAllByRole('heading', { name: '音乐与曲库' })).toHaveLength(1)
     expect(screen.queryByRole('heading', { name: '副文件夹' })).not.toBeInTheDocument()
 
-    // 副文件夹条目直接列在主文件夹下面
+    // 副文件夹条目直接列在主文件夹下面，行内不再放说明文字
     expect(screen.getByText('/music/extra-a')).toBeInTheDocument()
     expect(screen.getByText('/music/extra-b')).toBeInTheDocument()
-    expect(screen.getByText('副文件夹 1')).toBeInTheDocument()
-    expect(screen.getByText('副文件夹 2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '删除副文件夹 /music/extra-a' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '删除副文件夹 /music/extra-b' })).toBeInTheDocument()
+    expect(screen.queryByText('副文件夹 1')).toBeNull()
+    expect(screen.queryByText('副文件夹 2')).toBeNull()
 
     // 添加入口也搬到了这张卡片
     expect(screen.getByRole('button', { name: /添加副文件夹/ })).toBeInTheDocument()
@@ -296,7 +304,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     const adaptive = screen.getByRole('button', { name: '随专辑变色' })
     expect(adaptive).toHaveAttribute('aria-pressed', 'true')
-    const accentCard = adaptive.closest('div.p-6')!
+    const accentCard = adaptive.closest('[data-testid="appearance-card"]')!
     const colorLabels = ['随专辑变色', '蓝色', '橙色', '青绿', '自定义主题色', '自由选色主题色']
     const rowButtons = Array.from(accentCard.querySelectorAll('button')).filter((btn) =>
       colorLabels.includes(btn.getAttribute('aria-label') ?? '')
@@ -371,7 +379,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     useThemeStore.setState({ adaptiveColor: '#ff3d81' })
     render(<SettingsView />)
-    // 重新进入设置页会恢复上次停留的「视听」标签（S1-09），无需再等通用页
+    // 重新进入设置页会恢复上次停留的「界面」标签（S1-09），无需再等通用页
     await screen.findByRole('group', { name: '界面主题设置' })
 
     expect(screen.getByRole('button', { name: '随专辑变色' })).toHaveStyle({
@@ -392,7 +400,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(hints).toContain('随专辑 · 主色跟着当前歌曲封面的主色变，没封面时回退蓝色')
   })
 
-  it('可推进更新只在设置内「通用」页签显示红点，不在侧栏设置键显示', async () => {
+  it('可推进更新只在设置内「关于与帮助」导航项显示红点，不在侧栏设置键显示', async () => {
     mockUpdateState.updateInfo = {
       hasUpdate: true,
       latestVersion: '9.9.9',
@@ -403,29 +411,52 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
-    const generalTab = screen.getByRole('button', { name: '通用' })
-    expect(generalTab.querySelector('[data-update-badge]')).not.toBeNull()
+    const aboutTab = screen.getByRole('button', { name: '关于与帮助' })
+    expect(aboutTab.querySelector('[data-update-badge]')).not.toBeNull()
     expect(
-      screen.getByRole('button', { name: '视听' }).querySelector('[data-update-badge]')
+      screen.getByRole('button', { name: '通用' }).querySelector('[data-update-badge]')
     ).toBeNull()
-    expect(document.querySelector('[data-update-badge]')?.closest('button')).toBe(generalTab)
-    expect(screen.getByRole('button', { name: '复制给 AI 更新' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: '界面' }).querySelector('[data-update-badge]')
+    ).toBeNull()
+    expect(
+      screen.getByRole('button', { name: '播放' }).querySelector('[data-update-badge]')
+    ).toBeNull()
+    expect(document.querySelector('[data-update-badge]')?.closest('button')).toBe(aboutTab)
+    fireEvent.click(aboutTab)
+    expect(await screen.findByRole('button', { name: '复制给 AI 更新' })).toBeInTheDocument()
   })
 
-  it('原「介绍」内容并入通用页最底部，Pro 显示调试标签；Agent 临时停用且标准版隐藏调试入口', async () => {
+  it('S1 目录布局：上方通用/界面/播放，底部关于与帮助/调试自下而上排列；Agent 临时停用且标准版隐藏调试入口', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
-    // 「通用」页的关于区块显示当前版本号
-    expect(document.body.textContent).toContain('v1.2.1')
 
-    const tabs = screen.getAllByRole('button', { name: /^(通用|视听|Agent|调试)$/ })
+    const nav = screen.getByRole('navigation', { name: '设置导航' })
+    expect(nav).toBeInTheDocument()
+    const tabs = within(nav).getAllByRole('button')
     expect(tabs.map((tab) => tab.textContent)).toEqual(
-      IS_PRO_EDITION ? ['通用', '视听', '调试'] : ['通用', '视听']
+      IS_PRO_EDITION
+        ? ['通用', '界面', '播放', '调试', '关于与帮助']
+        : ['通用', '界面', '播放', '关于与帮助']
+    )
+    // 左侧二级菜单按钮统一撑满同一列宽（由最长的「关于与帮助」决定），点击切换后长度不变
+    expect(tabs.every((tab) => tab.classList.contains('w-full'))).toBe(true)
+    // 底部入口按 DOM 顺序是调试在上、关于与帮助在下，即从下往上点：关于与帮助 → 调试
+    const bottomNav = nav.querySelector('[data-settings-nav-group="bottom"]') as HTMLElement
+    expect(within(bottomNav).getAllByRole('button').map((tab) => tab.textContent)).toEqual(
+      IS_PRO_EDITION ? ['调试', '关于与帮助'] : ['关于与帮助']
     )
     expect(screen.queryByRole('button', { name: '介绍' })).toBeNull()
     expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Agent 控制（调试中）' })).toBeNull()
+    expect(screen.getByRole('button', { name: '通用' })).toHaveAttribute('aria-current', 'page')
+
+    // 左下角版本信息迁到通用页顶部右侧，侧栏不再显示
+    const versionLabel = `JlocalMusic${IS_PRO_EDITION ? ' Pro' : ''} v${APP_CONFIG.version}`
+    const versionText = screen.getByText(versionLabel)
+    expect(versionText.closest('aside')).toBeNull()
+    expect(versionText.closest('[data-settings-nav-group]')).toBeNull()
 
     if (IS_PRO_EDITION) {
       expect(screen.getByRole('button', { name: '调试' })).toBeInTheDocument()
@@ -433,24 +464,57 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       expect(screen.queryByRole('button', { name: '调试' })).toBeNull()
     }
 
-    await waitFor(() => expect(screen.getByTestId('settings-guide')).toBeInTheDocument())
+    // 原「视听」拆成「界面」和「播放」两页：视觉设置与听歌设置互不混放
+    fireEvent.click(screen.getByRole('button', { name: '界面' }))
+    await screen.findByRole('heading', { name: '背景主题' })
+    expect(screen.getByRole('heading', { name: '主题色与界面缩放' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '播放设置' })).toBeNull()
+    expect(screen.queryByText('AutoMix 自动混音')).toBeNull()
+    expect(screen.queryByText(versionLabel)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    await screen.findByRole('heading', { name: '播放设置' })
+    expect(screen.queryByRole('heading', { name: '背景主题' })).toBeNull()
+    if (IS_PRO_EDITION) {
+      const automixTitle = screen.getByText('AutoMix 自动混音')
+      expect(automixTitle).toBeInTheDocument()
+      // AutoMix 置顶：排在播放设置卡前面
+      const playbackHeading = screen.getByRole('heading', { name: '播放设置' })
+      expect(
+        automixTitle.compareDocumentPosition(playbackHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
+
+    // 关于与帮助页：常用提示词在关于前；软件更新、数据保护、版本历史并入帮助页；最后是使用指南
+    fireEvent.click(screen.getByRole('button', { name: '关于与帮助' }))
+    await screen.findByTestId('repository-section')
+    expect(screen.getByRole('button', { name: '复制给 AI 更新' })).toBeInTheDocument()
+    expect(screen.getByTestId('software-update-card')).toBeInTheDocument()
+    expect(screen.getByTestId('data-protection-card')).toBeInTheDocument()
+    const versionHistoryHead = screen.getByRole('heading', { name: '版本历史' })
+    const softwareUpdateCard = screen.getByTestId('software-update-card')
+    expect(
+      softwareUpdateCard.compareDocumentPosition(versionHistoryHead) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     const guide = screen.getByTestId('settings-guide')
     const guideQueries = within(guide)
-    // 介绍内容位于通用页最底部：排在数据保护与版本历史卡片之后
-    const guideHead = guideQueries.getByText('基础使用')
-    const dataProtectionCard = screen.getByTestId('data-protection-card')
-    expect(
-      dataProtectionCard.compareDocumentPosition(guideHead) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    const versionHistoryHead = screen.getByText('版本历史')
-    expect(
-      versionHistoryHead.compareDocumentPosition(guideHead) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(guideQueries.getByText('特色功能')).toBeInTheDocument()
+    expect(guideQueries.getByRole('tab', { name: '基础使用' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    expect(guideQueries.getByRole('tab', { name: '特色功能' })).toBeInTheDocument()
     expect(guideQueries.getByText('把歌放进来')).toBeInTheDocument()
     expect(guideQueries.getByText('mini 模式')).toBeInTheDocument()
     expect(guideQueries.getByText(/240–800/)).toBeInTheDocument()
     expect(guideQueries.getByText('播放队列')).toBeInTheDocument()
+    expect(guideQueries.queryByText('主题色随专辑变')).toBeNull()
+
+    fireEvent.click(guideQueries.getByRole('tab', { name: '特色功能' }))
+    expect(guideQueries.getByRole('tab', { name: '特色功能' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
     expect(guideQueries.getByText('主题色随专辑变')).toBeInTheDocument()
     expect(guideQueries.getByText('数据存在音乐文件夹里')).toBeInTheDocument()
     expect(guideQueries.getByText(/\.jlocal\/music\.db/)).toBeInTheDocument()
@@ -461,21 +525,33 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     }
     expect(guideQueries.queryByText('整窗可拖')).toBeNull()
     expect(guideQueries.queryByText('封面按用途分三档清晰度')).toBeNull()
+
+    // 初次使用提示词已从通用页迁到关于与帮助，并排在介绍（关于）卡前面
+    const promptCard = document.querySelector('[data-library-management-card]') as HTMLElement
+    expect(promptCard).not.toBeNull()
+    expect(within(promptCard).getByText('初次使用')).toBeInTheDocument()
+    expect(promptCard.textContent).toContain('修复曲库')
+    expect(promptCard.textContent).toContain('了解软件功能')
+    const aboutCard = screen.getByTestId('about-card')
+    expect(
+      promptCard.compareDocumentPosition(aboutCard) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 
-  it('AutoMix 卡片位于「视听」页，通用页不再出现且标准版不渲染', async () => {
+  it('AutoMix 卡片位于「播放」页，通用页不再出现且标准版不渲染', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     expect(screen.queryByText('AutoMix 自动混音')).toBeNull()
 
-    await goInterfaceTab()
+    await goPlaybackTab()
     if (IS_PRO_EDITION) {
       expect(screen.getByText('AutoMix 自动混音')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '柔滑' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '节拍' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '滤波' })).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: '切点' })).toBeInTheDocument()
+      const familyGroup = screen.getByRole('group', { name: 'AutoMix 过渡家族' })
+      expect(within(familyGroup).getByRole('button', { name: '关闭' })).toBeInTheDocument()
+      expect(within(familyGroup).getByRole('button', { name: '柔滑' })).toBeInTheDocument()
+      expect(within(familyGroup).getByRole('button', { name: '节拍' })).toBeInTheDocument()
+      expect(within(familyGroup).getByRole('button', { name: '滤波' })).toBeInTheDocument()
+      expect(within(familyGroup).getByRole('button', { name: '切点' })).toBeInTheDocument()
     } else {
       expect(screen.queryByText('AutoMix 自动混音')).toBeNull()
       expect(screen.queryByRole('button', { name: '柔滑' })).toBeNull()
@@ -505,7 +581,18 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(getSettingsViewCache().activeTab).toBe('general')
   })
 
-  it('通用页音乐文件夹下方有歌曲管理卡片与常驻「初次使用」栏，可复制修复与功能提示词', async () => {
+  it('旧缓存停留在已合并的软件更新页时回退到关于与帮助', async () => {
+    updateSettingsViewCache({ activeTab: 'updates' })
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByTestId('repository-section')).toBeInTheDocument())
+    expect(getSettingsViewCache().activeTab).toBe('about')
+    expect(screen.getByRole('button', { name: '关于与帮助' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    )
+  })
+
+  it('初次使用提示词已迁到「关于与帮助」，通用页不再保留歌曲管理卡片，仍可复制修复与功能提示词', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -514,7 +601,14 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
-    expect(screen.getByText('歌曲管理')).toBeInTheDocument()
+    // 通用页不再展示歌曲管理 / 初次使用
+    expect(screen.queryByText('歌曲管理')).toBeNull()
+    expect(document.querySelector('[data-library-management-card]')).toBeNull()
+    expect(screen.getByRole('heading', { name: '常规' })).toBeInTheDocument()
+
+    // 进入关于与帮助页
+    fireEvent.click(screen.getByRole('button', { name: '关于与帮助' }))
+    await screen.findByTestId('repository-section')
     expect(screen.getByText('初次使用')).toBeInTheDocument()
     const card = document.querySelector('[data-library-management-card]') as HTMLElement
     expect(card).not.toBeNull()
@@ -580,15 +674,17 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(featuresPrompt).not.toContain('不同界面各自独立的播放队列')
   })
 
-  it('播放设置：切换 Gapless 与 ReplayGain 调用后端保存', async () => {
+  it('播放设置：无缝播放常开不提供开关，ReplayGain 收在高级里并调用后端保存', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(mockApi.getPlaybackSettings).toHaveBeenCalled())
+    await goPlaybackTab()
 
-    fireEvent.click(screen.getByRole('switch', { name: '无缝播放' }))
-    await waitFor(() => expect(mockApi.setPlaybackOptions).toHaveBeenCalledWith(false, 'off'))
+    expect(screen.queryByRole('switch', { name: '无缝播放' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '按曲目' })).not.toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole('button', { name: '高级' }))
     fireEvent.click(screen.getByRole('button', { name: '按曲目' }))
-    await waitFor(() => expect(mockApi.setPlaybackOptions).toHaveBeenCalledWith(false, 'track'))
+    await waitFor(() => expect(mockApi.setPlaybackOptions).toHaveBeenCalledWith(true, 'track'))
   })
 
   it('系统集成与曲库维护按钮调用对应命令', async () => {
@@ -600,6 +696,10 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     fireEvent.click(screen.getByRole('switch', { name: '开机自启' }))
     await waitFor(() => expect(mockApi.setAutostart).toHaveBeenCalledWith(true))
+
+    // S1 内容重组后备份恢复/缺失重定位/清空历史收进「高级维护」折叠
+    fireEvent.click(screen.getByRole('button', { name: /高级维护/ }))
+    expect(screen.getByTestId('settings-advanced-maintenance')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /导出备份/ }))
     await waitFor(() => expect(mockApi.exportLibraryBackup).toHaveBeenCalled())
@@ -616,7 +716,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     const scaleButtons = screen.getAllByRole('button', { name: /^界面缩放 / })
     expect(scaleButtons).toHaveLength(9)
     for (const btn of scaleButtons) {
-      expect(btn).toHaveClass('w-8', 'h-8', 'rounded-full')
+      expect(btn).toHaveClass('w-10', 'h-10', 'rounded-full')
     }
     expect(screen.getByRole('button', { name: '界面缩放 最小' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '界面缩放 最大' })).toBeInTheDocument()
@@ -626,17 +726,32 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     )
   })
 
-  it('数据管理已整合进曲库维护，不再单独成卡片', async () => {
+  it('数据管理收在通用页最下方的高级维护折叠，音乐与曲库里不再有自动监听与维护项', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
     expect(screen.queryByRole('heading', { name: '数据管理' })).not.toBeInTheDocument()
-    expect(screen.getByText('曲库维护')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '曲库维护' })).not.toBeInTheDocument()
+    const libraryCard = screen.getByTestId('settings-library-card')
+    const commonCard = screen.getByTestId('settings-general-common-card')
+    const maintenanceCard = screen.getByTestId('settings-advanced-maintenance-card')
+    expect(libraryCard).not.toHaveTextContent('高级维护')
+    expect(libraryCard).not.toHaveTextContent('自动监听音乐文件夹')
+    // 高级维护独立成卡片，排在常规卡片之后（通用页最下方）
     expect(
-      screen.getByText(
-        '默认每 30 分钟检查一次文件夹变化（网络盘、外置盘与机械硬盘会自动延长间隔），新增或删除音频后刷新曲库；启动和手动刷新不受影响'
-      )
-    ).toBeInTheDocument()
+      commonCard.compareDocumentPosition(maintenanceCard) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    const advancedToggle = screen.getByRole('button', { name: /高级维护/ })
+    expect(advancedToggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByTestId('settings-advanced-maintenance')).toBeNull()
+    expect(screen.queryByRole('switch', { name: '自动监听音乐文件夹' })).toBeNull()
+
+    fireEvent.click(advancedToggle)
+    expect(advancedToggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByTestId('settings-advanced-maintenance')).toBeInTheDocument()
+    // 自动监听移入高级维护，作为第一项
+    expect(screen.getByRole('switch', { name: '自动监听音乐文件夹' })).toBeInTheDocument()
+    expect(screen.getByText('每 30 分钟检查一次变化')).toBeInTheDocument()
     expect(screen.getByText('清空所有播放记录')).toBeInTheDocument()
     expect(screen.getByText('恢复所有隐藏的歌曲')).toBeInTheDocument()
   })
@@ -658,6 +773,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
 
+    fireEvent.click(screen.getByRole('button', { name: /高级维护/ }))
     fireEvent.click(screen.getByRole('button', { name: /恢复备份/ }))
     await waitFor(() => expect(screen.getByTestId('backup-restore-panel')).toBeInTheDocument())
     expect(screen.getByText('恢复备份 v0.11.1')).toBeInTheDocument()
@@ -799,7 +915,8 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '调试' }))
     const logsHeading = await screen.findByRole('heading', { name: '日志与诊断' })
-    const logsCard = logsHeading.closest('.p-6') as HTMLElement
+    expect(logsHeading).toBeInTheDocument()
+    const logsCard = screen.getByTestId('logs-card')
     const buttons = Array.from(logsCard.querySelectorAll('button'))
     expect(buttons.map((btn) => btn.textContent?.trim())).toEqual(['复制日志'])
     for (const cls of ['flex', 'items-center', 'gap-2', 'whitespace-nowrap', 'shrink-0', 'h-10']) {
@@ -827,8 +944,10 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(mockApi.getCoverCacheStats).toHaveBeenCalled()
   })
 
-  it('关于页展示数据保护状态，可立即备份并打开备份目录', async () => {
+  it('关于与帮助页展示数据保护状态，可立即备份并打开备份目录', async () => {
     render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '关于与帮助' }))
     await waitFor(() => expect(screen.getByTestId('data-protection-card')).toBeInTheDocument())
 
     expect(screen.getByText(/升级前自动备份已开启/)).toBeInTheDocument()
@@ -873,12 +992,12 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(onShowShortcuts).toHaveBeenCalledTimes(1)
   })
 
-  it('视听页主题卡片按版本区分：标准版 4 个基础主题，Pro 版额外含 Mac 液态玻璃与独立液态玻璃开关', async () => {
+  it('界面页主题卡片按版本区分：标准版 4 个基础主题，Pro 版额外含 Mac 液态玻璃与独立液态玻璃开关', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     await goInterfaceTab()
 
-    expect(screen.getByRole('heading', { name: '主题设置' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '背景主题' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '背景设置' })).toBeNull()
     const group = screen.getByRole('group', { name: '界面主题设置' })
     const themeButtons = group.querySelectorAll('button[aria-label^="主题："]')
@@ -887,11 +1006,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.queryByText('渐变')).toBeNull()
     expect(screen.queryByText('模糊')).toBeNull()
     expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveTextContent(
-      '渐变 1（调试中）'
+      '渐变 1（Beta）'
     )
     if (IS_PRO_EDITION) {
       const macGlassTheme = screen.getByRole('button', { name: '主题：液态玻璃 · Mac 液态玻璃' })
-      expect(macGlassTheme).toHaveTextContent('Mac 液态玻璃（开发中）')
+      expect(macGlassTheme).toHaveTextContent('Mac 液态玻璃（Pre-Alpha）')
       expect(macGlassTheme).not.toHaveAttribute('aria-pressed', 'true')
     } else {
       expect(screen.queryByRole('button', { name: '主题：液态玻璃 · Mac 液态玻璃' })).toBeNull()
@@ -1032,7 +1151,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(plane2Switch).toHaveAttribute('aria-checked', 'false')
     expect(plane1Switch).not.toBeDisabled()
 
-    // 打开两个隐藏功能子开关：视听页在默认主题外追加平面 1 / 2（标准版 4+2，Pro 版 5+2）
+    // 打开两个隐藏功能子开关：界面页在默认主题外追加平面 1 / 2（标准版 4+2，Pro 版 5+2）
     fireEvent.click(plane1Switch)
     fireEvent.click(plane2Switch)
     await goInterfaceTab()

@@ -196,10 +196,8 @@ pub fn take_pending_open_files(state: State<'_, PendingOpenFiles>) -> ApiRespons
 pub async fn get_playback_settings(
     db: State<'_, Database>,
 ) -> Result<ApiResponse<PlaybackSettings>, String> {
-    let gapless = match db.get_setting(SETTING_GAPLESS).await {
-        Ok(Some(value)) => value != "false" && value != "0",
-        _ => true,
-    };
+    // 无缝播放固定开启，不再提供关闭入口
+    let gapless = true;
     let replay_gain_mode = match db.get_setting(SETTING_REPLAY_GAIN_MODE).await {
         Ok(Some(value)) => ReplayGainMode::parse(&value).as_str().to_string(),
         _ => "off".to_string(),
@@ -254,7 +252,9 @@ pub async fn set_playback_options(
         "album" => ReplayGainMode::Album,
         _ => return Err("无效的 ReplayGain 模式".to_string()),
     };
-    db.set_setting(SETTING_GAPLESS, if gapless { "true" } else { "false" })
+    // 无缝播放固定开启；旧版本可能传 false，忽略并写回 true
+    let gapless = true;
+    db.set_setting(SETTING_GAPLESS, "true")
         .await
         .map_err(|e| e.to_string())?;
     db.set_setting(SETTING_REPLAY_GAIN_MODE, mode.as_str())

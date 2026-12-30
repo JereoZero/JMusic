@@ -8,7 +8,10 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   '6 种整屏主题，随专辑色与封面变化；首次默认「模糊 1」，液态玻璃可单独开关。':
     '6 full-window themes that follow album colors and cover art; defaults to "Blur 1". Liquid glass is an independent toggle.',
   'Mac 液态玻璃': 'Mac Liquid Glass',
+  'Mac 液态玻璃（Pre-Alpha）': 'Mac Liquid Glass (Pre-Alpha)',
   'Mac 液态玻璃（开发中）': 'Mac Liquid Glass (In development)',
+  '（Pre-Alpha）': ' (Pre-Alpha)',
+  '（Beta）': ' (Beta)',
   '（开发中）': ' (In development)',
   液态玻璃: 'Liquid glass',
   平面: 'Flat',
@@ -30,6 +33,7 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   '深模糊封面，暗调柔和': 'Deep cover blur, softer dark tones',
   '（调试中）': ' (Beta)',
   '液态玻璃质感（调试中）': 'Liquid glass (Beta)',
+  '液态玻璃质感（Pre-Alpha）': 'Liquid glass (Pre-Alpha)',
   'macOS 原生材质': 'macOS native material',
   'macOS 原生 Mini 播放器（SwiftUI）': 'macOS native Mini player (SwiftUI)',
   'macOS 的 Mini 模式使用 SwiftUI 原生窗口；关闭后回退现有 React Mini。Windows 端不可用。':
@@ -219,4 +223,13 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   自动播放: 'Autoplay',
   缓存管理: 'Cache',
   清理封面缓存: 'Clear cover cache',
+  // ---- Settings: shortened S1 labels & tooltips ----
+  整屏背景: 'Full-window background',
+  '只影响控件光感，不改背景': 'Only affects control highlights, not the background',
+  '纯色平面，默认隐藏': 'Solid color plane, hidden by default',
+  '略亮，右上压暗，默认隐藏': 'Slightly lighter, darker top-right, hidden by default',
+  '使用原生毛玻璃，关闭回退 CSS 背景': 'Uses native vibrancy; off falls back to CSS background',
+  '使用原生 SwiftUI 窗口，关闭回退 React Mini': 'Uses a native SwiftUI window; off falls back to React Mini',
+  '旧版本遗留入口，可在此关闭': 'Legacy entry from older versions; turn off here',
+  '旧版本遗留状态，可在此关闭': 'Legacy state from older versions; turn off here',
 }

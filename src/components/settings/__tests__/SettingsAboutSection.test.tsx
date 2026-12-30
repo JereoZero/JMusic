@@ -139,7 +139,7 @@ describe('SettingsAboutSection 更新入口', () => {
 
     expect(screen.getByRole('button', { name: '复制给 AI 更新' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '检查更新' })).toBeInTheDocument()
-    expect(screen.getByText('暂时无法联网检查更新，可直接用上面的 AI 更新。')).toBeInTheDocument()
+    expect(screen.getByText('暂时无法联网检查更新，可直接用下方的 AI 更新。')).toBeInTheDocument()
     expect(screen.queryByText(/Releases: Load failed/)).not.toBeInTheDocument()
   })
 
