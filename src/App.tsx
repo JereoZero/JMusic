@@ -36,6 +36,7 @@ import { useLibraryStore } from './stores/libraryStore'
 import { useUiStore } from './stores/uiStore'
 import { useBackgroundStore } from './stores/backgroundStore'
 import { getMainBackgroundKind } from './utils/mainBackground'
+import { APP_TOAST_STYLE } from './utils/appToastStyle'
 import { NATIVE_MATERIAL_ROOT_SCRIM, shouldUseNativeMaterial } from './utils/nativeMaterial'
 import { isMacOS } from './utils/platform'
 import { useTheme } from './hooks/useTheme'
@@ -401,16 +402,7 @@ function AppContent() {
           mobileOffset={{ bottom: 96, right: 24 }}
           style={toasterStyle}
           toastOptions={{
-            style: {
-              // 右键空白区 / 操作提示：保留一点专辑主题色倾向，但整体压暗一大档
-              background: 'color-mix(in srgb, var(--theme-surface-2, #17171b) 34%, #050506)',
-              color: '#fff',
-              border: '1px solid rgba(255, 255, 255, 0.18)',
-              borderRadius: '16px',
-              fontSize: '13px',
-              boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px -14px rgba(0, 0, 0, 0.65)',
-            },
+            style: APP_TOAST_STYLE,
           }}
         />
       </div>
