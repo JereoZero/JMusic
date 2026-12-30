@@ -4,9 +4,9 @@ import type { AnchorRect } from '../utils/anchor'
 import { usePlayerStore } from '../stores/playerStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../stores/playQueueStore'
 import { notifyEntityPlayAll } from '../utils/playbackFeedback'
-import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useArtistCoverDialogStore } from '../stores/artistCoverDialogStore'
+import { openAddSongsDialogAfterOverlayExit } from '../utils/songActions'
 import type { Song } from '../types'
 import type { Album } from '../utils/albums'
 import type { Artist } from '../utils/artists'
@@ -78,7 +78,7 @@ export function useAlbumsMenus() {
   const handleAddSongsToPlaylist = useCallback(
     (songs: Song[], source: 'album' | 'artist', name: string, anchor?: AnchorRect) => {
       if (songs.length === 0) return
-      usePlaylistDialogStore.getState().openAdd(
+      openAddSongsDialogAfterOverlayExit(
         songs.map((song) => song.path),
         anchor,
         undefined,

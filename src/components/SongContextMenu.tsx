@@ -25,7 +25,11 @@ import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import OverlayShell from './OverlayShell'
 import { cn } from '../utils/cn'
 import { revealInFileManagerLabel } from '../utils/platform'
-import { setSongsLiked, setSongsHidden, openAddSongsDialog } from '../utils/songActions'
+import {
+  setSongsLiked,
+  setSongsHidden,
+  openAddSongsDialogAfterOverlayExit,
+} from '../utils/songActions'
 import { formatTrackLabel } from '../utils/playbackFeedback'
 import api from '../api'
 import SongPropertiesDialog from './SongPropertiesDialog'
@@ -168,7 +172,7 @@ export default function SongContextMenu() {
                 onClick={(e) => {
                   const anchor = anchorFromElement(e.currentTarget)
                   close()
-                  openAddSongsDialog(paths, anchor)
+                  openAddSongsDialogAfterOverlayExit(paths, anchor)
                 }}
               >
                 <Plus size={15} className="text-zinc-400 shrink-0" />
@@ -260,7 +264,7 @@ export default function SongContextMenu() {
                 // 浮层贴到被点击的「加入歌单」菜单项，而不是整个右键菜单的矩形（会离鼠标很远）
                 const anchor = anchorFromElement(e.currentTarget)
                 close()
-                openAddSongsDialog(paths, anchor)
+                openAddSongsDialogAfterOverlayExit(paths, anchor)
               }}
             >
               <Plus size={15} className="text-zinc-400 shrink-0" />

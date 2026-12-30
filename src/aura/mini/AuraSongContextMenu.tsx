@@ -19,7 +19,11 @@ import { anchorFromElement } from '../../utils/anchor'
 import { useAnchoredOverlay } from '../../hooks/useAnchoredOverlay'
 import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import OverlayShell from '../../components/OverlayShell'
-import { setSongsLiked, addSongsToPlaylist, openAddSongsDialog } from '../../utils/songActions'
+import {
+  setSongsLiked,
+  addSongsToPlaylist,
+  openAddSongsDialogAfterOverlayExit,
+} from '../../utils/songActions'
 import { switchMiniPlaylist, selectMiniMusicFolder } from './actions'
 
 const ITEM_CLASS =
@@ -281,7 +285,7 @@ export default function AuraSongContextMenu() {
                 onClick={(e) => {
                   const anchor = anchorFromElement(e.currentTarget)
                   close()
-                  openAddSongsDialog(paths, anchor, true)
+                  openAddSongsDialogAfterOverlayExit(paths, anchor, true)
                 }}
               >
                 <Plus size={15} className="text-zinc-400 shrink-0" />

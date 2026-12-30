@@ -130,4 +130,32 @@ describe('AuraSongContextMenu', () => {
       expect(screen.queryByRole('menu', { name: 'mini 播放器操作' })).toBeNull()
     })
   })
+
+  it('加入歌单 → 新建歌单：旧菜单退场后才打开新建表单浮层', async () => {
+    useAuraFallbackMenuStore.setState({
+      menu: {
+        songs: [SONGS[0]],
+        x: 10,
+        y: 10,
+        onShowMiniQueue: vi.fn(),
+        onToggleMiniLyrics: vi.fn(),
+      },
+    })
+    render(<AuraSongContextMenu />)
+    fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '新建歌单…' }))
+
+    expect(screen.getByRole('menu', { name: 'mini 播放器操作' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
+    expect(usePlaylistDialogStore.getState().dialog).toBeNull()
+    await waitFor(() => {
+      expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+        kind: 'add',
+        paths: ['/music/song-0.mp3'],
+        startCreating: true,
+      })
+    })
+  })
 })
