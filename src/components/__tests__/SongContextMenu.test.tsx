@@ -119,18 +119,21 @@ describe('歌曲加入歌单入口', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单…' }))
 
-    expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
-      kind: 'add',
-      paths: ['/music/song-2.mp3'],
-    })
-    // 菜单退场期间保留旧内容淡出，随后卸载
+    // 菜单退场期间保留旧内容淡出，歌单浮层等退场结束后再打开，避免叠层
     expect(screen.getByRole('menu')).toHaveAttribute('data-state', 'closing')
+    expect(usePlaylistDialogStore.getState().dialog).toBeNull()
+    await waitFor(() => {
+      expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+        kind: 'add',
+        paths: ['/music/song-2.mp3'],
+      })
+    })
     await waitFor(() => {
       expect(screen.queryByRole('menu')).toBeNull()
     })
   })
 
-  it('右键「加入歌单」浮层锚定被点击的菜单项而不是整个菜单矩形', () => {
+  it('右键「加入歌单」浮层锚定被点击的菜单项而不是整个菜单矩形', async () => {
     renderList()
     fireEvent.contextMenu(rowOf('歌曲 2'), { clientX: 120, clientY: 140 })
     const menu = screen.getByRole('menu', { name: '歌曲操作' })
@@ -160,14 +163,16 @@ describe('歌曲加入歌单入口', () => {
 
     fireEvent.click(item)
 
-    expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
-      kind: 'add',
-      paths: ['/music/song-2.mp3'],
-      anchor: { left: 128, top: 236, right: 320, bottom: 272 },
+    await waitFor(() => {
+      expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+        kind: 'add',
+        paths: ['/music/song-2.mp3'],
+        anchor: { left: 128, top: 236, right: 320, bottom: 272 },
+      })
     })
   })
 
-  it('多选后右键：菜单操作作用于整个选区', () => {
+  it('多选后右键：菜单操作作用于整个选区', async () => {
     renderList()
 
     fireEvent.click(rowOf('歌曲 0'), { metaKey: true })
@@ -177,9 +182,11 @@ describe('歌曲加入歌单入口', () => {
     const item = screen.getByRole('menuitem', { name: '加入歌单…（2 首）' })
     fireEvent.click(item)
 
-    expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
-      kind: 'add',
-      paths: ['/music/song-0.mp3', '/music/song-3.mp3'],
+    await waitFor(() => {
+      expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+        kind: 'add',
+        paths: ['/music/song-0.mp3', '/music/song-3.mp3'],
+      })
     })
   })
 

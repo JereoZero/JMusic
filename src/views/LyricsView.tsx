@@ -550,6 +550,12 @@ export default function LyricsView({
   }, [immersiveLeaving, releaseImmersiveMorphHidden])
 
   const handleClose = useCallback(() => {
+    // Aura（directExitToClose）：退出整段编排由外层 AuraRoot 承担（幕布盖住歌词 → 窗口缩回 →
+    // 袖卡收束成 Mini），歌词内部不再先淡出等待，否则会先闪一帧空背景再接回小窗
+    if (directExitToClose) {
+      onClose()
+      return
+    }
     if (closingRef.current) return
     closingRef.current = true
     setClosing(true)
@@ -604,7 +610,7 @@ export default function LyricsView({
       closeTimerRef.current = null
       onClose()
     }, duration)
-  }, [cancelMorphAnimation, isImmersiveRef, onClose])
+  }, [cancelMorphAnimation, directExitToClose, isImmersiveRef, onClose])
 
   // 首次挂载：消费打开前抓取的底栏封面位置，把普通歌词页封面从底栏位置飞到左侧大封面
   useLayoutEffect(() => {
