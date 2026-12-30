@@ -144,6 +144,7 @@ impl LogFileSink {
 
     /// 清空当前日志文件并删除轮转备份，随后以追加模式重新打开并重置计数。
     /// 轮转阈值仍由后续写入按 [`MAX_LOG_FILE_BYTES`] 控制。
+    #[cfg_attr(feature = "aura-beta", allow(dead_code))]
     fn clear(&mut self, path: &Path) {
         self.file = None;
         if let Err(e) = truncate_log_files(path) {
@@ -164,6 +165,7 @@ impl LogFileSink {
 }
 
 /// 清空日志文件本体并删除唯一轮转备份 `jlocal.log.1`。
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 fn truncate_log_files(path: &Path) -> io::Result<()> {
     let backup = path.with_extension("log.1");
     if backup.exists() {
@@ -232,6 +234,7 @@ impl Buffer {
             .collect()
     }
 
+    #[cfg_attr(feature = "aura-beta", allow(dead_code))]
     fn clear(&mut self) -> usize {
         let n = self.entries.len();
         self.entries.clear();
@@ -250,6 +253,7 @@ pub fn get_logs(level: Option<&str>, limit: Option<i64>) -> Vec<AppLog> {
 
 /// 清空当前会话内存日志，并同步截断持久化日志文件（含轮转备份），保持轮转策略。
 /// 返回清空的内存日志条数。
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub fn clear() -> usize {
     let count = {
         let Ok(mut buf) = BUFFER.lock() else { return 0 };
@@ -259,6 +263,7 @@ pub fn clear() -> usize {
     count
 }
 
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 fn clear_persistent_log_file() {
     let Some(path) = LOG_PATH.get() else {
         return;
@@ -438,11 +443,13 @@ fn init_file_logging_with_path(path: PathBuf) -> Option<PathBuf> {
     Some(path)
 }
 
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub fn get_log_file_path() -> Option<PathBuf> {
     LOG_PATH.get().cloned()
 }
 
 /// 读取持久化日志末尾 `max_lines` 行（包含上一轮轮转备份），用于诊断导出。
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub fn read_persistent_log_tail(max_lines: usize) -> String {
     let Some(path) = LOG_PATH.get() else {
         return String::new();

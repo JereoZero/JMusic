@@ -80,6 +80,7 @@ pub fn is_playable_extension(ext: &str) -> bool {
 ///
 /// 供前端能力查询使用，保证标准版与 Pro 版共用同一套前端资源时，
 /// 歌曲行的可播放状态、隐藏列表的“格式不支持”标记与后端白名单一致。
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub fn supported_playback_extensions() -> Vec<&'static str> {
     NORMAL_AUDIO_EXTENSIONS
         .iter()

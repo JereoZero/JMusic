@@ -6,8 +6,16 @@ interface NodeFs {
 
 interface TsConfig {
   extends?: string
+  include?: string[]
+  exclude?: string[]
   compilerOptions?: {
     paths?: Record<string, string[]>
+  }
+}
+
+interface TauriConfig {
+  build?: {
+    frontendDist?: string
   }
 }
 
@@ -76,6 +84,8 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
       '@automix-runtime': ['./src/editions/pro/automixRuntime'],
       '@automix-translations': ['./src/editions/pro/automixTranslations'],
     })
+    expect(standard.exclude).toEqual(['src/aura', 'src/editions/aura'])
+    expect(pro.exclude).toEqual(['src/aura', 'src/editions/aura'])
   })
 
   it('Vite 与 Vitest 的 edition 别名解析保持同源', async () => {
@@ -106,6 +116,14 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
       '@automix-runtime': ['./src/editions/aura/automixRuntime'],
       '@automix-translations': ['./src/editions/aura/automixTranslations'],
     })
+    expect(aura.include).toEqual([
+      'src/aura',
+      'src/editions/aura',
+      'src/test/setup.ts',
+      'src/vite-env.d.ts',
+    ])
+    // Aura 只从自身入口建图，不再把标准/Pro 与它们的测试一起类型检查
+    expect(aura.include).not.toContain('src')
 
     const { scripts = {} } = JSON.parse(await readProjectFile('package.json')) as PackageJson
     expect(scripts['dev:aura']).toBe('vite --mode aura')
@@ -127,5 +145,14 @@ describe('双版本 TypeScript 别名与门禁配置契约', () => {
     )
     expect(scripts['check:pro']).toBe('npm run typecheck:pro && npm run test:pro')
     expect(scripts['check:both']).toBe('npm run check && npm run check:pro')
+  })
+
+  it('Aura 产物目录与标准版/Pro 分开，且与 Tauri Aura 配置一致', async () => {
+    const viteConfig = await readProjectFile('vite.config.ts')
+    expect(viteConfig).toContain("outDir: edition === 'aura' ? 'dist-aura' : 'dist'")
+    const auraTauri = JSON.parse(
+      await readProjectFile('src-tauri/tauri.aura.conf.json')
+    ) as TauriConfig
+    expect(auraTauri.build?.frontendDist).toBe('../dist-aura')
   })
 })

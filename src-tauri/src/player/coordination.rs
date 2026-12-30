@@ -63,6 +63,7 @@ where
 /// decode（S6-13）。此阶段**不修改** gapless 槽位与 epoch；只有解码成功且提交
 /// 目标仍一致时才在提交锁内清理，避免解码失败提前返回时把原 gapless 预排作废
 /// （S6-10）。
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub(super) async fn prepare_device_switch_playback<H, T, D, Fut>(
     play_lock: &Mutex<()>,
     handle_lock: &Mutex<Option<H>>,
@@ -110,6 +111,7 @@ pub(super) async fn lock_play_and_handle<'a, H>(
     (play_guard, handle_guard)
 }
 
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DeviceSwitchCommitDecision {
     Commit,
@@ -117,6 +119,7 @@ pub(super) enum DeviceSwitchCommitDecision {
 }
 
 /// 切换输出设备解码完成后复核目标是否仍是当前曲目（纯判定，便于无音频设备单测）。
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 pub(super) fn decide_device_switch_commit(
     snapshot_path: Option<&str>,
     current_state: PlaybackState,

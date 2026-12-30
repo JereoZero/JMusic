@@ -259,10 +259,7 @@ fn normalize_album_name(raw: &str) -> String {
         .replace('，', ",")
         .replace('（', "(")
         .replace('）', ")");
-    loop {
-        let Some(stripped) = strip_version_suffix(&value) else {
-            break;
-        };
+    while let Some(stripped) = strip_version_suffix(&value) {
         if stripped == value {
             break;
         }

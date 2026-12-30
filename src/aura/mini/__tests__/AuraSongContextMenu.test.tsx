@@ -49,7 +49,7 @@ describe('AuraSongContextMenu', () => {
       fetchPlaylists: vi.fn(async () => {}),
     })
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
-    useAuraFallbackMenuStore.setState({ menu: null, propertiesSong: null })
+    useAuraFallbackMenuStore.setState({ menu: null })
     miniMenuActionsMock.switchMiniPlaylist.mockClear()
     miniMenuActionsMock.selectMiniMusicFolder.mockClear()
     toastMock.mockClear()

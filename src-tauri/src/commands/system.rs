@@ -1,12 +1,20 @@
 //! 系统集成与播放选项命令：播放设置、输出设备、系统媒体控制、托盘/自启、文件关联。
 
 use super::common::{get_music_folder_and_targets, ApiResponse};
+#[cfg(not(feature = "aura-beta"))]
 use crate::autostart;
 use crate::database::Database;
 use crate::media_controls::{self, MediaInfo};
 use crate::path_validator::{resolve_path_in_music_folder, validate_audio_extension};
-use crate::player::{self, AudioPlayer, OutputDeviceInfo};
-use crate::replay_gain::{self, ReplayGainMode};
+#[cfg(not(feature = "aura-beta"))]
+use crate::player;
+use crate::player::AudioPlayer;
+#[cfg(not(feature = "aura-beta"))]
+use crate::player::OutputDeviceInfo;
+#[cfg(test)]
+use crate::replay_gain;
+use crate::replay_gain::ReplayGainMode;
+#[cfg(not(feature = "aura-beta"))]
 use crate::tray::TrayState;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -34,6 +42,7 @@ pub struct PlaybackSettings {
     pub producer_mode: bool,
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[derive(Debug, Clone, Serialize)]
 pub struct SystemSettings {
     pub close_to_tray: bool,
@@ -41,12 +50,14 @@ pub struct SystemSettings {
 }
 
 /// 当前构建的音频格式能力（供前端判断歌曲是否可播放、隐藏列表是否标注“格式不支持”）。
+#[cfg(not(feature = "aura-beta"))]
 #[derive(Debug, Clone, Serialize)]
 pub struct AudioFormatCapabilities {
     pub supported_extensions: Vec<String>,
     pub pro_formats: bool,
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_audio_format_capabilities() -> ApiResponse<AudioFormatCapabilities> {
     ApiResponse::ok(AudioFormatCapabilities {
@@ -58,6 +69,7 @@ pub fn get_audio_format_capabilities() -> ApiResponse<AudioFormatCapabilities> {
     })
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn get_pro_format_switches() -> ApiResponse<crate::format_switches::ProFormatSwitchesResponse> {
     ApiResponse::ok(crate::format_switches::current_response())
@@ -65,6 +77,7 @@ pub fn get_pro_format_switches() -> ApiResponse<crate::format_switches::ProForma
 
 /// 修改 Pro 扩展格式运行时开关：先持久化到 settings，成功后再切换进程内缓存。
 /// 标准版始终返回失败且不写数据库。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_pro_format_switch(
     db: State<'_, Database>,
@@ -326,6 +339,7 @@ pub async fn get_automix_prewarm_status(
     Ok(ApiResponse::ok(progress))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn list_output_devices() -> Result<ApiResponse<Vec<OutputDeviceInfo>>, String> {
     let devices = tokio::task::spawn_blocking(player::list_output_devices)
@@ -334,6 +348,7 @@ pub async fn list_output_devices() -> Result<ApiResponse<Vec<OutputDeviceInfo>>,
     Ok(ApiResponse::ok(devices))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_output_device(
     db: State<'_, Database>,
@@ -470,7 +485,7 @@ async fn read_gapless_gain_db(playback_path: &Path, gain_mode: ReplayGainMode) -
     }
     let path_for_gain = playback_path.to_string_lossy().to_string();
     tokio::task::spawn_blocking(move || {
-        replay_gain::read_replay_gain_db(&path_for_gain, gain_mode).unwrap_or(0.0)
+        crate::replay_gain::read_replay_gain_db(&path_for_gain, gain_mode).unwrap_or(0.0)
     })
     .await
     .unwrap_or(0.0)
@@ -566,6 +581,7 @@ pub fn set_now_playing_title(title: String) -> ApiResponse<()> {
 
 // ==================== 托盘 / 自启 ====================
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_system_settings(
     db: State<'_, Database>,
@@ -585,6 +601,7 @@ pub async fn get_system_settings(
     }))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_close_to_tray(
     db: State<'_, Database>,
@@ -602,6 +619,7 @@ pub async fn set_close_to_tray(
     Ok(ApiResponse::ok(()))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn set_autostart(enabled: bool) -> Result<ApiResponse<bool>, String> {
     tokio::task::spawn_blocking(move || autostart::set_enabled(enabled))
@@ -699,6 +717,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(feature = "aura-beta"))]
     fn audio_format_capabilities_follow_build_feature() {
         let _guard = crate::format_switches::test_support::lock_default();
         let response = get_audio_format_capabilities();
@@ -724,6 +743,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(feature = "aura-beta"))]
     fn pro_format_switch_response_exposes_fixed_entries_only_in_pro() {
         let _guard = crate::format_switches::test_support::lock_default();
         let response = get_pro_format_switches();

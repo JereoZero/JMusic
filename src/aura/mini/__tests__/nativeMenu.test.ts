@@ -72,7 +72,7 @@ describe('showAuraMiniSongMenuNative', () => {
     localStorage.clear()
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     useSongMenuStore.setState({ menu: null, propertiesSong: null })
-    useAuraFallbackMenuStore.setState({ menu: null, propertiesSong: null })
+    useAuraFallbackMenuStore.setState({ menu: null })
     useMiniQueueStore.setState({ open: false })
     useMiniLyricsStore.setState({ open: false })
     useLanguageStore.setState({ language: 'zh' })

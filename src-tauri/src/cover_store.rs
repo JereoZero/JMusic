@@ -3,6 +3,8 @@
 //! 封面写入本地 `covers/` 目录，DB 的 `cover` 列只存 `file:{文件名}`
 //! 这样的短 token；读取侧只认这一种格式。
 
+#![cfg_attr(feature = "aura-beta", allow(dead_code))]
+
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use md5::compute as md5_compute;
 use std::collections::HashSet;

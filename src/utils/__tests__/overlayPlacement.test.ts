@@ -74,6 +74,16 @@ describe('placeAnchorRect', () => {
     expect(placement.top).toBe(352)
   })
 
+  it('紧凑视口上下单侧都放不下但视口放得下时，完整保留高度并夹回视口内', () => {
+    const viewport = { width: 240, height: 240 }
+    const anchor = { left: 120, top: 96, right: 160, bottom: 130 }
+    const placement = placeAnchorRect(anchor, 224, 190, viewport)
+    expect(placement.left).toBe(OVERLAY_EDGE_GAP)
+    expect(placement.maxHeight).toBe(viewport.height - OVERLAY_EDGE_GAP * 2)
+    expect(placement.top).toBeGreaterThanOrEqual(OVERLAY_EDGE_GAP)
+    expect(placement.top + 190).toBeLessThanOrEqual(viewport.height - OVERLAY_EDGE_GAP)
+  })
+
   it('无锚点时退化为视口居中小面板', () => {
     const placement = placeAnchorRect(undefined, 280, 260, VIEWPORT)
     expect(placement.left).toBe((VIEWPORT.width - 280) / 2)

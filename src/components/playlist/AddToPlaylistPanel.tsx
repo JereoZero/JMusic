@@ -200,7 +200,10 @@ export default function AddToPlaylistPanel({
 
   if (creating) {
     return (
-      <form onSubmit={handleCreateAndAdd} className="space-y-2.5">
+      <form
+        onSubmit={handleCreateAndAdd}
+        className="space-y-2.5 min-h-0 overflow-y-auto overscroll-contain"
+      >
         <p className="text-[12px] text-zinc-500">新建歌单并把这 {paths.length} 首加进去</p>
         <input
           autoFocus

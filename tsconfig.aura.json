@@ -19,6 +19,6 @@
       "@automix-translations": ["./src/editions/aura/automixTranslations"]
     }
   },
-  "include": ["src"],
+  "include": ["src/aura", "src/editions/aura", "src/test/setup.ts", "src/vite-env.d.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

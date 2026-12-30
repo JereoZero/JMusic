@@ -182,24 +182,21 @@ pub(crate) fn inspect_rf64(path: &Path) -> Option<Rf64Info> {
                     block_align = Some(align);
                 }
             }
-            b"LIST" => {
-                if (4..=RF64_MAX_INFO_BYTES).contains(&effective_size) {
-                    let available = file_len.saturating_sub(payload_pos);
-                    let read_len = effective_size.min(available) as usize;
-                    let mut payload = vec![0u8; read_len];
-                    if file.read_exact(&mut payload).is_ok() {
-                        info_tags.extend(parse_info_list(&payload));
-                    }
+            b"LIST" if (4..=RF64_MAX_INFO_BYTES).contains(&effective_size) => {
+                let available = file_len.saturating_sub(payload_pos);
+                let read_len = effective_size.min(available) as usize;
+                let mut payload = vec![0u8; read_len];
+                if file.read_exact(&mut payload).is_ok() {
+                    info_tags.extend(parse_info_list(&payload));
                 }
             }
-            b"ID3 " | b"id3 " => {
+            b"ID3 " | b"id3 "
                 if id3_chunk.is_none()
                     && effective_size > 0
                     && effective_size <= RF64_MAX_ID3_BYTES
-                    && effective_size <= file_len.saturating_sub(payload_pos)
-                {
-                    id3_chunk = Some((payload_pos, effective_size));
-                }
+                    && effective_size <= file_len.saturating_sub(payload_pos) =>
+            {
+                id3_chunk = Some((payload_pos, effective_size));
             }
             b"data" => {
                 let available = file_len.saturating_sub(payload_pos);

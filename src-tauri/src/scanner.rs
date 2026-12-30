@@ -8,11 +8,14 @@
 //! 对外入口：本模块导出 [`scan_and_persist`] 与扫描相关公共类型/子模块入口。
 
 mod folder;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod refresh;
 mod types;
 
 pub use folder::FolderScanner;
+#[cfg_attr(feature = "aura-beta", allow(unused_imports))]
 pub use refresh::refresh_song_metadata;
+#[cfg_attr(feature = "aura-beta", allow(unused_imports))]
 pub use types::{CleanupScope, RefreshSummary, ScanErrorPayload, ScanSummary};
 
 use crate::constants::{is_library_audio_extension, is_unsupported_audio_extension};

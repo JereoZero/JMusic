@@ -20,10 +20,11 @@ pub async fn select_folder(app: AppHandle) -> Result<ApiResponse<Option<String>>
     Ok(ApiResponse::ok(folder_path.map(dialog_file_path_to_string)))
 }
 
-/// 选择多个音乐文件夹（设置页「添加副文件夹」多选）。
+/// 选择多个音乐文件夹（设置页「添加副文件夹」多选，Aura 不提供副文件夹管理）。
 ///
 /// 返回空数组表示用户取消或未选中；调用方直接交给 `import_dropped_paths`
 /// 批量建副文件夹并只扫描新增范围。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn select_folders(app: AppHandle) -> Result<ApiResponse<Vec<String>>, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -47,6 +48,7 @@ pub async fn select_folders(app: AppHandle) -> Result<ApiResponse<Vec<String>>, 
 }
 
 /// 选择外部工具的可执行文件（um / ffmpeg）。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn select_executable(app: AppHandle) -> Result<ApiResponse<Option<String>>, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -190,6 +192,7 @@ pub async fn get_primary_music_folder(app: AppHandle) -> Result<ApiResponse<Stri
     Ok(ApiResponse::ok(music_folder.to_string_lossy().to_string()))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn add_secondary_folder(
     app: AppHandle,
@@ -325,6 +328,7 @@ pub(crate) fn create_secondary_folder_link(
     Ok(link_path.to_string_lossy().to_string())
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn remove_secondary_folder(
     app: AppHandle,
@@ -463,6 +467,7 @@ pub(crate) fn collect_secondary_folders(primary_folder: &std::path::Path) -> Vec
         .collect()
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn get_secondary_folders(
     app: AppHandle,
