@@ -18,6 +18,19 @@ use uuid::Uuid;
 /// DB 中「封面已落盘」的 token 前缀。
 pub const COVER_TOKEN_PREFIX: &str = "file:";
 
+/// 提取 `file:` token 中的封面内容哈希，用于跨歌曲合并「同一张封面」：
+/// 普通 token 为 `路径哈希_内容哈希.jpg`，共享 token 为 `shared_内容哈希.jpg`。
+/// 非 `file:` 或格式不符合时返回 None，由调用方按原 token 独立处理。
+pub(crate) fn cover_token_content_hash(value: &str) -> Option<&str> {
+    let name = value.strip_prefix(COVER_TOKEN_PREFIX)?;
+    let stem = name.strip_suffix(".jpg")?;
+    if let Some(shared) = stem.strip_prefix("shared_") {
+        return (!shared.is_empty()).then_some(shared);
+    }
+    let (_path_hash, data_hash) = stem.split_once('_')?;
+    (!data_hash.is_empty()).then_some(data_hash)
+}
+
 /// 孤儿封面清理的最小存活时间：避免删除刚写入、DB 尚未更新的文件。
 const ORPHAN_MIN_AGE: Duration = Duration::from_secs(60 * 60);
 
@@ -1299,6 +1312,21 @@ mod tests {
                 name
             );
         }
+    }
+
+    #[test]
+    fn cover_token_content_hash_groups_per_song_and_shared_tokens() {
+        let path_hash = "a".repeat(32);
+        let data_hash = "b".repeat(32);
+        let per_song = format!("file:{path_hash}_{data_hash}.jpg");
+        let shared = format!("file:shared_{data_hash}.jpg");
+        assert_eq!(
+            cover_token_content_hash(&per_song),
+            Some(data_hash.as_str())
+        );
+        assert_eq!(cover_token_content_hash(&shared), Some(data_hash.as_str()));
+        assert_eq!(cover_token_content_hash("not-a-file-token"), None);
+        assert_eq!(cover_token_content_hash("file:plain.jpg"), None);
     }
 
     #[test]

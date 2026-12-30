@@ -272,6 +272,8 @@ export function useStartupWarmup() {
     let coverWarmupStarted = false
     let coverStartGatePassed = false
     let knownAlbumCoverPaths = new Map<string, string>()
+    let knownArtistCovers: Record<string, string> = {}
+    let artistCoverWarmScheduled = false
     let warmReseedScheduled = false
     // 缓存失效/整体清空会让已入队条目被兑现为 null；旧预热泵必须识别这一代失效并停止，
     // 由重排后的新一轮预热接管，避免两条泵重复请求同一批缩略图互相拖慢。
@@ -356,6 +358,7 @@ export function useStartupWarmup() {
       if (!songs.length) return
       coverWarmupStarted = true
       knownAlbumCoverPaths = snapshotAlbumCoverPaths(songs)
+      knownArtistCovers = libraryState.artistCovers ?? {}
       const targets = getCoverWarmupTargetsCached(
         songs,
         libraryState.hiddenPaths,
@@ -388,6 +391,64 @@ export function useStartupWarmup() {
         libraryState.artistCovers
       )
       warmCoverTargets(targets)
+    }
+
+    /**
+     * 歌手自定义封面映射（artistCovers）通常与曲库并行加载，可能在首轮预热启动后才到达。
+     * 只对发生变化且仍归属该歌手的条目补预热：自定义封面按 raw 路径 xlarge 缓存，
+     * 同时带上兜底专辑封面，保证滚到该歌手前已就绪、不会先默认图再跳自定义图。
+     */
+    const warmChangedArtistCovers = () => {
+      const libraryState = useLibraryStore.getState()
+      const nextCovers = libraryState.artistCovers ?? {}
+      const prevCovers = knownArtistCovers
+      knownArtistCovers = nextCovers
+      const songs = libraryState.songs
+      if (!songs.length) return
+
+      const changedKeys = new Set<string>()
+      for (const key of new Set([...Object.keys(prevCovers), ...Object.keys(nextCovers)])) {
+        if ((prevCovers[key] ?? '') !== (nextCovers[key] ?? '')) changedKeys.add(key)
+      }
+      if (changedKeys.size === 0) return
+
+      const visibleSongs = songs.filter(
+        (song) => song.path && !libraryState.hiddenPaths.has(song.path)
+      )
+      if (visibleSongs.length === 0) return
+      const { artists } = buildLibraryIndex(visibleSongs)
+      const targets: AlbumCoverTarget[] = []
+      for (const artist of artists) {
+        if (!changedKeys.has(artist.key)) continue
+        targets.push({
+          albumKey: albumKeyOfSong(artist.coverSong),
+          path: artist.coverSong.path,
+        })
+        const customPath = nextCovers[artist.key]
+        if (customPath && artist.songs.some((song) => song.path === customPath)) {
+          targets.push({
+            albumKey: `custom-artist:${artist.key}`,
+            path: customPath,
+            rawPath: true,
+          })
+        }
+      }
+      if (targets.length > 0) {
+        void prefetchAlbumCovers(targets, {
+          size: 'xlarge',
+          background: true,
+          fallback: true,
+        })
+      }
+    }
+
+    const scheduleWarmChangedArtistCovers = () => {
+      if (cancelled || artistCoverWarmScheduled) return
+      artistCoverWarmScheduled = true
+      schedule(() => {
+        artistCoverWarmScheduled = false
+        if (!cancelled) warmChangedArtistCovers()
+      }, 0)
     }
 
     const tryStartInitialCoverWarmup = () => {
@@ -450,7 +511,12 @@ export function useStartupWarmup() {
     const unsubscribeLibrary =
       typeof useLibraryStore.subscribe === 'function'
         ? useLibraryStore.subscribe((state, prevState) => {
-            if (cancelled || state.songs === prevState.songs) return
+            if (cancelled) return
+            if (state.artistCovers !== prevState.artistCovers) {
+              if (coverWarmupStarted) scheduleWarmChangedArtistCovers()
+              else knownArtistCovers = state.artistCovers ?? {}
+            }
+            if (state.songs === prevState.songs) return
             if (!coverWarmupStarted) {
               scheduleInitialCoverWarmup()
               return
@@ -492,8 +558,16 @@ export function useStartupWarmup() {
               schedule(feedPlaylistCovers, WARMUP_TIMING.coverGapMs)
             })
           }
+          const previewPaths = coverPaths.slice(0, PLAYLIST_PREVIEW_COUNT)
+          // 弹层 / 加入歌单面板用 112px 小图，与网格 512px 分开缓存：后台并行补预热首屏歌单小图，
+          // 不阻塞 xlarge 首屏，避免打开歌单选择器时才逐张单请求。
+          void prefetchCovers(previewPaths, {
+            size: 'small',
+            background: true,
+            fallback: true,
+          })
           void Promise.resolve(
-            prefetchCovers(coverPaths.slice(0, PLAYLIST_PREVIEW_COUNT), {
+            prefetchCovers(previewPaths, {
               size: 'xlarge',
               fallback: true,
             })
@@ -576,7 +650,10 @@ export function useStartupWarmup() {
         }
       } else if (view === 'playlists') {
         const coverPaths = playlistPreviewPaths(usePlaylistStore.getState().playlists)
-        if (coverPaths.length > 0) prefetchCovers(coverPaths, { size: 'xlarge', fallback: true })
+        if (coverPaths.length > 0) {
+          prefetchCovers(coverPaths, { size: 'xlarge', fallback: true })
+          prefetchCovers(coverPaths, { size: 'small', background: true, fallback: true })
+        }
       }
     },
     [getCoverWarmupTargetsCached]

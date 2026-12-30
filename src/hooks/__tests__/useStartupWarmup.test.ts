@@ -59,6 +59,7 @@ import { buildCoverWarmupTargets, useStartupWarmup } from '../useStartupWarmup'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import * as librarySelectors from '../../utils/librarySelectors'
+import { artistKeyOfName } from '../../utils/artists'
 import { IDLE_COMMON_PREFETCH_LOADERS, WARMUP_TIMING } from '../../app/viewLoaders'
 
 const ORIGINAL_COMMON_LOADERS = [...IDLE_COMMON_PREFETCH_LOADERS]
@@ -535,6 +536,34 @@ describe('useStartupWarmup', () => {
     )
     expect(warmedPaths).toContain(S1.path)
     expect(warmedPaths).not.toContain(S2.path)
+    unmount()
+  })
+
+  it('歌手自定义封面晚于首轮预热到达时，补预热自定义 raw 路径与兜底专辑封面', async () => {
+    useLibraryStore.setState({ artistCovers: {} })
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay + 100)
+    })
+    prefetchCoversMock.mockClear()
+
+    await act(async () => {
+      useLibraryStore.setState({ artistCovers: { [artistKeyOfName(S1.artist)]: S2.path } })
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const calls = prefetchCoversMock.mock.calls as Array<
+      [string[], { size?: string; fallback?: boolean; background?: boolean } | undefined]
+    >
+    const lateXlarge = calls.filter(
+      ([, options]) =>
+        options?.size === 'xlarge' && options?.background === true && options?.fallback === true
+    )
+    const latePaths = lateXlarge.flatMap(([paths]) => paths)
+    expect(latePaths).toContain(S1.path)
+    expect(latePaths).toContain(S2.path)
+    useLibraryStore.setState({ artistCovers: {} })
     unmount()
   })
 })

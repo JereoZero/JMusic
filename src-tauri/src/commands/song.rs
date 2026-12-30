@@ -1049,17 +1049,21 @@ pub async fn get_song_covers_batch_at_size(
     let secondary_targets_clone = secondary_targets.clone();
     let paths_for_check = paths.clone();
     let (valid_paths, cached) = tokio::task::spawn_blocking(move || {
-        let mut cached: HashMap<String, String> = HashMap::new();
         let valid = crate::path_validator::filter_paths_in_music_folder(
             &paths_for_check,
             &music_folder_clone,
             &secondary_targets_clone,
         );
-        for path in &valid {
-            if let Some(b64) = crate::thumbnail::get_thumbnail_base64(path, size) {
-                cached.insert(path.clone(), b64);
-            }
-        }
+        // 各路径的源文件 mtime 查询与缩略图读盘互相独立：批量封面请求一次几十条，
+        // 串行逐条 open（Windows 杀软过滤下每次约 9–10ms）会把首屏预载拖到秒级，
+        // 这里与批量路径校验一样用 rayon 并行化（保持内存缓存锁内条目简单克隆，不改变结果）。
+        use rayon::prelude::*;
+        let cached: HashMap<String, String> = valid
+            .par_iter()
+            .filter_map(|path| {
+                crate::thumbnail::get_thumbnail_base64(path, size).map(|b64| (path.clone(), b64))
+            })
+            .collect();
         (valid, cached)
     })
     .await

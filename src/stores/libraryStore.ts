@@ -30,6 +30,7 @@ import {
   snapshotAlbumCoverPaths,
 } from '../utils/coverCacheInvalidation'
 import { albumKeyOfSong } from '../utils/albums'
+import { preloadColdRevealCovers } from '../utils/initialCoverPreload'
 
 const log = (action: string, detail?: string, error?: string, meta?: OperationLogMeta) => {
   useOperationLogStore.getState().log(action, detail, error, meta)
@@ -113,10 +114,17 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
 
   fetchSongs: async () => {
     const opId = ++fetchOpId
+    const isColdReveal = get().songs.length === 0
     set({ isLoading: true, error: null })
     try {
       const songs = await api.getSongs()
       if (opId !== fetchOpId) return // 有更新的请求发出，丢弃过时结果
+      // 冷启动第一次展示曲库：先把首屏可见窗口的封面取回缓存再暴露歌曲，
+      // 避免网格/列表首帧先出占位图，必须等停下或下一帧才补齐。
+      if (isColdReveal && songs.length > 0) {
+        await preloadColdRevealCovers(songs, get().hiddenPaths, get().artistCovers)
+        if (opId !== fetchOpId) return
+      }
       set({ songs })
       // 曲库加载后与资料目录里的歌词偏移侧车同步（外部工具修改 / 首次迁移）
       void syncLyricOffsetsWithLibrary(songs)
@@ -156,15 +164,28 @@ export const useLibraryStore = create<LibraryStore>((set, get) => ({
     try {
       const songs = await api.getSongs()
       if (opId !== fetchOpId) return
-      set({ songs })
-      if (changedCoverPaths && previousAlbumCoverPaths) {
-        const invalidatedPaths = collectScanCoverInvalidationPaths(
-          previousSongs,
-          songs,
-          changedCoverPaths,
-          previousAlbumCoverPaths
-        )
-        if (invalidatedPaths.size > 0) {
+      const isColdReveal = previousSongs.length === 0 && songs.length > 0
+      const invalidatedPaths =
+        changedCoverPaths && previousAlbumCoverPaths
+          ? collectScanCoverInvalidationPaths(
+              previousSongs,
+              songs,
+              changedCoverPaths,
+              previousAlbumCoverPaths
+            )
+          : null
+      if (isColdReveal) {
+        // 冷启动空曲库扫描完成：先失效（若旧缓存有残留）并等首屏窗口封面就绪，
+        // 再一次性暴露歌曲，避免视图先渲染空封面网格后首趟拖动全程缺图。
+        if (invalidatedPaths && invalidatedPaths.size > 0) {
+          invalidateCoverStoreCacheForPaths(invalidatedPaths)
+        }
+        await preloadColdRevealCovers(songs, get().hiddenPaths, get().artistCovers)
+        if (opId !== fetchOpId) return
+        set({ songs })
+      } else {
+        set({ songs })
+        if (invalidatedPaths && invalidatedPaths.size > 0) {
           invalidateCoverStoreCacheForPaths(invalidatedPaths)
         }
       }

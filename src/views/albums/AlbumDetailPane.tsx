@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import EntityRail from '../../components/EntityRail'
 import EntityDetail from '../../components/albums/EntityDetail'
 import {
@@ -7,6 +7,7 @@ import {
   ALBUM_FALLBACK_ICON,
 } from '../../components/albums/albumShared'
 import { formatDuration } from '../../utils/format'
+import { prefetchAlbumCovers } from '../../utils/albumCoverPrefetch'
 import type { Album } from '../../utils/albums'
 
 interface AlbumDetailPaneProps {
@@ -61,6 +62,15 @@ export function AlbumDetailPane({
   onSearchQueryChange,
   albumContextMenuNode,
 }: AlbumDetailPaneProps) {
+  // 左侧专辑二级菜单：可见窗口批量预取 256px rail 封面，避免打开详情后逐项单请求排队。
+  const handleRailVisibleChange = useCallback((items: Album[]) => {
+    if (items.length === 0) return
+    prefetchAlbumCovers(
+      items.map((album) => ({ albumKey: album.key, path: album.coverSong.path })),
+      { replacePending: true, size: 'rail', fallback: true }
+    )
+  }, [])
+
   return (
     <>
       <div className="h-full flex min-h-0">
@@ -73,6 +83,7 @@ export function AlbumDetailPane({
           playingKeys={currentAlbumKeys}
           onSelect={onSelectRailAlbum}
           onItemContextMenu={onOpenAlbumContextMenu}
+          onVisibleItemsChange={handleRailVisibleChange}
           renderCover={renderAlbumRailCover}
           ariaLabel="专辑二级菜单"
           switchLabel="专辑"
