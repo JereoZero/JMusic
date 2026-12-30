@@ -301,6 +301,7 @@ npm run check:both    # Standard + Pro; shared lint/format checks run once
 npm run check:frontend # Full frontend checks for standard / Pro / Aura
 npm run check:arch    # Runtime circular-dependency check for production frontend code
 npm run check:rust    # Rust fmt / clippy / tests
+npm run check:rust:all # Rust fmt / clippy / tests for standard / Pro / Aura
 npm run gen:types     # Regenerate TypeScript types from Rust
 npm run check:all     # All three frontend editions + architecture + workflow + Rust checks
 ```
