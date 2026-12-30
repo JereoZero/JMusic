@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.15.6 (2026-12-30)
+
+> 1.15.6 小版本：修复 `main` 状态并落在「关于」页更新入口重构上（`ca25713` + `8a27e61`）。将关于页的 AI 安装入口升级为独立的「软件更新」卡片，主按钮改为「复制给 AI 更新」，版本检查仍作为次要入口；项目地址改为只复制网址，由用户自行在浏览器打开；检查更新失败不再显示技术红字。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 设置「关于」与软件更新
+
+- `ca25713`：关于页补充常驻的 AI 更新提示词入口，为后续独立软件更新区打底。
+- `8a27e61`：新增独立「软件更新」卡片，显示当前版本，主按钮为「复制给 AI 更新」，点击复制完整更新指令并提示粘贴给 AI；「检查更新」保留为次要入口。
+- `8a27e61`：检查更新失败时改为中性提示「暂时无法联网检查更新，可直接用上面的 AI 更新。」，不再显示 `Releases: Load failed; Tags: Load failed` 等技术错误。
+- `8a27e61`：GitHub 项目地址改为显示网址与「复制项目地址」按钮，复制后提示用户自行到浏览器打开；移除不再使用的 `open_external_url` 能力。
+- `8a27e61`：更新提示词起点说明、英文翻译、设置页版本历史与相关测试同步。
+
+### ✅ 验证与版本
+
+- 0号本地验证：`npm run check` 通过（280 passed + 1 skipped 文件 / 2235 passed / 18 skipped 用例）；`npm run check:pro` 通过（281 passed 文件 / 2245 passed / 8 skipped）；`npm run check:aura` 通过（280 passed + 1 skipped 文件 / 2233 passed / 20 skipped）；`cargo check` 与 `cargo metadata --locked --offline --no-deps` 通过；关于页与设置页定向测试 60 passed。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.6`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.5 (2026-12-30)
 
 > 1.15.5 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck-2 @ df53ebfd`（merge commit `4fb8cc6f`，基线 v1.15.4 `2d8cde3d`），并补提交 0 号 v1.15.4 综合性能回顾文档 `14ed41ce`。候选包含 2 号 P1 动效缺口补齐 4 个提交（`41e232d6`、`ff127588`、`e584aad6`、`6f03bd5c`）。未纳入 5 号版次边界契约（`966aec65`）、3 号歌词 P4/歌词6（`1f82e185`）、6 号 AutoMix（`9a88ba15`）、7 号基础格式与音频健康、2 号后续 P2 残余动效（`03738446`、`3d37ad04`）等其余分支，留待后续检查/版本窗口。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

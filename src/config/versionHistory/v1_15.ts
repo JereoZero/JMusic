@@ -2,6 +2,14 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.6',
+    date: '2026-12-30',
+    changes: [
+      '设置「软件更新」：关于页下方新增独立的软件更新区，醒目标注当前版本，提供「复制给 AI 更新」主按钮与「检查更新」次要入口；检查更新失败时改为可操作提示，不再显示技术错误',
+      '关于页：GitHub 项目地址改为显示网址并提供「复制项目地址」按钮，复制后自行粘贴到浏览器打开',
+    ],
+  },
+  {
     version: 'v1.15.5',
     date: '2026-12-30',
     changes: [
@@ -60,6 +68,14 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.6',
+    date: '2026-12-30',
+    changes: [
+      'Settings "Software update": a dedicated software update card now sits below About, showing the current version, a primary "Copy for AI to update" button and a secondary "Check for updates" action; failed checks show an actionable hint instead of a technical error',
+      'About: the GitHub repository URL is shown with a "Copy repository URL" button so you can paste it into your browser yourself',
+    ],
+  },
   {
     version: 'v1.15.5',
     date: '2026-12-30',

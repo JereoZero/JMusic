@@ -337,6 +337,11 @@ This project uses the following open source libraries:
 
 ## 📝 Version History
 
+### v1.15.6 (2026-12-30)
+
+- Settings "Software update": a dedicated software update card now sits below About, showing the current version, a primary "Copy for AI to update" button and a secondary "Check for updates" action; failed checks show an actionable hint instead of a technical error.
+- About: the GitHub repository URL is shown with a "Copy repository URL" button so you can paste it into your browser yourself.
+
 ### v1.15.5 (2026-12-30)
 
 - Lists & queue: removing songs, deleting cover-grid cards and clearing the queue now keep a departing ghost with remaining items shifting into place and an empty-state fade-in, so removals no longer snap.
