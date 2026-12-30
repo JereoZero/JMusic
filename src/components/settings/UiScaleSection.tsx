@@ -42,13 +42,12 @@ export default function UiScaleSection() {
                   className={cn(
                     'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-8 h-8 rounded-full flex items-center justify-center shrink-0',
                     'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] bg-[var(--surface-2)]',
-                    isSelected
-                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                      : 'opacity-85 hover:opacity-100'
+                    'ring-2 ring-offset-2 ring-offset-[var(--surface-1)]',
+                    isSelected ? 'ring-white' : 'ring-transparent opacity-85 hover:opacity-100'
                   )}
                 >
                   <span
-                    className="font-bold leading-none"
+                    className="font-bold leading-none transition-colors duration-200"
                     style={{
                       color: isSelected ? primaryColor : '#a1a1aa',
                       fontSize: `${Math.max(11, Math.round(15 * cfg.zoom))}px`,

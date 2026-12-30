@@ -6,6 +6,7 @@ import { loadPinyinEngine } from '../utils/pinyinMatch'
 import Tooltip from './Tooltip'
 import NowPlayingButton from './NowPlayingButton'
 import { usePlayerBarSurfaceVars } from '../hooks/usePlayerBarSurface'
+import { useOverlayPresence } from '../hooks/useOverlayPresence'
 import { useViewActive } from '../app/viewActivity'
 
 interface ViewHeaderProps {
@@ -49,6 +50,7 @@ function ViewHeader({
   const searchSurfaceVars = usePlayerBarSurfaceVars()
   const inputRef = useRef<HTMLInputElement>(null)
   const viewActive = useViewActive()
+  const clearPresence = useOverlayPresence(searchValue ? true : null, 120)
 
   // 平面化焦点态：M3 风格 — 主题色描边 + 柔和 tonal 光环
   const handleSearchFocus = useCallback(
@@ -136,17 +138,18 @@ function ViewHeader({
             onFocus={handleSearchFocus}
             onBlur={handleSearchBlur}
           />
-          {searchValue && (
+          {clearPresence.value && (
             <Tooltip label="清空搜索" side="bottom" className="contents">
               <button
                 type="button"
                 aria-label="清空搜索"
+                data-state={clearPresence.leaving ? 'closing' : 'open'}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   onSearchChange('')
                   inputRef.current?.focus()
                 }}
-                className="hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
+                className="clear-control-pop hit-expand dock-hover-scale [--dock-hover-scale:1.1] [--dock-press-scale:0.94] absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-500 hover:text-white"
               >
                 <X size={14} />
               </button>

@@ -711,6 +711,104 @@ html.low-performance .queue-row-ghost {
   animation: none;
 }
 
+/* 冷启动骨架屏 → 真实内容短交叉淡入：旧骨架浮层淡出，内容轻亮起，不改变首屏挂载时机 */
+@keyframes skeleton-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes skeleton-content-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton-crossfade-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+  animation: skeleton-overlay-out 160ms ease-out both;
+}
+
+.skeleton-crossfade-in {
+  animation: skeleton-content-in 160ms ease-out both;
+}
+
+html.low-performance .skeleton-crossfade-overlay,
+html.low-performance .skeleton-crossfade-in {
+  animation: none;
+}
+
+/* 清空搜索/筛选按钮：避免字符一出现就硬切挂载，退场保留 120ms 淡出 */
+@keyframes clear-control-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes clear-control-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.clear-control-pop {
+  animation: clear-control-in 150ms var(--md-ease-gravity) both;
+}
+
+.clear-control-pop[data-state='closing'] {
+  animation: clear-control-out 120ms ease-in both;
+  pointer-events: none;
+}
+
+/* 播放模式图标切换：模式变化时内层重挂并短促弹入淡入，避免图标硬切 */
+@keyframes play-mode-icon-in {
+  from {
+    opacity: 0;
+    scale: 0.72;
+    rotate: -8deg;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+.play-mode-icon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.play-mode-icon-layer {
+  display: inline-flex;
+  transform-origin: center;
+  animation: play-mode-icon-in 180ms var(--md-ease-gravity) both;
+}
+
+html.low-performance .clear-control-pop,
+html.low-performance .play-mode-icon-layer {
+  animation: none;
+}
+
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
    避免在两个独立窗口之间出现“主窗瞬间消失 + 小窗单独淡入”的断层。
    主窗 160ms easeOut 快速淡出让位（与 Rust MAIN_FADEOUT_SECS 一致），小窗延迟 40ms 再淡入，
@@ -758,6 +856,10 @@ html.low-performance .queue-row-ghost {
   .song-select-check,
   .queue-list-swap,
   .queue-row-ghost,
+  .skeleton-crossfade-overlay,
+  .skeleton-crossfade-in,
+  .clear-control-pop,
+  .play-mode-icon-layer,
   .overlay-dialog-scrim-in,
   .overlay-dialog-in {
     animation: none !important;

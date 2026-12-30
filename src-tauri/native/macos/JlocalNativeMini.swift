@@ -738,7 +738,7 @@ private struct MiniActions {
     let onQueueSelect: (Int) -> Void
     let onHideQueue: () -> Void
     let onDragEnded: () -> Void
-    let onResizeChanged: (MiniResizeHandle, NSPoint) -> Void
+    let onResizeChanged: (NSPoint) -> Void
     let onResizeEnded: () -> Void
 }
 
@@ -1607,23 +1607,9 @@ private struct MiniTooltipPanel: ViewModifier {
     }
 }
 
-private enum MiniResizeHandle: String, CaseIterable {
-    case e, se
-
-    func cursor() -> NSCursor {
-        switch self {
-        case .e:
-            if #available(macOS 15.0, *) {
-                return .frameResize(position: .right, directions: .all)
-            }
-            return .resizeLeftRight
-        case .se:
-            // 右下角固定使用斜向（↖↘）双箭头光标；不随系统版本退回左右箭头。
-            return Self.diagonalResizeCursor
-        }
-    }
-
-    private static let diagonalResizeCursor: NSCursor = {
+private enum MiniResizeCursor {
+    /// 右下角固定使用斜向（↖↘）双箭头光标；不随系统版本退回左右箭头。
+    static let diagonal: NSCursor = {
         let pointSize: CGFloat = 24
         let pixels = 48
         let rep = NSBitmapImageRep(
@@ -1669,143 +1655,55 @@ private enum MiniResizeHandle: String, CaseIterable {
     }()
 }
 
-private final class ResizeHandleNSView: NSView {
-    var handle: MiniResizeHandle = .e
-    var onDrag: ((NSPoint) -> Void)?
-    var onEnd: (() -> Void)?
-    private var isDragging = false
-    private var hasDragged = false
-
-    override var acceptsFirstResponder: Bool { false }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    private func screenPoint(for event: NSEvent) -> NSPoint {
-        // 窗口边框在缩放过程中持续变化，不能用窗口坐标反推全局位置；直接读系统鼠标坐标。
-        NSEvent.mouseLocation
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard event.buttonNumber == 0 else { return }
-        isDragging = true
-        hasDragged = false
-        onDrag?(screenPoint(for: event))
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isDragging else { return }
-        // 与产品要求一致：悬停不显示缩放光标，只有按住并开始拖动后才切到缩放箭头。
-        if !hasDragged {
-            hasDragged = true
-            handle.cursor().set()
-        }
-        onDrag?(screenPoint(for: event))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard isDragging else { return }
-        isDragging = false
-        hasDragged = false
-        NSCursor.arrow.set()
-        onEnd?()
-    }
-}
-
-private struct ResizeHandleView: NSViewRepresentable {
-    let handle: MiniResizeHandle
-    let onDrag: (NSPoint) -> Void
-    let onEnd: () -> Void
-
-    func makeNSView(context: Context) -> ResizeHandleNSView {
-        let view = ResizeHandleNSView()
-        view.handle = handle
-        view.onDrag = onDrag
-        view.onEnd = onEnd
-        return view
-    }
-
-    func updateNSView(_ nsView: ResizeHandleNSView, context: Context) {
-        nsView.handle = handle
-        nsView.onDrag = onDrag
-        nsView.onEnd = onEnd
-        nsView.window?.invalidateCursorRects(for: nsView)
-    }
-}
-
-/// 缩放热区尺寸（与 Windows Mini 对齐）：悬停不显示缩放光标，按住拖动才开始缩放；
-/// 240 下右侧 28.8px、右下角 57.6px；320 下 36px / 72px。窗口外侧另有 10px 命中缓冲。
-private func miniResizeEdgeSize(_ side: CGFloat) -> CGFloat { max(28, min(36, side * 0.12)) }
-private func miniResizeCornerSize(_ side: CGFloat) -> CGFloat { max(56, min(72, side * 0.24)) }
-private let kMiniControlsRowWidth: CGFloat = 214
-private let kMiniControlsBottomGap: CGFloat = 20
-private func miniControlsSideGap(_ side: CGFloat) -> CGFloat {
-    max(13, (side - kMiniControlsRowWidth) / 2)
-}
-
-/// 控制条底边距：尽量贴近底边（与版本2最小态观感一致），仅在很窄窗口里轻微让开右下角缩放区；
-/// 240 下取 24（喜欢键圆形按钮实际底边 28，仍在右下角缩放区中心下方，右下角主区域可正常抓取）。
+/// 控制条底边距：普通模式贴底 20；歌词模式底部抬高到 96 给歌词留空间。
 private func miniControlsBottomPadding(side: CGFloat, showLyrics: Bool) -> CGFloat {
     if showLyrics { return 96 }
-    // 最小 240 下由 24 再降到 20（与版本2最小态一致）；更大尺寸也保持统一贴底 20。
     return 20
 }
 
-private struct ResizeHandlesOverlay: View {
-    let side: CGFloat
-    let onDrag: (MiniResizeHandle, NSPoint) -> Void
-    let onEnd: () -> Void
+private let kMiniControlsRowWidth: CGFloat = 214
+private let kMiniControlsRowHeight: CGFloat = 46
 
-    /// 只保留右侧整条与右下角，均位于悬浮控制层之下：返回键 / 底栏按钮永远优先；
-    /// 圆角最外沿的透明区域由外层 CornerOverflowResizeHandleView 补命中。
-    var body: some View {
-        let cornerSize = miniResizeCornerSize(side)
-        ZStack {
-            ResizeHandleView(
-                handle: .e,
-                onDrag: { point in onDrag(.e, point) },
-                onEnd: onEnd
-            )
-            .frame(width: miniResizeEdgeSize(side), height: side)
-            .position(x: side - miniResizeEdgeSize(side) / 2, y: side / 2)
-            ResizeHandleView(
-                handle: .se,
-                onDrag: { point in onDrag(.se, point) },
-                onEnd: onEnd
-            )
-            .frame(width: cornerSize, height: cornerSize)
-            .position(x: side - cornerSize / 2, y: side - cornerSize / 2)
-        }
-        .frame(width: side, height: side)
-    }
+/// 右下角唯一缩放热区的边长：240 下 96pt、320 下约 109pt、330+ 封顶 112pt。
+/// 热区从右下角向内展开到控制条上方，外侧 10pt 命中缓冲也只在同一角落补命中，
+/// 不需要贴着窗口外沿也能按住拖动；底部控制栏仍单独让路给按钮。
+private func miniResizeCornerSize(_ side: CGFloat) -> CGFloat {
+    max(96, min(112, side * 0.34))
 }
 
-/// 右下角外沿优先级最高：沿底边 / 右边留白做 L 形顶层抓取带（不覆盖喜欢键本体），
-/// 圆弧最外沿与按钮外侧留白始终进入右下角斜向缩放，而不是落到双击封面 / 拖动窗口。
-private struct CornerPriorityResizeOverlay: View {
+/// 底部控制条的 SwiftUI 外框（左上角坐标，y 向下），缩放命中层用它给按钮让路。
+private func miniControlsRowFrame(side: CGFloat, showLyrics: Bool) -> CGRect {
+    let width = kMiniControlsRowWidth
+    let x = (side - width) / 2
+    let y = side - miniControlsBottomPadding(side: side, showLyrics: showLyrics) - kMiniControlsRowHeight
+    return CGRect(x: x, y: y, width: width, height: kMiniControlsRowHeight)
+}
+
+/// 仅右下角可缩放：唯一全幅 NSViewRepresentable 在顶层按命中点决定是否接管，
+/// 其余区域（包括底部控制栏与返回键）一律穿透给 SwiftUI 按钮；其他方向没有缩放实现。
+private struct MiniCornerResizeOverlay: View {
     let side: CGFloat
-    let onDrag: (MiniResizeHandle, NSPoint) -> Void
+    let showLyrics: Bool
+    let onDrag: (NSPoint) -> Void
     let onEnd: () -> Void
 
     var body: some View {
-        // 单一全幅 NSView，仅 L 形带内通过 hitTest；其余位置返回 nil 让事件穿透到下层按钮/封面，
-        // 避免多个 NSViewRepresentable 在 ZStack 里铺满后截走整个窗口的悬停与点击。
-        CornerPriorityResizeRepresentable(
+        MiniCornerResizeRepresentable(
             side: side,
             corner: miniResizeCornerSize(side),
-            sideGap: miniControlsSideGap(side),
-            bottomGap: kMiniControlsBottomGap,
-            onDrag: { point in onDrag(.se, point) },
+            controlsRow: miniControlsRowFrame(side: side, showLyrics: showLyrics),
+            onDrag: onDrag,
             onEnd: onEnd
         )
         .frame(width: side, height: side)
     }
 }
 
-private final class CornerPriorityResizeNSView: NSView {
+private final class MiniCornerResizeNSView: NSView {
     var side: CGFloat = 240
-    var corner: CGFloat = 57.6
-    var sideGap: CGFloat = 13
-    var bottomGap: CGFloat = 20
+    var corner: CGFloat = 96
+    /// SwiftUI 左上角坐标系下的底部控制条外框（用于让按钮优先，不吞喜欢键等点击）。
+    var controlsRow: CGRect = .zero
     var onDrag: ((NSPoint) -> Void)?
     var onEnd: (() -> Void)?
     private var isDragging = false
@@ -1814,19 +1712,23 @@ private final class CornerPriorityResizeNSView: NSView {
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// 与 SwiftUI 顶边坐标对应：底带（右下角宽 corner、高 bottomGap）与右带（右侧留白宽 sideGap、
-    /// 从底边 bottomGap 向上到 corner）；本地坐标原点在左下角。
-    private func isPriorityPoint(_ local: NSPoint) -> Bool {
-        let x = local.x, y = local.y
-        if x >= side - corner, x <= side, y >= 0, y <= bottomGap { return true }
-        if x >= side - sideGap, x <= side, y > bottomGap, y <= corner { return true }
-        return false
+    /// 右下角方形热区内侧收起，且避开底部控制栏整行；AppKit 坐标原点在左下角。
+    private func isCornerResizePoint(_ local: NSPoint) -> Bool {
+        guard local.x >= side - corner, local.x <= side,
+              local.y >= 0, local.y <= corner else { return false }
+        let rowInAppKit = CGRect(
+            x: controlsRow.minX,
+            y: side - controlsRow.maxY,
+            width: controlsRow.width,
+            height: controlsRow.height
+        )
+        return !rowInAppKit.contains(local)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHidden, alphaValue > 0.01 else { return nil }
         let local = superview.map { convert(point, from: $0) } ?? point
-        guard bounds.contains(local), isPriorityPoint(local) else { return nil }
+        guard bounds.contains(local), isCornerResizePoint(local) else { return nil }
         return self
     }
 
@@ -1839,9 +1741,10 @@ private final class CornerPriorityResizeNSView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         guard isDragging else { return }
+        // 悬停不显示缩放光标，只有按住并开始拖动后才切到斜向双箭头。
         if !hasDragged {
             hasDragged = true
-            MiniResizeHandle.se.cursor().set()
+            MiniResizeCursor.diagonal.set()
         }
         onDrag?(NSEvent.mouseLocation)
     }
@@ -1855,29 +1758,27 @@ private final class CornerPriorityResizeNSView: NSView {
     }
 }
 
-private struct CornerPriorityResizeRepresentable: NSViewRepresentable {
+private struct MiniCornerResizeRepresentable: NSViewRepresentable {
     let side: CGFloat
     let corner: CGFloat
-    let sideGap: CGFloat
-    let bottomGap: CGFloat
+    let controlsRow: CGRect
     let onDrag: (NSPoint) -> Void
-    let onEnd: () -> Void
+    let onEnd: (() -> Void)
 
-    func makeNSView(context: Context) -> CornerPriorityResizeNSView {
-        let view = CornerPriorityResizeNSView()
+    func makeNSView(context: Context) -> MiniCornerResizeNSView {
+        let view = MiniCornerResizeNSView()
         configure(view)
         return view
     }
 
-    func updateNSView(_ nsView: CornerPriorityResizeNSView, context: Context) {
+    func updateNSView(_ nsView: MiniCornerResizeNSView, context: Context) {
         configure(nsView)
     }
 
-    private func configure(_ view: CornerPriorityResizeNSView) {
+    private func configure(_ view: MiniCornerResizeNSView) {
         view.side = side
         view.corner = corner
-        view.sideGap = sideGap
-        view.bottomGap = bottomGap
+        view.controlsRow = controlsRow
         view.onDrag = onDrag
         view.onEnd = onEnd
     }
@@ -1931,22 +1832,17 @@ private func miniWindowQueueRect(_ geometry: MiniSlopGeometry) -> CGRect {
     CGRect(x: kMiniHitSlop, y: kMiniHitSlop, width: geometry.side, height: kMiniQueuePanelHeight)
 }
 
-/// 视觉内容之外（外围缓冲、圆角楔形、播放列表上方间隙）的缩放判定：
-/// 右侧整条（含外侧缓冲）→ .e；右下角（含右侧与底部缓冲）→ .se；最下边栏其他位置不缩放。
-private func miniSlopResizeHandle(at point: NSPoint, geometry: MiniSlopGeometry) -> MiniResizeHandle? {
+/// 视觉内容之外（外围缓冲、圆角楔形）的缩放判定：只认右下角区域，
+/// 即专辑框右下角向左/向上各 corner 的范围，外加右侧与底部的 10pt 命中缓冲。
+/// 右侧整条、底边其他位置、左上等方向一律不参与缩放。
+private func miniSlopAllowsCornerResize(at point: NSPoint, geometry: MiniSlopGeometry) -> Bool {
     let album = miniWindowAlbumRect(geometry)
-    let edge = miniResizeEdgeSize(geometry.side)
     let corner = miniResizeCornerSize(geometry.side)
-    let cornerBottomLimit: CGFloat = geometry.showQueue ? album.minY - kMiniQueueGap : 0
-    if point.x >= album.maxX - corner,
-       point.y <= album.minY + corner,
-       point.y >= cornerBottomLimit {
-        return .se
-    }
-    if point.x >= album.maxX - edge, point.y >= album.minY + corner {
-        return .e
-    }
-    return nil
+    let bottomLimit: CGFloat = geometry.showQueue ? album.minY - kMiniQueueGap : album.minY - kMiniHitSlop
+    return point.x >= album.maxX - corner
+        && point.x <= album.maxX + kMiniHitSlop
+        && point.y <= album.minY + corner
+        && point.y >= bottomLimit
 }
 
 private struct TitleHoverArea: View {
@@ -2029,19 +1925,16 @@ private struct MiniLyricsOverlay: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Color.white.opacity(0.92))
                     .lineLimit(1)
-                    .shadow(color: Color.black.opacity(0.44), radius: 9, x: 0, y: 0)
-                    .shadow(color: Color.black.opacity(0.72), radius: 3, x: 0, y: 1)
             } else {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     let active = index == activeIndex
                     Text(line)
                         .font(.system(size: active ? 12.5 : 11.5, weight: active ? .semibold : .regular))
-                        .foregroundColor(active ? .white : Color.white.opacity(0.42))
+                        .foregroundColor(active ? .white : Color.white.opacity(0.58))
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .shadow(color: Color.black.opacity(0.44), radius: 9, x: 0, y: 0)
-                        .shadow(color: Color.black.opacity(0.72), radius: 3, x: 0, y: 1)
+                        .shadow(color: Color.black.opacity(0.70), radius: 5, x: 0, y: 1)
                 }
             }
         }
@@ -2050,16 +1943,12 @@ private struct MiniLyricsOverlay: View {
         .padding(.top, 56)
         .padding(.bottom, 14)
         .background(
-            // 与 Windows B 稳边方案一致：贴边柔和渐变，底部峰值 0.44 向上渐淡
+            // 亮底最坏情况：底部 0.80 黑 + 非当前行 0.58 白仍可读；不再用接近纯黑的双层重阴影压底。
             LinearGradient(
                 stops: [
                     .init(color: Color.clear, location: 0),
-                    .init(color: Color.black.opacity(0.015), location: 0.10),
-                    .init(color: Color.black.opacity(0.055), location: 0.26),
-                    .init(color: Color.black.opacity(0.15), location: 0.48),
-                    .init(color: Color.black.opacity(0.27), location: 0.68),
-                    .init(color: Color.black.opacity(0.38), location: 0.86),
-                    .init(color: Color.black.opacity(0.44), location: 1)
+                    .init(color: Color.black.opacity(0.50), location: 0.38),
+                    .init(color: Color.black.opacity(0.80), location: 1)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -2444,13 +2333,13 @@ private struct MiniWindowDragArea: NSViewRepresentable {
 }
 
 /// 外层命中缓冲层：盖在宿主视图之上，只认领可见圆角卡片之外的点（四边 10px 缓冲、
-/// 圆角外楔形、播放列表上方间隙与右侧缓冲），内部仍全部交给 SwiftUI 与内部缩放手柄。
+/// 圆角外楔形、播放列表上方间隙），内部交给 SwiftUI 与右下角缩放层；其中右下角外沿走缩放。
 /// 这些点之前会落到根宿主视图无响应区域甚至窗口外，表现为「点空 / 点穿到背面」。
 private final class MiniHitSlopNSView: MiniWindowDragNSView {
     var geometryProvider: (() -> MiniSlopGeometry)?
-    var onResizeChanged: ((MiniResizeHandle, NSPoint) -> Void)?
+    var onResizeChanged: ((NSPoint) -> Void)?
     var onResizeEnded: (() -> Void)?
-    private var activeHandle: MiniResizeHandle?
+    private var isResizing = false
     private var hasDragged = false
 
     private func geometry() -> MiniSlopGeometry? {
@@ -2484,34 +2373,34 @@ private final class MiniHitSlopNSView: MiniWindowDragNSView {
         guard event.buttonNumber == 0 else { return }
         let local = convert(event.locationInWindow, from: nil)
         if let geometry = geometry(),
-           let handle = miniSlopResizeHandle(at: local, geometry: geometry) {
+           miniSlopAllowsCornerResize(at: local, geometry: geometry) {
             resetDoubleClickTracking()
-            activeHandle = handle
+            isResizing = true
             hasDragged = false
-            onResizeChanged?(handle, screenPoint(for: event))
+            onResizeChanged?(screenPoint(for: event))
             return
         }
-        activeHandle = nil
+        isResizing = false
         hasDragged = false
         NSCursor.arrow.set()
         super.mouseDown(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if let handle = activeHandle {
+        if isResizing {
             if !hasDragged {
                 hasDragged = true
-                handle.cursor().set()
+                MiniResizeCursor.diagonal.set()
             }
-            onResizeChanged?(handle, screenPoint(for: event))
+            onResizeChanged?(screenPoint(for: event))
             return
         }
         super.mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
-        if activeHandle != nil {
-            activeHandle = nil
+        if isResizing {
+            isResizing = false
             hasDragged = false
             NSCursor.arrow.set()
             onResizeEnded?()
@@ -2663,13 +2552,6 @@ private struct NativeMiniRootView: View {
                 fraction: model.progressFraction,
                 hovering: ui.hovering
             )
-            // 缩放热区放在悬浮控制层之下：右侧空白边仍优先缩放，
-            // 但右上角返回键 / 底部控制键位于更上层，永远不会被缩放热区截走点击。
-            ResizeHandlesOverlay(
-                side: model.side,
-                onDrag: actions.onResizeChanged,
-                onEnd: actions.onResizeEnded
-            )
             // 悬浮控制层常驻、只切 opacity：玻璃按钮不随 hover 反复销毁重建。
             // 命中始终开启（与 Windows 按钮常驻 pointer-events:auto 一致），
             // 避免窗口刚切入 / 非激活首点时 hover 状态尚未更新导致第一下点击被拖拽层吞掉。
@@ -2679,8 +2561,11 @@ private struct NativeMiniRootView: View {
                 .animation(.easeOut(duration: 0.22), value: ui.hovering)
                 .clipShape(RoundedRectangle(cornerRadius: kMiniCornerRadius, style: .continuous))
                 .accessibilityHidden(!ui.hovering)
-            CornerPriorityResizeOverlay(
+            // 仅右下角可缩放：单层命中在按钮之上声明，但只在右下角且避开底部控制条时接管；
+            // 控制键仍由 SwiftUI 按钮正常接收，右侧整条与其他方向不再提供缩放。
+            MiniCornerResizeOverlay(
                 side: model.side,
+                showLyrics: model.showLyrics,
                 onDrag: actions.onResizeChanged,
                 onEnd: actions.onResizeEnded
             )
@@ -2770,25 +2655,21 @@ private struct NativeMiniRootView: View {
         }
     }
 
-    /// 与 Windows B 稳边方案一致：顶部仅托住歌名/歌手/操作提示，底部仅托住控制键；
-    /// 中段完全不铺遮罩，歌词打开时隐藏底带，避免和歌词托底叠加压黑。
+    /// 悬停遮罩按内容区局部铺设：顶部只托住歌名/歌手/操作提示，底部只托住控制键，
+    /// 不再用覆盖整张封面的上下重暗带；封面中部保持原样，符合 Mac 内容优先的轻量边缘遮罩。
     private var hoverScrim: some View {
-        let topBand = min(max(model.side * 0.20, 46), 60)
-        let bottomBand = min(max(model.side * 0.19, 36), 56)
-        return ZStack {
+        ZStack {
             VStack(spacing: 0) {
                 LinearGradient(
                     stops: [
-                        .init(color: Color.black.opacity(0.35), location: 0),
-                        .init(color: Color.black.opacity(0.26), location: 0.30),
-                        .init(color: Color.black.opacity(0.11), location: 0.62),
-                        .init(color: Color.black.opacity(0.02), location: 0.86),
+                        .init(color: Color.black.opacity(0.65), location: 0),
+                        .init(color: Color.black.opacity(0.62), location: 0.64),
                         .init(color: Color.clear, location: 1)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: topBand)
+                .frame(height: 86)
                 Spacer(minLength: 0)
             }
             if !model.showLyrics {
@@ -2797,15 +2678,13 @@ private struct NativeMiniRootView: View {
                     LinearGradient(
                         stops: [
                             .init(color: Color.clear, location: 0),
-                            .init(color: Color.black.opacity(0.03), location: 0.14),
-                            .init(color: Color.black.opacity(0.14), location: 0.38),
-                            .init(color: Color.black.opacity(0.32), location: 0.72),
-                            .init(color: Color.black.opacity(0.42), location: 1)
+                            .init(color: Color.black.opacity(0.50), location: 0.42),
+                            .init(color: Color.black.opacity(0.58), location: 1)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: bottomBand)
+                    .frame(height: 120)
                 }
             }
         }
@@ -2835,8 +2714,7 @@ private struct NativeMiniRootView: View {
         .modifier(MiniTooltipPanel(cornerRadius: 12))
     }
 
-    /// 小尺寸下控制条会横跨到右下角缩放区的正上方，此时把控制条整体抬高到缩放手柄之上，
-    /// 保证右下角留出一块完全不被喜欢键遮挡的缩放区域；默认 320 及以上保持底边距 20。
+    /// 控制条底边距：普通模式贴底 20；歌词模式底部抬高到 96 给歌词留空间。
     private var controlsBottomPadding: CGFloat {
         miniControlsBottomPadding(side: model.side, showLyrics: model.showLyrics)
     }
@@ -2946,7 +2824,7 @@ private final class MiniHostingView<Content: View>: NSHostingView<Content> {
 }
 
 /// 窗口内容容器：用覆盖整窗的 NSTrackingArea 接管鼠标移动 / 进出，
-/// 保证贴着窗口最右、最下边缘时也能稳定切到缩放光标。
+/// 保证光标移入/移出窗口时 hover 与指针状态稳定更新。
 private final class MiniCursorContainerView: NSView {
     var onPointerMove: ((NSPoint?) -> Void)?
     private var pointerTrackingArea: NSTrackingArea?
@@ -3016,8 +2894,6 @@ private final class NativeMiniController {
     private var resizeStartMouse: NSPoint?
     private var resizeStartFrame: NSRect?
     private var resizeStartSide: CGFloat?
-    private var activeResizeHandle: MiniResizeHandle?
-    private var cursorResizeHandle: MiniResizeHandle?
     private var keyMonitor: Any?
     /// 面板显示 / 淡出动画的令牌：新的 show / present 会取消旧的淡出收尾，避免误 orderOut。
     private var visibilityToken = 0
@@ -3071,16 +2947,13 @@ private final class NativeMiniController {
     }
 
     private func resetCursorState() {
-        cursorResizeHandle = nil
         NSCursor.arrow.set()
     }
 
     private func updateCursor(at windowPoint: NSPoint?) {
-        // 缩放光标只在按住并拖动缩放热区时由手柄自己设置；悬停/移入一律保持普通箭头。
-        guard activeResizeHandle == nil else { return }
-        if cursorResizeHandle != nil {
-            resetCursorState()
-        }
+        // 缩放光标只在按住并拖动右下角时由命中层自己设置；悬停/移入一律保持普通箭头。
+        guard resizeStartMouse == nil else { return }
+        NSCursor.arrow.set()
     }
 
     func show(json: String) -> Int32 {
@@ -3290,7 +3163,7 @@ private final class NativeMiniController {
         motion = nil
         visibilityToken += 1
         isFadeOutInProgress = false
-        cursorResizeHandle = nil
+        NSCursor.arrow.set()
         if panel.isMiniaturized {
             panel.deminiaturize(nil)
         }
@@ -3590,32 +3463,30 @@ private final class NativeMiniController {
         sendDebugLog("dragEnd x=\(Int(visual.x.rounded())) top=\(Int(visual.top.rounded())) side=\(Int(model.side)) queue=\(model.showQueue)")
     }
 
-    func resizeWindow(handle: MiniResizeHandle, mouse: NSPoint) {
+    func resizeWindow(mouse: NSPoint) {
         guard let panel = window else { return }
         if motion != nil {
             settleActiveMotion(panel)
         }
         if resizeStartMouse == nil {
-            activeResizeHandle = handle
             resizeStartMouse = mouse
             resizeStartFrame = panel.frame
             resizeStartSide = model.side
             model.setResizing(true)
         }
-        guard let activeHandle = activeResizeHandle,
-              let startMouse = resizeStartMouse,
+        guard let startMouse = resizeStartMouse,
               let startFrame = resizeStartFrame,
               let startSide = resizeStartSide else { return }
 
         let dx = mouse.x - startMouse.x
         let dy = mouse.y - startMouse.y
-        let rawDelta = rawSideDelta(handle: activeHandle, dx: dx, dy: dy)
+        let rawDelta = cornerSideDelta(dx: dx, dy: dy)
         let newSide = min(
             kMiniMaxSide,
             max(kMiniMinSide, (startSide + rawDelta).rounded())
         )
         let extent: CGFloat = model.showQueue ? kMiniQueueExtent : 0
-        // 仅右侧 / 右下角可缩放：可见卡片左上角固定，窗口 frame 含四边命中缓冲。
+        // 仅右下角可缩放：可见卡片左上角固定，窗口 frame 含四边命中缓冲。
         let newWindowWidth = newSide + kMiniHitSlop * 2
         let newWindowHeight = newSide + extent + kMiniHitSlop * 2
         let newFrame = NSRect(
@@ -3631,7 +3502,7 @@ private final class NativeMiniController {
     }
 
     func endWindowResize() {
-        guard resizeStartMouse != nil || activeResizeHandle != nil else { return }
+        guard resizeStartMouse != nil else { return }
         clearResizeState()
         guard let panel = window else { return }
         panel.displayIfNeeded()
@@ -3643,25 +3514,17 @@ private final class NativeMiniController {
         sendDebugLog("resizeEnd side=\(Int(model.side)) queue=\(model.showQueue) x=\(Int(visual.x.rounded())) top=\(Int(visual.top.rounded()))")
     }
 
-    private func rawSideDelta(handle: MiniResizeHandle, dx: CGFloat, dy: CGFloat) -> CGFloat {
-        switch handle {
-        case .e:
-            return dx
-        case .se:
-            // 右下角：只要有一个分量朝外（向右 / 向下）就按较大的朝外分量放大，
-            // 只有两个分量都朝内才收缩；避免贴着右边向右拖时稍微上飘就反向缩小。
-            let grow = max(dx, -dy)
-            if grow >= 0 { return grow }
-            return min(dx, -dy)
-        }
+    /// 右下角缩放位移：AppKit 的 dy 向上为正，统一转成“向右/向下为正”再取主轴，
+    /// 这样纯横向、纯纵向和斜向拖动都能稳定放大/缩小；与 Windows 端主轴判定一致。
+    private func cornerSideDelta(dx: CGFloat, dy: CGFloat) -> CGFloat {
+        let vertical = -dy
+        return abs(dx) >= abs(vertical) ? dx : vertical
     }
 
     private func clearResizeState() {
         resizeStartMouse = nil
         resizeStartFrame = nil
         resizeStartSide = nil
-        activeResizeHandle = nil
-        cursorResizeHandle = nil
         NSCursor.arrow.set()
         model.setResizing(false)
     }
@@ -3684,7 +3547,7 @@ private final class NativeMiniController {
             },
             onHideQueue: { [weak self] in self?.sendAction("hide_queue") },
             onDragEnded: { [weak self] in self?.endWindowDrag() },
-            onResizeChanged: { [weak self] handle, point in self?.resizeWindow(handle: handle, mouse: point) },
+            onResizeChanged: { [weak self] point in self?.resizeWindow(mouse: point) },
             onResizeEnded: { [weak self] in self?.endWindowResize() }
         )
     }
@@ -3739,8 +3602,8 @@ private final class NativeMiniController {
         }
         slop.onDoubleClick = { [weak self] in self?.sendExit() }
         slop.onDragEnded = { [weak self] in self?.endWindowDrag() }
-        slop.onResizeChanged = { [weak self] handle, point in
-            self?.resizeWindow(handle: handle, mouse: point)
+        slop.onResizeChanged = { [weak self] point in
+            self?.resizeWindow(mouse: point)
         }
         slop.onResizeEnded = { [weak self] in self?.endWindowResize() }
         container.addSubview(slop)

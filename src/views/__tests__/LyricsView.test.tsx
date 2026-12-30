@@ -366,6 +366,82 @@ describe('LyricsView', () => {
     }
   })
 
+  it('歌词一 P4 切歌时等高清封面落定后只做一次交叉淡入，不先淡入低清再淡入高清', async () => {
+    const prevSong = mockPlayerStoreState.currentSong
+    const prevCoverStore = useCoverStore.getState()
+    mockCoverState.cover = 'A_HD'
+    mockCoverState.isLoading = false
+    mockCoverState.isSettled = true
+    act(() => {
+      useCoverStore.setState({
+        path: '/test/song.mp3',
+        cover: 'A_LOW',
+        isLoading: false,
+      })
+    })
+    try {
+      const { rerender } = render(<LyricsView onClose={vi.fn()} />)
+      fireEvent.click(screen.getByRole('button', { name: '全屏歌词' }))
+      await waitFor(() => {
+        expect(document.querySelector('[data-lyrics-mode="immersive"]')).toBeInTheDocument()
+      })
+      await waitFor(() => {
+        const imgs = document.querySelectorAll('[data-lyrics-cover-art="image"]')
+        expect(imgs).toHaveLength(1)
+        expect(imgs[0].getAttribute('src')).toContain('A_HD')
+      })
+
+      // 切到 B：高清还在路上，200px 低清先到，不应提前从 A 高清淡入到 B 低清
+      mockPlayerStoreState.currentSong = {
+        ...mockSong,
+        id: '2',
+        title: 'Next Test Song',
+        album: 'Next Album',
+        path: '/test/next-song.mp3',
+      }
+      mockCoverState.cover = null
+      mockCoverState.isLoading = false
+      mockCoverState.isSettled = false
+      act(() => {
+        useCoverStore.setState({
+          path: '/test/next-song.mp3',
+          cover: 'B_LOW',
+          isLoading: false,
+        })
+      })
+      rerender(<LyricsView onClose={vi.fn()} />)
+      await waitFor(() => {
+        const imgs = document.querySelectorAll('[data-lyrics-cover-art="image"]')
+        expect(imgs).toHaveLength(1)
+        expect(imgs[0].getAttribute('src')).toContain('A_HD')
+      })
+
+      // 高清到达后只发生一次 A 高清 → B 高清的交叉淡入
+      mockCoverState.cover = 'B_HD'
+      mockCoverState.isSettled = true
+      rerender(<LyricsView onClose={vi.fn()} />)
+      await waitFor(() => {
+        const imgs = Array.from(document.querySelectorAll('[data-lyrics-cover-art="image"]'))
+        expect(imgs).toHaveLength(2)
+        expect(imgs[0].getAttribute('src')).toContain('A_HD')
+        expect(imgs[1].getAttribute('src')).toContain('B_HD')
+        expect(imgs[1]).toHaveClass('crossfade-image-enter')
+      })
+    } finally {
+      mockPlayerStoreState.currentSong = prevSong
+      mockCoverState.cover = null
+      mockCoverState.isLoading = false
+      mockCoverState.isSettled = true
+      act(() => {
+        useCoverStore.setState({
+          path: prevCoverStore.path,
+          cover: prevCoverStore.cover,
+          isLoading: prevCoverStore.isLoading,
+        })
+      })
+    }
+  })
+
   it('右键菜单用上下箭头按 0.5s / 50ms / 1ms 三档调节歌词偏移并持久化', async () => {
     localStorage.removeItem('jlocal:lyrics-offset-by-song')
     localStorage.removeItem('jlocal:lyrics-offset-step-ms')
@@ -509,6 +585,9 @@ describe('LyricsView', () => {
     expect(consoleEl.querySelector('.lyrics-classic-meta')).toHaveTextContent('Test Artist')
     expect(consoleEl.querySelector('.lyrics-classic-meta')).toHaveTextContent('专辑 Test Album')
     expect(consoleEl.querySelector('.lyrics-classic-play')).toBeInTheDocument()
+    // 背景使用 P4 光场渐变，不再退回旧版专辑封面模糊底图
+    expect(document.querySelector('.lyrics-classic-field')).toBeInTheDocument()
+    expect(document.querySelector('.lyrics-immersive-bg-preblur')).toBeNull()
     // P4 上一首 / 下一首沿用双三角图标，但只渲染单个图标，不再叠两层滚动副本
     const skips = Array.from(consoleEl.querySelectorAll('.lyrics-classic-skip-btn'))
     expect(skips).toHaveLength(2)

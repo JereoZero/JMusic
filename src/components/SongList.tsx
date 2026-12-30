@@ -28,7 +28,9 @@ import { useSongListScrollbar } from '../hooks/useSongListScrollbar'
 import { useSongListCoverPrefetch } from '../hooks/useSongListCoverPrefetch'
 import { useSongListScroll } from '../hooks/useSongListScroll'
 import { useOverlayPresence } from '../hooks/useOverlayPresence'
+import { useSkeletonCrossfade } from '../hooks/useSkeletonCrossfade'
 import { useViewActive } from '../app/viewActivity'
+import { cn } from '../utils/cn'
 
 export interface SongListHandle {
   /** 滚动到指定路径的歌曲（居中显示）并短暂高亮；不存在时返回 false */
@@ -292,6 +294,12 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
     clearSelection()
   }, [selectedSongs, addToQueue, clearSelection])
 
+  const showSkeleton = songs.length === 0 && Boolean(isLoading)
+  const { leaving: skeletonLeaving, finish: finishSkeletonCrossfade } = useSkeletonCrossfade(
+    showSkeleton,
+    songs.length > 0
+  )
+
   if (songs.length === 0) {
     if (isLoading) {
       return <SongListSkeleton showHeader={showHeader} columnConfig={columnConfig} />
@@ -310,126 +318,144 @@ const SongList = forwardRef<SongListHandle, SongListProps>(function SongList(
   }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      {showHeader && (
-        <SongListHeader
-          columnConfig={columnConfig}
-          selectionMode={selectionMode}
-          onToggleSelectionMode={toggleSelectionMode}
-          scrollbarWidth={scrollbarWidth}
-          titleSort={titleSort}
-          artistSort={artistSort}
-          albumSort={albumSort}
-          playCountSort={playCountSort}
-          durationSort={durationSort}
-          onTitleSort={onTitleSort}
-          onArtistSort={onArtistSort}
-          onAlbumSort={onAlbumSort}
-          onPlayCountSort={onPlayCountSort}
-          onDurationSort={onDurationSort}
-        />
-      )}
+    <div className="relative h-full">
+      <div
+        className={cn(
+          'h-full flex flex-col overflow-hidden',
+          skeletonLeaving && 'skeleton-crossfade-in'
+        )}
+      >
+        {showHeader && (
+          <SongListHeader
+            columnConfig={columnConfig}
+            selectionMode={selectionMode}
+            onToggleSelectionMode={toggleSelectionMode}
+            scrollbarWidth={scrollbarWidth}
+            titleSort={titleSort}
+            artistSort={artistSort}
+            albumSort={albumSort}
+            playCountSort={playCountSort}
+            durationSort={durationSort}
+            onTitleSort={onTitleSort}
+            onArtistSort={onArtistSort}
+            onAlbumSort={onAlbumSort}
+            onPlayCountSort={onPlayCountSort}
+            onDurationSort={onDurationSort}
+          />
+        )}
 
-      {toolbarPresence.value && (
+        {toolbarPresence.value && (
+          <div
+            className="song-selection-toolbar-wrap shrink-0"
+            data-state={toolbarPresence.leaving ? 'closing' : 'open'}
+          >
+            <div className="song-selection-toolbar-inner">
+              <SongListToolbar
+                columnConfig={columnConfig}
+                selectionMode={toolbarPresence.value.selectionMode}
+                selectedPaths={toolbarPresence.value.selectedPaths}
+                selectedList={toolbarPresence.value.selectedList}
+                songs={songs}
+                scrollbarWidth={scrollbarWidth}
+                showLikeButton={showLikeButton}
+                showHiddenButton={showHiddenButton}
+                onSelectAll={selectAll}
+                onInvert={invertSelection}
+                onClearPaths={() => setSelectedPaths(new Set())}
+                onExitSelection={clearSelection}
+                onBatchAddToQueue={handleBatchAddToQueue}
+                onBatchAddToPlaylist={
+                  onBatchAddToPlaylist
+                    ? (anchor) => onBatchAddToPlaylist(toolbarPresence.value!.selectedList, anchor)
+                    : undefined
+                }
+                onBatchLike={handleBatchLike}
+                onBatchHide={handleBatchHide}
+                onBatchRemoveFromPlaylist={onBatchRemoveFromPlaylist}
+              />
+            </div>
+          </div>
+        )}
+
         <div
-          className="song-selection-toolbar-wrap shrink-0"
-          data-state={toolbarPresence.leaving ? 'closing' : 'open'}
+          ref={scrollRef}
+          tabIndex={0}
+          data-song-list
+          aria-label="歌曲列表"
+          onKeyDown={handleListKeyDown}
+          className="flex-1 overflow-y-auto outline-hidden"
         >
-          <div className="song-selection-toolbar-inner">
-            <SongListToolbar
-              columnConfig={columnConfig}
-              selectionMode={toolbarPresence.value.selectionMode}
-              selectedPaths={toolbarPresence.value.selectedPaths}
-              selectedList={toolbarPresence.value.selectedList}
-              songs={songs}
-              scrollbarWidth={scrollbarWidth}
-              showLikeButton={showLikeButton}
-              showHiddenButton={showHiddenButton}
-              onSelectAll={selectAll}
-              onInvert={invertSelection}
-              onClearPaths={() => setSelectedPaths(new Set())}
-              onExitSelection={clearSelection}
-              onBatchAddToQueue={handleBatchAddToQueue}
-              onBatchAddToPlaylist={
-                onBatchAddToPlaylist
-                  ? (anchor) => onBatchAddToPlaylist(toolbarPresence.value!.selectedList, anchor)
-                  : undefined
-              }
-              onBatchLike={handleBatchLike}
-              onBatchHide={handleBatchHide}
-              onBatchRemoveFromPlaylist={onBatchRemoveFromPlaylist}
-            />
+          <div
+            style={{
+              height: `${virtualizer.getTotalSize()}px`,
+              width: '100%',
+              position: 'relative',
+            }}
+          >
+            {items.map((virtualRow) => {
+              const song = songs[virtualRow.index]
+              const isCurrent = currentSongPath === song.path
+              const isLiked = likedPaths.has(song.path)
+              const isHidden = hiddenPaths.has(song.path)
+              const isSelected = selectedPaths.has(song.path)
+
+              return (
+                <div
+                  key={song.id}
+                  data-index={virtualRow.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: songItemHeight,
+                    transform: `translateY(${virtualRow.start}px)`,
+                    // 不再给每一行常驻 will-change: transform：虚拟列表同时挂载数十行，
+                    // 每行强制独立合成层会放大显存与合成开销，滚动更容易掉帧。
+                    contain: 'layout style',
+                  }}
+                >
+                  <SongItem
+                    song={song}
+                    index={virtualRow.index}
+                    isCurrent={isCurrent}
+                    isLiked={isLiked}
+                    isHidden={isHidden}
+                    isSelected={isSelected}
+                    isLocateTarget={locatedPath === song.path}
+                    locatePulseAlt={locatePulseSeq % 2 === 1}
+                    playCount={
+                      columnConfig.showPlayCount ? (playCounts?.get(song.path) ?? 0) : undefined
+                    }
+                    selectionMode={selectionMode}
+                    onToggleSelect={handleToggleSelect}
+                    columnConfig={columnConfig}
+                    onToggleLike={onToggleLike}
+                    onToggleHidden={onToggleHidden}
+                    onAddToPlaylist={handleAddToPlaylist}
+                    onContextMenu={handleContextMenu}
+                    onRemoveFromPlaylist={onRemoveFromPlaylist}
+                    onItemClick={handleItemClick}
+                    searchQuery={searchQuery}
+                    isActive={activeIndex === virtualRow.index}
+                  />
+                </div>
+              )
+            })}
           </div>
         </div>
-      )}
-
-      <div
-        ref={scrollRef}
-        tabIndex={0}
-        data-song-list
-        aria-label="歌曲列表"
-        onKeyDown={handleListKeyDown}
-        className="flex-1 overflow-y-auto outline-hidden"
-      >
+      </div>
+      {skeletonLeaving && (
         <div
-          style={{
-            height: `${virtualizer.getTotalSize()}px`,
-            width: '100%',
-            position: 'relative',
+          className="skeleton-crossfade-overlay"
+          aria-hidden="true"
+          onAnimationEnd={(event) => {
+            if (event.animationName === 'skeleton-overlay-out') finishSkeletonCrossfade()
           }}
         >
-          {items.map((virtualRow) => {
-            const song = songs[virtualRow.index]
-            const isCurrent = currentSongPath === song.path
-            const isLiked = likedPaths.has(song.path)
-            const isHidden = hiddenPaths.has(song.path)
-            const isSelected = selectedPaths.has(song.path)
-
-            return (
-              <div
-                key={song.id}
-                data-index={virtualRow.index}
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  width: '100%',
-                  height: songItemHeight,
-                  transform: `translateY(${virtualRow.start}px)`,
-                  // 不再给每一行常驻 will-change: transform：虚拟列表同时挂载数十行，
-                  // 每行强制独立合成层会放大显存与合成开销，滚动更容易掉帧。
-                  contain: 'layout style',
-                }}
-              >
-                <SongItem
-                  song={song}
-                  index={virtualRow.index}
-                  isCurrent={isCurrent}
-                  isLiked={isLiked}
-                  isHidden={isHidden}
-                  isSelected={isSelected}
-                  isLocateTarget={locatedPath === song.path}
-                  locatePulseAlt={locatePulseSeq % 2 === 1}
-                  playCount={
-                    columnConfig.showPlayCount ? (playCounts?.get(song.path) ?? 0) : undefined
-                  }
-                  selectionMode={selectionMode}
-                  onToggleSelect={handleToggleSelect}
-                  columnConfig={columnConfig}
-                  onToggleLike={onToggleLike}
-                  onToggleHidden={onToggleHidden}
-                  onAddToPlaylist={handleAddToPlaylist}
-                  onContextMenu={handleContextMenu}
-                  onRemoveFromPlaylist={onRemoveFromPlaylist}
-                  onItemClick={handleItemClick}
-                  searchQuery={searchQuery}
-                  isActive={activeIndex === virtualRow.index}
-                />
-              </div>
-            )
-          })}
+          <SongListSkeleton showHeader={showHeader} columnConfig={columnConfig} />
         </div>
-      </div>
+      )}
     </div>
   )
 })

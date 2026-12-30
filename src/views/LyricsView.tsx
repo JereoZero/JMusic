@@ -327,6 +327,27 @@ export default function LyricsView({
   }
   const coverSrc = rawCover ?? (coverSettledEmpty ? null : lastCoverRef.current)
 
+  // 歌词一 P4：切歌时等当前歌曲的高清封面落定后一次性换图，避免先淡入 200px 低清、
+  // 再淡入一次 512px 高清造成二次过渡；等待期间保留上一首已显示的封面（不提前切到低清）。
+  const classicCoverHoldRef = useRef<string | null>(null)
+  const classicCoverHoldActiveRef = useRef(false)
+  let classicCoverSrc = coverSrc
+  if (immersiveStyle === 'classic' && currentSong) {
+    if (!classicCoverHoldActiveRef.current) {
+      classicCoverHoldActiveRef.current = true
+      classicCoverHoldRef.current = coverSrc
+    }
+    const coverLoadSettled = hdCoverSettled && coverStorePath === songPath && !coverStoreLoading
+    if (hdCover || coverLoadSettled) {
+      classicCoverSrc = rawCover
+      classicCoverHoldRef.current = rawCover
+    } else {
+      classicCoverSrc = classicCoverHoldRef.current
+    }
+  } else {
+    classicCoverHoldActiveRef.current = false
+  }
+
   // isPaused 直接派生自 isPlaying，无需独立 state（避免额外渲染）
   const isPaused = !isPlaying
 
@@ -1022,8 +1043,9 @@ export default function LyricsView({
         accentGlow={immersiveAccentGlow}
         accentSoft={immersiveAccentSoft}
         styleVars={immersiveVars}
+        fieldAccent={decorAccent}
         bgColor={bgColor}
-        coverSrc={coverSrc}
+        coverSrc={classicCoverSrc}
         title={meta.title}
         album={meta.album}
         albumRaw={meta.albumRaw}
