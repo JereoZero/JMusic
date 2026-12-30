@@ -1529,6 +1529,129 @@ fn beat_phrase_plan_uses_detected_meter_and_phrase_stride() {
 }
 
 #[test]
+fn tempo_sync_speed_is_planned_for_beat_aligned_crossfades_only() {
+    let analysis = |bpm: f64| TrackAnalysis {
+        beats_per_bar: 4,
+        phrase_bars: 4,
+        bpm,
+        confidence: 0.8,
+        beat_phase: 0.25,
+        first_audible: 0.25,
+        strong_entry: 0.25,
+        downbeat_index: 0,
+        downbeat_confidence: 0.8,
+        key: None,
+        structure: None,
+    };
+    let current = analysis(128.0);
+    let close = analysis(126.0);
+    let expected_speed = 128.0 / 126.0;
+
+    // 2-1 强拍叠合：规划器给出下一首锁调倍率，日志摘要同步。
+    let planned = plan_mode_transition(
+        AutoMixMode::Beat,
+        Some(&current),
+        None,
+        Some(&close),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::Beat);
+    assert!(matches!(planned.wait_beat, Some(BeatWait::Beat { .. })));
+    let speed = planned.plan.next_track_speed.expect("beat speed");
+    assert_close(speed, expected_speed, 1e-9, "beat speed");
+    let summary = plan_mode_summary(
+        AutoMixMode::Beat,
+        Some(&current),
+        None,
+        Some(&close),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(summary.next_track_speed, planned.plan.next_track_speed);
+
+    // 1-4 长融：即使仍按相位安全收紧窗口，也保留锁调倍率决策。
+    let planned = plan_mode_transition(
+        AutoMixMode::SmoothLong,
+        Some(&current),
+        None,
+        Some(&close),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::SmoothLong);
+    assert!(matches!(
+        planned.wait_beat,
+        Some(BeatWait::LongBlend { .. })
+    ));
+    let speed = planned.plan.next_track_speed.expect("long blend speed");
+    assert_close(speed, expected_speed, 1e-9, "long blend speed");
+
+    // 2-3 乐句：窗口不足降级到强拍快接时，仍按实际等待拍点给出倍率。
+    let planned = plan_mode_transition(
+        AutoMixMode::BeatPhrase,
+        Some(&current),
+        None,
+        Some(&close),
+        None,
+        0.0,
+        0.0,
+    );
+    assert!(matches!(
+        planned.wait_beat,
+        Some(BeatWait::Phrase { .. }) | Some(BeatWait::Beat { .. })
+    ));
+    let speed = planned.plan.next_track_speed.expect("phrase speed");
+    assert_close(speed, expected_speed, 1e-9, "phrase speed");
+
+    // 4-1 强拍直切保持原速，不做整曲锁调拉伸。
+    let planned = plan_mode_transition(
+        AutoMixMode::CutBeat,
+        Some(&current),
+        None,
+        Some(&close),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::CutBeat);
+    assert!(matches!(planned.wait_beat, Some(BeatWait::CutBeat(_))));
+    assert_eq!(planned.plan.next_track_speed, None);
+
+    // 曲速差超出 ±6% 或退回曲尾微切时不给出倍率。
+    let far = analysis(150.0);
+    let planned = plan_mode_transition(
+        AutoMixMode::SmoothLong,
+        Some(&current),
+        None,
+        Some(&far),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::CutBeat);
+    assert!(planned.wait_beat.is_none());
+    assert_eq!(planned.plan.next_track_speed, None);
+
+    // 同速/八度兼容等无需变速时保持 None（原速）。
+    let same = analysis(128.0);
+    let planned = plan_mode_transition(
+        AutoMixMode::Beat,
+        Some(&current),
+        None,
+        Some(&same),
+        None,
+        0.0,
+        0.0,
+    );
+    assert_eq!(planned.plan.mode, AutoMixMode::Beat);
+    assert_eq!(planned.plan.next_track_speed, None);
+}
+
+#[test]
 fn cut_sweep_start_target_aligns_cut_on_beat_near_audible_end() {
     let grid = BeatGrid {
         beats_per_bar: 4,

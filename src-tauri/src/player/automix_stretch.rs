@@ -11,12 +11,15 @@
 //!    归一化互相关搜索与上一块自然延续最相似的输入片段（粗搜 + 局部细搜）；
 //! 3. 首块前半段直通、之后双窗权重和恒为 1，避免开头淡入；尾部做 10 ms 余弦收尾。
 //!
-//! 当前包含离线整段实现与固定倍率的流式 `Decoder` 适配器（按输出窗口逐块合成、
-//! 按需读取内部解码器、支持输出时间轴 seek）；尚未接入 AutoMix 控制器/播放主链，
-//! 实时接入还需要规划器倍率决策、动态倍率切换与播放器时间轴映射。
+//! 当前包含离线整段实现、固定/播放前设定倍率的流式 `Decoder` 适配器（按输出窗口逐块合成、
+//! 按需读取内部解码器、支持输出时间轴 seek）与锁调倍率规划纯函数；规划器已输出
+//! `next_track_speed` 决策，尚未接入 AutoMix 控制器/播放主链，实时接入还需要
+//! 播放器时间轴映射及过渡后恢复策略。
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use kira::sound::streaming::Decoder as KiraDecoder;
 use kira::Frame;
@@ -46,6 +49,8 @@ pub(crate) enum TimeStretchError {
     InvalidSpeed,
     /// 输入短于一个 WSOLA 窗，无法执行非原速拉伸（原速直通不受影响）。
     BufferTooShort,
+    /// 解码器已首次读取/seek，播放前倍率窗口已关闭。
+    SpeedLocked,
 }
 
 /// 给定输入帧数与速度倍率，计算锁调拉伸后的输出帧数（四舍五入，至少 1 帧）。
@@ -260,16 +265,62 @@ pub(crate) fn wsola_stretch_stereo(
     Ok(output)
 }
 
-/// 固定倍率流式 WSOLA 解码器：包装任意 Kira `Decoder`，在输出时间轴上逐块合成。
+/// 流式 WSOLA 解码器的播放前倍率控制句柄。
+///
+/// Kira 会在首次 `play` 时读取 `num_frames()` 并 `seek` 起始位置，之后缓存输出长度；
+/// 因此在真正开始读取/解码前，调用方可以先通过该句柄设定锁调倍率，再交给 Kira 起播。
+/// 一旦解码器开始读取（首次 `seek`/`decode`），倍率固定，后续修改会返回错误。
+#[derive(Debug, Clone)]
+pub(crate) struct StretchSpeedControl {
+    speed_bits: Arc<AtomicU64>,
+    locked: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl StretchSpeedControl {
+    pub(crate) fn new(speed: f64) -> Result<Self, TimeStretchError> {
+        let control = Self {
+            speed_bits: Arc::new(AtomicU64::new(1.0_f64.to_bits())),
+            locked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        control.set_speed(speed)?;
+        Ok(control)
+    }
+
+    /// 播放前设置倍率；非法倍率或已锁定返回错误且保持原值。
+    pub(crate) fn set_speed(&self, speed: f64) -> Result<(), TimeStretchError> {
+        if !speed.is_finite() || !(MIN_STRETCH_SPEED..=MAX_STRETCH_SPEED).contains(&speed) {
+            return Err(TimeStretchError::InvalidSpeed);
+        }
+        if self.locked.load(Ordering::Acquire) {
+            return Err(TimeStretchError::SpeedLocked);
+        }
+        self.speed_bits.store(speed.to_bits(), Ordering::Release);
+        Ok(())
+    }
+
+    pub(crate) fn speed(&self) -> f64 {
+        f64::from_bits(self.speed_bits.load(Ordering::Acquire))
+    }
+
+    fn lock(&self) {
+        self.locked.store(true, Ordering::Release);
+    }
+}
+
+/// 固定/播放前设定倍率的流式 WSOLA 解码器：包装任意 Kira `Decoder`，在输出时间轴上逐块合成。
 ///
 /// - `num_frames()` / 进度 / `seek(index)` 均按拉伸后的输出时间轴；输出帧数由
 ///   `stretched_frame_count(inner.num_frames(), speed)` 决定；
 /// - 内部只保留当前块前后少量输入帧，按需调用 `inner.decode()`，不会把整首曲目读入内存；
-/// - 支持 `seek` 后从最近的内部输入位置继续；`speed = 1.0` 时直接透传内部解码器。
+/// - 支持 `seek` 后从最近的内部输入位置继续；`speed = 1.0` 时直接透传内部解码器；
+/// - 通过 `StretchSpeedControl` 可在首次 `seek`/`decode` 前改变倍率，之后倍率锁定。
 pub(crate) struct WsolaStreamDecoder<D> {
     inner: D,
     sample_rate: u32,
+    speed_control: StretchSpeedControl,
+    /// 首次 seek/decode 时从控制句柄快照并锁定的倍率。
     speed: f64,
+    locked: bool,
     total_input_frames: usize,
     output_len: usize,
     window: usize,
@@ -326,10 +377,13 @@ impl<D: KiraDecoder> WsolaStreamDecoder<D> {
         let tail_hold_len = ((sample_rate as f64 * TAIL_FADE_SECS).round() as usize)
             .min(hop)
             .min(output_len);
+        let speed_control = StretchSpeedControl::new(speed)?;
         Ok(Self {
             inner,
             sample_rate,
+            speed_control,
             speed,
+            locked: false,
             total_input_frames,
             output_len,
             window,
@@ -350,6 +404,55 @@ impl<D: KiraDecoder> WsolaStreamDecoder<D> {
             ready: VecDeque::new(),
             finished: false,
         })
+    }
+
+    /// 播放前倍率控制句柄：首次 seek/decode 前可设定锁调倍率。
+    pub(crate) fn speed_control(&self) -> StretchSpeedControl {
+        self.speed_control.clone()
+    }
+
+    /// 当前生效倍率（未锁定时读取控制句柄，锁定后固定不变）。
+    pub(crate) fn speed(&self) -> f64 {
+        if self.locked {
+            self.speed
+        } else {
+            self.speed_control.speed()
+        }
+    }
+
+    fn resolved_speed(&self) -> f64 {
+        let speed = if self.locked {
+            self.speed
+        } else {
+            self.speed_control.speed()
+        };
+        // 极短输入无法做非原速拉伸：按原速直通处理，与构造期 BufferTooShort 规则保持一致。
+        if (speed - 1.0).abs() > 1e-9
+            && self.total_input_frames > 0
+            && self.total_input_frames < self.window
+        {
+            1.0
+        } else {
+            speed
+        }
+    }
+
+    fn lock_speed(&mut self) {
+        if self.locked {
+            return;
+        }
+        let speed = self.resolved_speed();
+        self.speed = speed;
+        self.output_len = if (speed - 1.0).abs() <= 1e-9 {
+            self.total_input_frames
+        } else {
+            stretched_frame_count(self.total_input_frames, speed)
+        };
+        self.tail_hold_len = ((self.sample_rate as f64 * TAIL_FADE_SECS).round() as usize)
+            .min(self.hop)
+            .min(self.output_len);
+        self.locked = true;
+        self.speed_control.lock();
     }
 
     fn unity_speed(&self) -> bool {
@@ -569,10 +672,19 @@ impl<D: KiraDecoder> KiraDecoder for WsolaStreamDecoder<D> {
     }
 
     fn num_frames(&self) -> usize {
-        self.output_len
+        if self.locked {
+            return self.output_len;
+        }
+        let speed = self.resolved_speed();
+        if (speed - 1.0).abs() <= 1e-9 {
+            self.total_input_frames
+        } else {
+            stretched_frame_count(self.total_input_frames, speed)
+        }
     }
 
     fn decode(&mut self) -> Result<Vec<Frame>, Self::Error> {
+        self.lock_speed();
         if self.unity_speed() {
             return self.inner.decode();
         }
@@ -590,6 +702,7 @@ impl<D: KiraDecoder> KiraDecoder for WsolaStreamDecoder<D> {
     }
 
     fn seek(&mut self, index: usize) -> Result<usize, Self::Error> {
+        self.lock_speed();
         if self.unity_speed() {
             return self.inner.seek(index);
         }
@@ -628,7 +741,8 @@ impl<D: KiraDecoder> KiraDecoder for WsolaStreamDecoder<D> {
 /// 播放速度倍率（B 变为 A 的速度族；>1 加速、<1 减速），速度保持在 `1 ± max_deviation` 内；
 /// 八度/半速关系（如 80 与 160）返回 `Some(1.0)`，不通过变速硬拉八度。
 ///
-/// 该函数为阶段 2 规划器/解码器接入准备的纯函数：本阶段尚未改变实际播放速度。
+/// 当前由规划器写入 `TransitionPlan.next_track_speed` 并用于日志/诊断；
+/// 实际播放倍率接入仍待播放器时间轴映射启用。
 pub(crate) fn locked_tempo_sync_speed(a_bpm: f64, b_bpm: f64, max_deviation: f64) -> Option<f64> {
     if !a_bpm.is_finite()
         || !b_bpm.is_finite()
@@ -1139,6 +1253,46 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn streaming_decoder_speed_control_applies_before_start_and_locks_after() {
+        let input = stereo_sines(440.0, 660.0, 0.6, RATE);
+        let offline = wsola_stretch_stereo(&input, RATE, 1.03).expect("offline");
+        let mut decoder =
+            WsolaStreamDecoder::new(MemoryDecoder::new(RATE, input, 512), 1.0).expect("decoder");
+        let control = decoder.speed_control();
+        // 播放前（Kira 首次 num_frames/seek 之前）可设定倍率，输出长度与离线一致。
+        control.set_speed(1.03).expect("set speed before start");
+        assert_eq!(decoder.speed(), 1.03);
+        assert_eq!(decoder.num_frames(), offline.len());
+        let streamed = drain_stream(&mut decoder, 10_000);
+        assert_eq!(streamed, offline);
+        // 首次读取后倍率锁定，再次修改返回错误且不生效。
+        assert!(matches!(
+            control.set_speed(0.97),
+            Err(TimeStretchError::SpeedLocked)
+        ));
+        assert_eq!(decoder.speed(), 1.03);
+        assert!(matches!(
+            control.set_speed(f64::NAN),
+            Err(TimeStretchError::InvalidSpeed)
+        ));
+
+        // 原速构造后未读取前仍可改变倍率，seek/输出时间轴随之切换。
+        let input = stereo_sines(330.0, 550.0, 0.5, RATE);
+        let slowed_offline = wsola_stretch_stereo(&input, RATE, 0.97).expect("offline 0.97");
+        let mut decoder =
+            WsolaStreamDecoder::new(MemoryDecoder::new(RATE, input, 333), 1.0).expect("decoder");
+        let control = decoder.speed_control();
+        control.set_speed(0.97).expect("slow before start");
+        let target = RATE as usize / 3;
+        let actual = decoder.seek(target).expect("seek after speed change");
+        assert!(actual <= target);
+        let rest = drain_stream(&mut decoder, 10_000);
+        assert_eq!(rest.len(), slowed_offline.len() - actual);
+        assert_eq!(decoder.seek(0).expect("rewind"), 0);
+        assert_eq!(drain_stream(&mut decoder, 10_000), slowed_offline);
     }
 
     #[test]

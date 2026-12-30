@@ -319,8 +319,12 @@ fn log_transition_plan(
     let key_compat = harmonic_compatibility
         .map(|score| format!("{score:.2}"))
         .unwrap_or_else(|| "n/a".to_string());
+    let sync_speed = plan
+        .next_track_speed
+        .map(|speed| format!("{speed:.4}"))
+        .unwrap_or_else(|| "1.0000".to_string());
     info!(
-        "AutoMix plan{}: requested={} exec={} direction={} shape={} overlap={:.2}s min={:.2}s B entry={:.2}s align=({}) A_bpm={} B_bpm={} key_compat={}",
+        "AutoMix plan{}: requested={} exec={} direction={} shape={} overlap={:.2}s min={:.2}s B entry={:.2}s B_speed={} align=({}) A_bpm={} B_bpm={} key_compat={}",
         fallback,
         requested_mode.as_str(),
         plan.mode.as_str(),
@@ -329,6 +333,7 @@ fn log_transition_plan(
         plan.overlap_target,
         plan.min_overlap,
         plan.start_offset_b,
+        sync_speed,
         alignment,
         a_bpm,
         b_bpm,

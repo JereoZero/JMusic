@@ -3,6 +3,7 @@
 use super::super::automix_analysis::{tempo_compatible_overlap_secs, BeatGrid, TrackAnalysis};
 use super::super::automix_key::{key_compatibility, HARMONIC_CLASH_THRESHOLD};
 use super::super::automix_scoring::{long_blend_preferred, select_entry_cue, PlanningSignals};
+use super::super::automix_stretch::{locked_tempo_sync_speed, MAX_LOCKED_TEMPO_SYNC_DEVIATION};
 use super::dsp::*;
 use super::select_wait_grid;
 use super::spec::*;
@@ -21,6 +22,10 @@ pub(crate) struct TransitionPlan {
     pub(crate) min_overlap: f64,
     /// 下一首起播前 seek 到的位置（秒，0 表示从曲目开头播放）。
     pub(crate) start_offset_b: f64,
+    /// 锁调节拍对齐时下一首应采用的固定播放倍率（±6% 门限内；None 表示原速）。
+    /// 阶段 2 仅做规划决策与日志/诊断输出，实际播放接入由后续控制器时间轴映射启用；
+    /// 当前以 A 原速为基准计算，接入连续拉伸链时需再乘以 A 当前播放倍率。
+    pub(crate) next_track_speed: Option<f64>,
     /// 曲尾/曲首响度材料；缺失时跳过响度匹配。
     pub(crate) loudness: Option<TransitionLoudness>,
     /// 当前曲文件末尾的静音时长（秒）；过渡终点按可听曲尾提前同样时长。
@@ -44,6 +49,7 @@ impl TransitionPlan {
             overlap_target: spec.overlap_target,
             min_overlap: spec.min_overlap,
             start_offset_b,
+            next_track_speed: None,
             loudness,
             trailing_silence,
             fallback_reason: None,
@@ -78,6 +84,7 @@ impl TransitionPlan {
             overlap_target: CUT_BEAT_OVERLAP_SECS,
             min_overlap: MIN_CUT_OVERLAP_SECS,
             start_offset_b,
+            next_track_speed: None,
             loudness,
             trailing_silence,
             fallback_reason: Some(reason),
@@ -714,6 +721,8 @@ pub(crate) fn plan_mode_transition(
         }
     }
 
+    plan.next_track_speed = next_track_speed_for_wait(wait_beat.as_ref(), next_bpm);
+
     PlannedModeTransition {
         plan,
         wait_beat,
@@ -723,6 +732,20 @@ pub(crate) fn plan_mode_transition(
         next_bpm,
         harmonic_compatibility,
     }
+}
+
+/// 根据最终确定的拍点等待方式推导下一首锁调倍率：
+/// 只有拍点/乐句/长融类等功率叠合使用锁调对齐；曲尾直切/短扫切/顺序交接保持原速。
+fn next_track_speed_for_wait(wait_beat: Option<&BeatWait>, next_bpm: Option<f64>) -> Option<f64> {
+    let a_bpm = match wait_beat? {
+        BeatWait::Beat { grid, .. }
+        | BeatWait::Phrase { grid, .. }
+        | BeatWait::LongBlend { grid } => grid.bpm,
+        BeatWait::CutBeat(_) | BeatWait::CutSweep(_) => return None,
+    };
+    let b_bpm = next_bpm?;
+    locked_tempo_sync_speed(a_bpm, b_bpm, MAX_LOCKED_TEMPO_SYNC_DEVIATION)
+        .filter(|speed| (speed - 1.0).abs() > 1e-6)
 }
 
 /// 离线评测/诊断可见的模式规划摘要；与控制器执行路径共享 `plan_mode_transition`。
@@ -736,6 +759,8 @@ pub(crate) struct ModePlanSummary {
     pub(crate) overlap_secs: f64,
     pub(crate) min_overlap_secs: f64,
     pub(crate) start_offset_b: f64,
+    /// 锁调节拍对齐时下一首的规划倍率（None 表示原速/不适用）。
+    pub(crate) next_track_speed: Option<f64>,
     pub(crate) fallback_reason: Option<&'static str>,
     pub(crate) filter_tuning: Option<FilterTuning>,
     /// 两首曲目调性均可靠时的和声兼容分；未知/低置信度时为 None。
@@ -772,6 +797,7 @@ pub(crate) fn plan_mode_summary(
         overlap_secs: planned.plan.overlap_target,
         min_overlap_secs: planned.plan.min_overlap,
         start_offset_b: planned.plan.start_offset_b,
+        next_track_speed: planned.plan.next_track_speed,
         fallback_reason: planned.plan.fallback_reason,
         filter_tuning: planned.filter_tuning,
         harmonic_compatibility: planned.harmonic_compatibility,
