@@ -528,6 +528,34 @@ impl Database {
         Ok(paths)
     }
 
+    /// 从给定路径中筛出「不支持格式」占位歌曲（`artist/album` 为固定占位文案）。
+    ///
+    /// 与 `is_placeholder` 列不同：这里只识别无法播放的不支持格式占位，
+    /// 可播放但元数据提取失败（`Unknown Artist / Unknown Album`、`is_placeholder=true`）
+    /// 的歌曲不会被返回，仍允许走封面回退。
+    pub async fn get_unsupported_placeholder_paths_in(
+        &self,
+        paths: &[String],
+    ) -> Result<std::collections::HashSet<String>, DatabaseError> {
+        if paths.is_empty() {
+            return Ok(std::collections::HashSet::new());
+        }
+        // SQLite 默认参数上限 999，调用方批量上限 100，这里再为占位文案留 2 个参数。
+        let placeholders = vec!["?"; paths.len()].join(",");
+        let sql = format!(
+            "SELECT path FROM songs WHERE path IN ({placeholders}) AND artist = ? AND album = ?"
+        );
+        let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql));
+        for path in paths {
+            query = query.bind(path);
+        }
+        query = query
+            .bind(crate::constants::UNSUPPORTED_PLACEHOLDER_ARTIST)
+            .bind(crate::constants::UNSUPPORTED_PLACEHOLDER_ALBUM);
+        let rows = query.fetch_all(&self.pool).await?;
+        Ok(rows.into_iter().collect())
+    }
+
     /// 获取库中**全部**歌曲路径。
     ///
     /// 与 [`Self::get_all_song_mtimes`] 的区别：那个带 `WHERE file_mtime IS NOT NULL`
@@ -648,6 +676,48 @@ mod tests {
         assert_eq!(songs[0].album_artist, None);
         assert_eq!(songs[0].track_number, None);
         assert_eq!(db.get_song_cover("/music/a.mka").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn test_get_unsupported_placeholder_paths_in_excludes_usable_metadata_failure() {
+        let (db, _tmp) = setup_db().await;
+
+        let mut unsupported = make_song("/music/broken.mflac", "broken [QQ音乐无损加密]");
+        unsupported.artist = crate::constants::UNSUPPORTED_PLACEHOLDER_ARTIST.to_string();
+        unsupported.album = crate::constants::UNSUPPORTED_PLACEHOLDER_ALBUM.to_string();
+        unsupported.is_placeholder = true;
+
+        // 可播放但元数据提取失败：同样是 is_placeholder，但文案不是不支持格式占位，
+        // 必须保留在封面回退范围内。
+        let mut metadata_failure = make_song("/music/tagless.mp3", "tagless");
+        metadata_failure.artist = "Unknown Artist".to_string();
+        metadata_failure.album = "Unknown Album".to_string();
+        metadata_failure.is_placeholder = true;
+
+        let normal = make_song("/music/normal.mp3", "normal");
+        db.upsert_songs(&[unsupported, metadata_failure, normal])
+            .await
+            .unwrap();
+
+        let paths = vec![
+            "/music/broken.mflac".to_string(),
+            "/music/tagless.mp3".to_string(),
+            "/music/normal.mp3".to_string(),
+            "/music/not-in-db.mp3".to_string(),
+        ];
+        let filtered = db
+            .get_unsupported_placeholder_paths_in(&paths)
+            .await
+            .unwrap();
+        assert_eq!(
+            filtered,
+            std::collections::HashSet::from(["/music/broken.mflac".to_string()])
+        );
+        assert!(db
+            .get_unsupported_placeholder_paths_in(&[])
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]

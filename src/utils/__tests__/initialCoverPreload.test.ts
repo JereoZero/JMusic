@@ -96,6 +96,28 @@ describe('preloadColdRevealCovers', () => {
     ])
   })
 
+  it('不支持格式占位不参与冷启动预热，可播但标签失败歌曲仍保留', async () => {
+    const placeholder: Song = {
+      ...song('p1', '不支持的格式'),
+      artist: '无法播放',
+    }
+    const tagless: Song = {
+      ...song('u1', 'Unknown Album'),
+      artist: 'Unknown Artist',
+    }
+    const normal = song('a1', 'Album A')
+
+    await preloadColdRevealCovers([normal, placeholder, tagless], new Set())
+
+    expect(syncAlbumCoverPaths).toHaveBeenCalledWith([normal, tagless], new Set())
+    const prefetchedPaths = prefetchAlbumCovers.mock.calls.flatMap(
+      ([targets]) => targets.map((t: { path: string }) => t.path) as string[]
+    )
+    expect(prefetchedPaths).not.toContain(placeholder.path)
+    expect(prefetchedPaths).toContain(tagless.path)
+    expect(prefetchedPaths).toContain(normal.path)
+  })
+
   it('空曲库不触发预热，预取失败也不阻塞首屏显示', async () => {
     await preloadColdRevealCovers([], new Set())
     expect(syncAlbumCoverPaths).not.toHaveBeenCalled()

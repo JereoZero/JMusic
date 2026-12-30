@@ -87,6 +87,17 @@ export const CoverArt = memo(function CoverArt({
   )
 })
 
+/**
+ * 左侧封面栏共用兜底：网格 / 启动预热已缓存同一路径的 512px 或 112px 封面时先直接显示，
+ * 避免 256px rail 缩略图首次生成或快速拖动切换可见窗口时闪成占位图标。
+ * 只读缓存、不发起额外请求，两档都没有时仍由调用方显示占位图标。
+ */
+function useCachedRailPreviewCover(path: string | undefined): string | null {
+  const { cover: xlargeCover } = useSongCover(path, 'xlarge', false)
+  const { cover: smallCover } = useSongCover(path, 'small', false)
+  return xlargeCover ?? smallCover ?? null
+}
+
 /** 二级菜单（左侧封面栏）：专辑方图；外层容器决定小 / 大尺寸，选中时只在封面边缘加主色描边 */
 export const RailAlbumCover = memo(function RailAlbumCover({
   album,
@@ -95,11 +106,10 @@ export const RailAlbumCover = memo(function RailAlbumCover({
   album: Album
   active: boolean
 }) {
-  const { cover } = useSongCover(
-    resolveAlbumCoverPath(album.key, album.coverSong.path),
-    'rail',
-    true
-  )
+  const coverPath = resolveAlbumCoverPath(album.key, album.coverSong.path)
+  const { cover } = useSongCover(coverPath, 'rail', true)
+  const previewCover = useCachedRailPreviewCover(coverPath)
+  const displayCover = cover ?? previewCover
   return (
     <span
       data-cover-visual=""
@@ -109,9 +119,9 @@ export const RailAlbumCover = memo(function RailAlbumCover({
       )}
       style={active ? { boxShadow: '0 0 0 2px var(--primary-color, #fff)' } : undefined}
     >
-      {cover ? (
+      {displayCover ? (
         <img
-          src={coverDataUrl(cover) ?? undefined}
+          src={coverDataUrl(displayCover) ?? undefined}
           alt=""
           decoding="async"
           className="h-full w-full object-cover"
@@ -140,14 +150,17 @@ export const RailArtistCover = memo(function RailArtistCover({
   active: boolean
 }) {
   const hasCustomCover = Boolean(customCoverSongPath)
-  const { cover } = useSongCover(
-    resolveAlbumCoverPath(albumKeyOfSong(artist.coverSong), artist.coverSong.path),
-    'rail',
-    true
-  )
+  const coverPath = resolveAlbumCoverPath(albumKeyOfSong(artist.coverSong), artist.coverSong.path)
+  const { cover } = useSongCover(coverPath, 'rail', true)
+  const previewCover = useCachedRailPreviewCover(coverPath)
   const { cover: customCover } = useSongCover(customCoverSongPath, 'rail', hasCustomCover)
+  const customPreviewCover = useCachedRailPreviewCover(
+    hasCustomCover ? customCoverSongPath : undefined
+  )
   const { avatar } = useArtistAvatar(artist.name, !hasCustomCover)
-  const image = hasCustomCover ? (customCover ?? cover) : (avatar ?? cover)
+  const image = hasCustomCover
+    ? (customCover ?? customPreviewCover ?? cover ?? previewCover)
+    : (avatar ?? cover ?? previewCover)
   return (
     <span
       data-cover-visual=""
