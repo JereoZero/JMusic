@@ -101,15 +101,9 @@ export const AUTOMIX_EN_TEXT: Record<string, string> = {
   '保存 AutoMix 设置': 'Save AutoMix settings',
   '修改 AutoMix 设置': 'Change AutoMix setting',
   'AutoMix 过渡切歌': 'AutoMix transition',
-  制作人模式: 'Producer mode',
-  '仅随机热播生效：按当前曲 BPM 与和声兼容挑选下一首，节奏匹配优先于热度；其他播放模式保持不变。':
-    'Works only in Hot Shuffle: picks the next song by the current track’s BPM and harmonic compatibility, with tempo match ranked above popularity; other play modes stay unchanged.',
-  '随机热播：按 BPM 与和声选下一首': 'Hot Shuffle: pick the next song by BPM and key',
-  '当前不是随机热播，切到随机热播后生效': 'Not in Hot Shuffle; switch to Hot Shuffle to activate',
+  '制作人模式（beta）': 'Producer mode (beta)',
   修改制作人模式: 'Change producer mode',
   制作人模式已开启: 'Producer mode enabled',
   制作人模式已关闭: 'Producer mode disabled',
   切换制作人模式失败: 'Failed to toggle producer mode',
-  保存制作人模式失败: 'Failed to save producer mode',
-  保存制作人模式: 'Save producer mode',
 }

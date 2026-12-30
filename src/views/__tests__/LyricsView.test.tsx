@@ -41,6 +41,8 @@ const { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerSto
       isPlaying: true,
       seek: vi.fn(),
       togglePlay: mockTogglePlay,
+      producerMode: false,
+      setProducerMode: vi.fn(),
     }
     return { mockSong, mockTogglePlay, mockLyricsState, mockCoverState, mockPlayerStoreState }
   })

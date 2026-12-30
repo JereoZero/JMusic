@@ -3,21 +3,16 @@ import { render, screen, fireEvent, waitFor } from '../../../test/utils'
 import { IS_PRO_EDITION } from '../../../config/edition'
 import AutoMixSettingsCard from '@automix-settings'
 
-const { mockToast, mockSetAutoMixMode, mockSetProducerMode, mockGetPlaybackSettings } = vi.hoisted(
-  () => ({
-    mockToast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-    mockSetAutoMixMode: vi.fn(),
-    mockSetProducerMode: vi.fn(),
-    mockGetPlaybackSettings: vi.fn(),
-  })
-)
+const { mockToast, mockSetAutoMixMode, mockGetPlaybackSettings } = vi.hoisted(() => ({
+  mockToast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  mockSetAutoMixMode: vi.fn(),
+  mockGetPlaybackSettings: vi.fn(),
+}))
 
 vi.mock('sonner', () => ({ toast: mockToast }))
 vi.mock('../../../api/modules/automix', () => ({ setAutoMixMode: mockSetAutoMixMode }))
 vi.mock('../../../api/modules', () => ({
   getPlaybackSettings: mockGetPlaybackSettings,
-  setProducerMode: mockSetProducerMode,
-  prepareNextSong: vi.fn().mockResolvedValue(true),
 }))
 
 import { usePlayerStore } from '../../../stores/playerStore'
@@ -26,14 +21,12 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSetAutoMixMode.mockResolvedValue(undefined)
-    mockSetProducerMode.mockResolvedValue(undefined)
-    usePlayerStore.setState({ automixMode: 'smooth', producerMode: false, isPlaying: false })
+    usePlayerStore.setState({ automixMode: 'smooth' })
     mockGetPlaybackSettings.mockImplementation(async () => ({
       gapless: true,
       replay_gain_mode: 'off',
       output_device: null,
       automix_mode: usePlayerStore.getState().automixMode,
-      producer_mode: usePlayerStore.getState().producerMode,
     }))
   })
 
@@ -225,48 +218,7 @@ describe('AutoMix 设置卡片（edition 隔离）', () => {
     const button = screen.getByRole('button', { name: '淡出/叠合' })
     rerender(<AutoMixSettingsCard primaryColor="#ff8800" disabled />)
     expect(button).toBeDisabled()
-  })
-
-  it('Pro 版制作人模式开关独立于 AutoMix 档位，可持久化开关并同步 store', async () => {
-    if (!IS_PRO_EDITION) return
-    usePlayerStore.setState({ automixMode: 'off' })
-    render(<AutoMixSettingsCard primaryColor="#ff8800" />)
-    const toggle = screen.getByRole('switch', { name: '制作人模式' })
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-    expect(
-      screen.getByText(/仅随机热播生效：按当前曲 BPM 与和声兼容挑选下一首/)
-    ).toBeInTheDocument()
-
-    fireEvent.click(toggle)
-    await waitFor(() => expect(mockSetProducerMode).toHaveBeenCalledWith(true))
-    await waitFor(() => expect(usePlayerStore.getState().producerMode).toBe(true))
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
-    expect(usePlayerStore.getState().automixMode).toBe('off')
-    expect(mockToast.success).toHaveBeenCalledWith('制作人模式已开启')
-
-    fireEvent.click(toggle)
-    await waitFor(() => expect(mockSetProducerMode).toHaveBeenCalledWith(false))
-    await waitFor(() => expect(usePlayerStore.getState().producerMode).toBe(false))
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-    expect(mockToast.success).toHaveBeenCalledWith('制作人模式已关闭')
-  })
-
-  it('Pro 版制作人模式保存失败时保持原状态并只弹一条错误提示', async () => {
-    if (!IS_PRO_EDITION) return
-    mockSetProducerMode.mockRejectedValueOnce(new Error('写入失败'))
-    render(<AutoMixSettingsCard primaryColor="#ff8800" />)
-    const toggle = screen.getByRole('switch', { name: '制作人模式' })
-
-    fireEvent.click(toggle)
-    await waitFor(() => expect(mockToast.error).toHaveBeenCalledTimes(1))
-    expect(mockToast.error.mock.calls[0][0]).toContain('写入失败')
-    expect(usePlayerStore.getState().producerMode).toBe(false)
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-  })
-
-  it('Pro 版制作人模式开关在禁用时不可点击', () => {
-    if (!IS_PRO_EDITION) return
-    render(<AutoMixSettingsCard primaryColor="#ff8800" disabled />)
-    expect(screen.getByRole('switch', { name: '制作人模式' })).toBeDisabled()
+    fireEvent.click(button)
+    expect(mockSetAutoMixMode).not.toHaveBeenCalled()
   })
 })
