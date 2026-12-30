@@ -336,9 +336,10 @@ npm run check:pro     # Pro 版：typecheck + 测试（在 check 后运行，或
 npm run check:aura    # Aura 版：typecheck + 测试
 npm run check:both    # 标准 + Pro 双版完整检查，共享 lint/format 只跑一次
 npm run check:frontend # 标准 / Pro / Aura 三版前端完整检查
+npm run check:arch    # 前端生产代码运行时循环依赖检查
 npm run check:rust    # Rust fmt / clippy / 测试
 npm run gen:types     # 从 Rust 重新生成 TypeScript 类型
-npm run check:all     # 三版前端 + 工作流 + Rust 全量检查
+npm run check:all     # 三版前端 + 架构边界 + 工作流 + Rust 全量检查
 ```
 
 ## 📝 版本历史

@@ -299,9 +299,10 @@ npm run check:pro     # Pro: typecheck + tests (run after check, or use check:bo
 npm run check:aura    # Aura: typecheck + tests
 npm run check:both    # Standard + Pro; shared lint/format checks run once
 npm run check:frontend # Full frontend checks for standard / Pro / Aura
+npm run check:arch    # Runtime circular-dependency check for production frontend code
 npm run check:rust    # Rust fmt / clippy / tests
 npm run gen:types     # Regenerate TypeScript types from Rust
-npm run check:all     # All three frontend editions + workflow + Rust checks
+npm run check:all     # All three frontend editions + architecture + workflow + Rust checks
 ```
 
 ## 🛠️ Built With
