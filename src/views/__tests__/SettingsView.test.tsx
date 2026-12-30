@@ -409,7 +409,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       screen.getByRole('button', { name: '视听' }).querySelector('[data-update-badge]')
     ).toBeNull()
     expect(document.querySelector('[data-update-badge]')?.closest('button')).toBe(generalTab)
-    expect(screen.getByRole('button', { name: '复制该段提示词给AI' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制给 AI 更新' })).toBeInTheDocument()
   })
 
   it('原「介绍」内容并入通用页最底部，Pro 显示调试标签；Agent 临时停用且标准版隐藏调试入口', async () => {

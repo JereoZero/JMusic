@@ -1,7 +1,6 @@
 import {
   CheckCircle,
   Copy,
-  ExternalLink,
   FileText,
   FolderOpen,
   Info,
@@ -83,16 +82,17 @@ export default function SettingsAboutSection({
   const handleCopyUpdatePrompt = async () => {
     const ok = await copyTextToClipboard(UPDATE_PROMPT)
     if (ok) {
-      toast.success('已复制该段提示词，请粘贴给 AI')
+      toast.success('已复制更新指令，请粘贴给 AI')
     } else {
       toast.error('复制失败')
     }
   }
-  const handleOpenRepository = async () => {
-    try {
-      await api.openExternalUrl(APP_CONFIG.repository)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '无法打开浏览器')
+  const handleCopyRepository = async () => {
+    const ok = await copyTextToClipboard(APP_CONFIG.repository)
+    if (ok) {
+      toast.success('已复制项目地址，请粘贴到浏览器打开')
+    } else {
+      toast.error('复制失败')
     }
   }
   return (
@@ -118,33 +118,50 @@ export default function SettingsAboutSection({
               <span className="text-white">Rust + Tauri 2 + React 19</span>
             </div>
 
-            {/* 项目地址 */}
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => void handleOpenRepository()}
-                className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm"
-              >
-                <GithubMark size={16} />
-                <span>GitHub 项目主页</span>
-                <ExternalLink size={12} />
-              </button>
+            {/* 项目地址：只复制，由用户自行在浏览器打开 */}
+            <div className="pt-2 space-y-2" data-testid="repository-section">
+              <div className="flex items-center gap-2 text-xs text-zinc-500">
+                <GithubMark size={14} />
+                <span>GitHub 项目地址</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-zinc-300 break-all">{APP_CONFIG.repository}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyRepository()}
+                  className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-xs"
+                >
+                  <Copy size={14} />
+                  复制项目地址
+                </button>
+              </div>
             </div>
 
-            {/* AI 安装 / 更新提示词（始终可用，不依赖更新检查是否成功） */}
-            <div
-              className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
-              data-testid="ai-install-section"
-            >
-              <p className="text-xs leading-relaxed text-zinc-500">
-                复制该段提示词给 AI：AI
-                会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。
-              </p>
+            <p className="text-zinc-600 pt-2">
+              本地音乐播放器，支持歌词、mini 模式与 AI 白名单控制。
+            </p>
+          </div>
+        </div>
+      </SettingCard>
+
+      {/* 软件更新 */}
+      <SettingCard>
+        <div className="p-6" data-testid="software-update-card">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className={sectionTitleClass}>
+              <RefreshCw size={20} className="text-orange-400" />
+              软件更新
+            </h3>
+            <span className="text-xs text-zinc-500">当前版本 v{APP_CONFIG.version}</span>
+          </div>
+          <div className="mt-4 space-y-3 text-sm">
+            <p className="text-zinc-300">让 AI 检查最新版本并帮你更新</p>
+            <div data-testid="ai-install-section">
               <button
                 type="button"
                 onClick={() => void handleCopyUpdatePrompt()}
                 className={cn(
-                  'm3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold'
+                  'm3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-5 h-11 rounded-full text-sm font-semibold'
                 )}
                 style={{
                   backgroundColor: primaryColor,
@@ -152,27 +169,38 @@ export default function SettingsAboutSection({
                 }}
               >
                 <Copy size={16} />
-                复制该段提示词给AI
+                复制给 AI 更新
               </button>
             </div>
+            <p className="text-xs leading-relaxed text-zinc-500">
+              复制后粘贴给
+              AI：它会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。
+            </p>
 
-            {/* 检查更新 */}
-            <div className="pt-1" data-testid="update-section">
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/10 pt-3"
+              data-testid="update-section"
+            >
               {!updateInfo ? (
-                <button
-                  onClick={() => checkUpdate(true)}
-                  disabled={isChecking}
-                  className={cn(
-                    'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm',
-                    'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
+                <>
+                  <button
+                    onClick={() => checkUpdate(true)}
+                    disabled={isChecking}
+                    className={cn(
+                      'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full text-sm',
+                      'bg-white/[0.06] hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-50'
+                    )}
+                  >
+                    <RefreshCw size={15} className={cn(isChecking && 'animate-spin')} />
+                    {isChecking ? '检查中...' : '检查更新'}
+                  </button>
+                  {!isChecking && !updateError && (
+                    <span className="text-xs text-zinc-600">也可以点这里联网检查版本</span>
                   )}
-                >
-                  <RefreshCw size={16} className={cn(isChecking && 'animate-spin')} />
-                  {isChecking ? '检查中...' : '检查更新'}
-                </button>
+                </>
               ) : updateInfo.hasUpdate ? (
                 <div
-                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm"
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm"
                   data-testid="update-available"
                 >
                   <Sparkles size={16} className="text-yellow-400" />
@@ -197,21 +225,19 @@ export default function SettingsAboutSection({
                   <button
                     onClick={() => checkUpdate(true)}
                     disabled={isChecking}
-                    className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-1 rounded-full h-7 px-2.5 text-xs text-zinc-600 hover:text-zinc-300 ml-2 disabled:opacity-50"
+                    className="m3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-1 rounded-full h-8 px-3 text-xs text-zinc-500 hover:text-zinc-200 bg-white/[0.04] disabled:opacity-50"
                   >
                     <RefreshCw size={12} className={cn(isChecking && 'animate-spin')} />
                     {isChecking ? '检查中...' : '重新检查'}
                   </button>
                 </div>
               )}
-              {updateError && (
-                <p className="text-xs text-red-400 mt-1">检查更新失败：{updateError}</p>
-              )}
             </div>
-
-            <p className="text-zinc-600 pt-2">
-              本地音乐播放器，支持歌词、mini 模式与 AI 白名单控制。
-            </p>
+            {updateError && (
+              <p className="text-xs text-zinc-500" data-testid="update-error-hint">
+                暂时无法联网检查更新，可直接用上面的 AI 更新。
+              </p>
+            )}
           </div>
         </div>
       </SettingCard>

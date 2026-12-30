@@ -348,6 +348,19 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   版本: 'Version',
   技术栈: 'Tech stack',
   'GitHub 项目主页': 'GitHub repository',
+  'GitHub 项目地址': 'GitHub repository',
+  复制项目地址: 'Copy repository URL',
+  '已复制项目地址，请粘贴到浏览器打开':
+    'Repository URL copied. Paste it into your browser to open.',
+  软件更新: 'Software update',
+  '让 AI 检查最新版本并帮你更新': 'Let AI check for the latest version and update for you',
+  '复制给 AI 更新': 'Copy for AI to update',
+  '已复制更新指令，请粘贴给 AI': 'Update instructions copied. Paste them to your AI.',
+  '复制后粘贴给 AI：它会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。':
+    'Paste the copied text to your AI: it will confirm your OS and CPU architecture, identify the latest version that actually has a matching installer, check installed editions, and ask whether and how to update. All three editions can coexist, and updating never clears your library.',
+  也可以点这里联网检查版本: 'Or check online here',
+  '暂时无法联网检查更新，可直接用上面的 AI 更新。':
+    'Could not check for updates online. Use the AI update button above instead.',
   '本地音乐播放器，支持歌词、mini 模式与 AI 白名单控制。':
     'A local music player with lyrics, mini mode, and AI whitelist control.',
   更新与数据保护: 'Updates & data protection',

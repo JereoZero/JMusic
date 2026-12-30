@@ -202,6 +202,7 @@ export const EN_PATTERNS: TextPattern[] = [
     to: (m) => `Pre-upgrade auto backup on · keeps latest ${m[1]} · manual backups excluded`,
   },
   { re: /^已是最新版本 v(.+)$/, to: (m) => `Up to date: v${m[1]}` },
+  { re: /^当前版本 v(.+)$/, to: (m) => `Current version v${m[1]}` },
   { re: /^检查更新失败：(.+)$/, to: (m) => `Update check failed: ${m[1]}` },
   { re: /^\(当前 v(.+)\)$/, to: (m) => `(current v${m[1]})` },
   { re: /^恢复备份 v(.+)$/, to: (m) => `Restore backup v${m[1]}` },
