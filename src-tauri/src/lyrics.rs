@@ -436,21 +436,18 @@ fn embedded_id3v2_lyrics_text(tag: &lofty::tag::Tag) -> Option<String> {
         match frame {
             Frame::UserText(frame)
                 if is_lyrics_txxx_description(&frame.description)
-                    && !frame.content.trim().is_empty() =>
+                    && !frame.content.trim().is_empty()
+                    && txxx_lyrics.is_none() =>
             {
-                if txxx_lyrics.is_none() {
-                    txxx_lyrics = Some(frame.content.to_string());
-                }
+                txxx_lyrics = Some(frame.content.to_string());
             }
-            Frame::UnsynchronizedText(frame) => {
-                if uslt_lyrics.is_none() && !frame.content.trim().is_empty() {
-                    uslt_lyrics = Some(frame.content.to_string());
-                }
+            Frame::UnsynchronizedText(frame)
+                if uslt_lyrics.is_none() && !frame.content.trim().is_empty() =>
+            {
+                uslt_lyrics = Some(frame.content.to_string());
             }
-            Frame::Binary(frame) if frame.id().as_str() == "SYLT" => {
-                if sylt_lyrics.is_none() {
-                    sylt_lyrics = sylt_frame_to_lrc(&frame.as_bytes());
-                }
+            Frame::Binary(frame) if frame.id().as_str() == "SYLT" && sylt_lyrics.is_none() => {
+                sylt_lyrics = sylt_frame_to_lrc(&frame.as_bytes());
             }
             _ => {}
         }
