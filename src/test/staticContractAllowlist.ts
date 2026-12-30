@@ -22,10 +22,29 @@ export interface StaticContractAllowlistEntry {
   rationale: string
 }
 
-/**
- * 初始登记表为空：1A 不动存量静态契约测试；1B 经 9号确认映射后再逐条登记。
- */
-export const STATIC_CONTRACT_ALLOWLIST: readonly StaticContractAllowlistEntry[] = []
+/** 1A 初始为空；1B 仅登记经 9号 确认的集中动效契约文件。 */
+export const STATIC_CONTRACT_ALLOWLIST: readonly StaticContractAllowlistEntry[] = [
+  {
+    testFile: 'src/styles/__tests__/motionCssContracts.test.ts',
+    sources: [
+      'src/styles/base/animations.css',
+      'src/styles/settings.css',
+      'src/App.tsx',
+      'src/components/DropImportOverlay.tsx',
+      'src/components/albums/EntityDetail.tsx',
+      'src/components/playlist/PlaylistDetail.tsx',
+      'src/components/player/QueueFilterBar.tsx',
+      'src/components/settings/UiScaleSection.tsx',
+      'src/hooks/useSkeletonCrossfade.ts',
+      'src/components/SongList.tsx',
+      'src/views/albums/AlbumsGridPane.tsx',
+    ],
+    owner: '1号（组件）',
+    reviewBy: '2027-03-31',
+    rationale:
+      '1B 非活跃样式测试集中契约：保留 CSS 动效/降级/性能规则与少量无 DOM 覆盖的接线锚点；2027-03-31 前由 1号逐项转行为或向 9号申请续期。',
+  },
+]
 
 const REPO_PATH_PATTERN = /^(?:src|scripts|src-tauri)\//
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
