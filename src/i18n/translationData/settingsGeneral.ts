@@ -94,6 +94,8 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   '已复制该段提示词，请粘贴给 AI': 'Prompt copied. Paste it into your AI to continue.',
   '应用只比较仓库版本号，最新版本不一定已有对应安装包。复制该段提示词给 AI：AI 会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。':
     'The app only compares repository version numbers; the newest version may not have an installer yet. Copy this prompt for AI: it will first confirm your OS and CPU architecture, identify the latest version that actually has a matching installer, check installed editions, and ask whether and how to update. All three editions can coexist, and updating never clears your library.',
+  '复制该段提示词给 AI：AI 会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。':
+    'Copy this prompt for AI: it will first confirm your OS and CPU architecture, identify the latest version that actually has a matching installer, check installed editions, and ask whether and how to update. All three editions can coexist, and updating never clears your library.',
   版本历史: 'Version history',
   '检测到新版本时只提示、不自动安装。安装新版本（版本号变化或有数据库结构迁移）前，会先自动备份现有曲库数据；如果迁移失败，会隔离异常数据库并尝试恢复最近一份自动备份。':
     'New versions are only announced, never installed automatically. Before installing a version with a version change or database migration, existing library data is backed up automatically; if migration fails, the database is isolated and the latest backup is restored.',

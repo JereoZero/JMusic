@@ -5,6 +5,12 @@ import { UPDATE_PROMPT } from '../../../config/updatePrompt'
 import { EDITION_PROFILE } from '@edition-profile'
 import { copyTextToClipboard } from '../../../utils/clipboard'
 import { toast } from 'sonner'
+import { openExternalUrl } from '../../../api/modules'
+import { APP_CONFIG } from '../../../config'
+
+vi.mock('../../../api/modules', () => ({
+  openExternalUrl: vi.fn(),
+}))
 
 vi.mock('sonner', () => ({
   toast: {
@@ -18,6 +24,7 @@ vi.mock('../../../utils/clipboard', () => ({
 }))
 
 const copyMock = vi.mocked(copyTextToClipboard)
+const openExternalUrlMock = vi.mocked(openExternalUrl)
 const toastSuccessMock = vi.mocked(toast.success)
 const toastErrorMock = vi.mocked(toast.error)
 
@@ -68,10 +75,12 @@ describe('SettingsAboutSection 更新入口', () => {
     expect(screen.getByText('发现新版本 v1.15.0')).toBeInTheDocument()
     expect(screen.getByText('(当前 v1.14.4)')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制该段提示词给AI' })).toBeInTheDocument()
+    const aiSection = within(screen.getByTestId('ai-install-section'))
+    expect(aiSection.getByText(/最新有匹配安装包的版本/)).toBeInTheDocument()
+    expect(aiSection.getByText(/系统与架构/)).toBeInTheDocument()
     const updateCard = within(screen.getByTestId('update-available'))
-    expect(updateCard.getByText(/最新有匹配安装包的版本/)).toBeInTheDocument()
-    expect(updateCard.getByText(/系统与架构/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '重新检查' })).toBeInTheDocument()
+    expect(updateCard.getByText('发现新版本 v1.15.0')).toBeInTheDocument()
+    expect(updateCard.getByRole('button', { name: '重新检查' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /前往下载|1.15.0/ })).not.toBeInTheDocument()
     expect(screen.queryByText('前往下载')).not.toBeInTheDocument()
     expect(screen.queryByText('不应展示的更新日志')).not.toBeInTheDocument()
@@ -109,7 +118,8 @@ describe('SettingsAboutSection 更新入口', () => {
     expect(toastSuccessMock).not.toHaveBeenCalled()
   })
 
-  it('没有新版本时不显示复制该段提示词给AI按钮', () => {
+  it('没有新版本时也始终显示复制该段提示词给AI按钮', async () => {
+    copyMock.mockResolvedValue(true)
     render(
       <SettingsAboutSection
         {...makeProps({ hasUpdate: false, latestVersion: '1.14.4', currentVersion: '1.14.4' })}
@@ -117,6 +127,25 @@ describe('SettingsAboutSection 更新入口', () => {
     )
 
     expect(screen.getByText('已是最新版本 v1.14.4')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '复制该段提示词给AI' })).not.toBeInTheDocument()
+    const copyButton = screen.getByRole('button', { name: '复制该段提示词给AI' })
+    expect(copyButton).toBeInTheDocument()
+    fireEvent.click(copyButton)
+    await waitFor(() => expect(copyMock).toHaveBeenCalledWith(UPDATE_PROMPT))
+  })
+
+  it('检查更新失败时仍显示复制提示词按钮', () => {
+    render(<SettingsAboutSection {...makeProps(null)} />)
+
+    expect(screen.getByRole('button', { name: '复制该段提示词给AI' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '检查更新' })).toBeInTheDocument()
+  })
+
+  it('点击 GitHub 项目主页通过后端在系统浏览器打开', async () => {
+    openExternalUrlMock.mockResolvedValue(undefined)
+    render(<SettingsAboutSection {...makeProps(null)} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /GitHub 项目主页/ }))
+
+    await waitFor(() => expect(openExternalUrlMock).toHaveBeenCalledWith(APP_CONFIG.repository))
   })
 })

@@ -88,6 +88,13 @@ export default function SettingsAboutSection({
       toast.error('复制失败')
     }
   }
+  const handleOpenRepository = async () => {
+    try {
+      await api.openExternalUrl(APP_CONFIG.repository)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '无法打开浏览器')
+    }
+  }
   return (
     <>
       {/* 关于 */}
@@ -113,16 +120,40 @@ export default function SettingsAboutSection({
 
             {/* 项目地址 */}
             <div className="pt-2">
-              <a
-                href={APP_CONFIG.repository}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => void handleOpenRepository()}
                 className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full bg-white/[0.06] text-zinc-300 hover:text-white text-sm"
               >
                 <GithubMark size={16} />
                 <span>GitHub 项目主页</span>
                 <ExternalLink size={12} />
-              </a>
+              </button>
+            </div>
+
+            {/* AI 安装 / 更新提示词（始终可用，不依赖更新检查是否成功） */}
+            <div
+              className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+              data-testid="ai-install-section"
+            >
+              <p className="text-xs leading-relaxed text-zinc-500">
+                复制该段提示词给 AI：AI
+                会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleCopyUpdatePrompt()}
+                className={cn(
+                  'm3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold'
+                )}
+                style={{
+                  backgroundColor: primaryColor,
+                  color: getOnPrimary(primaryColor),
+                }}
+              >
+                <Copy size={16} />
+                复制该段提示词给AI
+              </button>
             </div>
 
             {/* 检查更新 */}
@@ -141,46 +172,23 @@ export default function SettingsAboutSection({
                 </button>
               ) : updateInfo.hasUpdate ? (
                 <div
-                  className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm"
                   data-testid="update-available"
                 >
-                  <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <Sparkles size={16} className="text-yellow-400" />
-                    <span className="text-white font-medium">
-                      发现新版本 v{updateInfo.latestVersion}
-                    </span>
-                    <span className="text-zinc-600">(当前 v{updateInfo.currentVersion})</span>
-                  </div>
-                  <p className="text-xs leading-relaxed text-zinc-500">
-                    {
-                      '应用只比较仓库版本号，最新版本不一定已有对应安装包。复制该段提示词给 AI：AI 会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。'
-                    }
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyUpdatePrompt()}
-                      className={cn(
-                        'm3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-5 h-10 rounded-full text-[13px] font-semibold'
-                      )}
-                      style={{
-                        backgroundColor: primaryColor,
-                        color: getOnPrimary(primaryColor),
-                      }}
-                    >
-                      <Copy size={16} />
-                      复制该段提示词给AI
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => checkUpdate(true)}
-                      disabled={isChecking}
-                      className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-10 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06] disabled:opacity-50"
-                    >
-                      <RefreshCw size={14} className={cn(isChecking && 'animate-spin')} />
-                      {isChecking ? '检查中...' : '重新检查'}
-                    </button>
-                  </div>
+                  <Sparkles size={16} className="text-yellow-400" />
+                  <span className="text-white font-medium">
+                    发现新版本 v{updateInfo.latestVersion}
+                  </span>
+                  <span className="text-zinc-600">(当前 v{updateInfo.currentVersion})</span>
+                  <button
+                    type="button"
+                    onClick={() => checkUpdate(true)}
+                    disabled={isChecking}
+                    className="m3-state dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] inline-flex items-center gap-2 px-4 h-9 rounded-full text-sm text-zinc-400 hover:text-white bg-white/[0.06] disabled:opacity-50"
+                  >
+                    <RefreshCw size={14} className={cn(isChecking && 'animate-spin')} />
+                    {isChecking ? '检查中...' : '重新检查'}
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500">

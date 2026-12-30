@@ -171,6 +171,11 @@ export async function openDataBackupFolder(): Promise<string> {
   return invokeWriteApi<string>('open_data_backup_folder')
 }
 
+/** 在系统默认浏览器中打开外部链接（仅允许 http/https） */
+export async function openExternalUrl(url: string): Promise<void> {
+  await invokeWriteApi<void>('open_external_url', { url })
+}
+
 export async function exportLibraryBackup(): Promise<string | null> {
   return invokeWriteApi<string | null>('export_library_backup', undefined, DIALOG_TIMEOUT_MS)
 }

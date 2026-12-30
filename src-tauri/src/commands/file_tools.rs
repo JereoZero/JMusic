@@ -169,6 +169,33 @@ pub async fn reveal_song_in_folder(
     }
 }
 
+/// 在系统默认浏览器中打开外部链接（仅允许 http/https）。
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<ApiResponse<()>, String> {
+    let url = url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Ok(ApiResponse::err("只允许打开 http/https 链接"));
+    }
+    if url.chars().any(|c| c.is_control()) {
+        return Ok(ApiResponse::err("链接格式无效"));
+    }
+
+    #[cfg(target_os = "macos")]
+    let child = Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let child = Command::new("rundll32.exe")
+        .arg("url.dll,FileProtocolHandler")
+        .arg(url)
+        .spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let child = Command::new("xdg-open").arg(url).spawn();
+
+    match child {
+        Ok(_) => Ok(ApiResponse::ok(())),
+        Err(err) => Ok(ApiResponse::err(format!("无法打开浏览器: {err}"))),
+    }
+}
+
 fn canonical_or_original(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }

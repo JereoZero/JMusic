@@ -606,6 +606,8 @@ fn main() {
             #[cfg(not(feature = "aura-beta"))]
             commands::reveal_song_in_folder,
             #[cfg(not(feature = "aura-beta"))]
+            commands::open_external_url,
+            #[cfg(not(feature = "aura-beta"))]
             commands::import_dropped_paths,
             // 歌词
             commands::get_lyrics,
