@@ -330,7 +330,7 @@ const SongItem = memo(function SongItem({
           <Tooltip label="加入歌单">
             <button
               onClick={handleAddToPlaylist}
-              className="hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              className="hit-expand [--hit-expand:4px] m3-state gravity-press song-row-action-fade p-2 rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               aria-label={`把「${song.title}」加入歌单`}
             >
               <Plus size={16} className="text-zinc-500" />
@@ -346,7 +346,7 @@ const SongItem = memo(function SongItem({
               onClick={handleToggleLike}
               className={cn(
                 'hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full',
-                'opacity-0 group-hover:opacity-100',
+                'song-row-action-fade opacity-0 group-hover:opacity-100',
                 isLiked && 'opacity-100'
               )}
               aria-label={isLiked ? '取消喜欢' : '添加到喜欢'}
@@ -371,7 +371,7 @@ const SongItem = memo(function SongItem({
               onClick={handleToggleHidden}
               className={cn(
                 'hit-expand [--hit-expand:4px] m3-state gravity-press p-2 rounded-full',
-                'opacity-0 group-hover:opacity-100',
+                'song-row-action-fade opacity-0 group-hover:opacity-100',
                 isHidden && 'opacity-100'
               )}
               aria-label={isHidden ? '取消隐藏' : '隐藏歌曲'}

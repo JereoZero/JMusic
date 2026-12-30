@@ -41,4 +41,18 @@ describe('歌曲列表多选反馈动效契约', () => {
       /html\.low-performance \.song-item\.m3-state,[\s\S]*?html\.low-performance \.song-selection-toolbar-inner\s*\{[\s\S]*?transition:\s*none;/
     )
   })
+
+  it('歌曲行悬停操作按钮补 opacity 过渡，且保留原状态过渡与降级', async () => {
+    const css = await readProjectFile('src/styles/base/animations.css')
+    expect(css).toMatch(
+      /\.song-item button\.m3-state\.song-row-action-fade\s*\{[\s\S]*?background-color 200ms var\(--md-ease-gravity\)[\s\S]*?transform 280ms var\(--md-ease-gravity-snap\),[\s\S]*?opacity 160ms var\(--md-ease-gravity\);/
+    )
+    const reduced = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toMatch(
+      /\.song-item button\.m3-state\.song-row-action-fade\s*\{[\s\S]*?transition:\s*none !important;/
+    )
+    expect(css).toMatch(
+      /html\.low-performance \.song-item button\.m3-state\.song-row-action-fade\s*\{[\s\S]*?transition:\s*none;/
+    )
+  })
 })

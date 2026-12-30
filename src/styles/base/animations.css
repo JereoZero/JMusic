@@ -634,6 +634,18 @@ html.low-performance .pb-lyric-line-swap {
     transform 280ms var(--md-ease-gravity-snap);
 }
 
+/* 歌曲行悬停操作按钮：.m3-state 的 transition 简写会覆盖 Tailwind 的
+   transition-opacity，这里为行内按钮显式补上 opacity 过渡，并保留其余状态过渡节奏。 */
+.song-item button.m3-state.song-row-action-fade {
+  transition:
+    background-color 200ms var(--md-ease-gravity),
+    color var(--md-dur-short) linear,
+    border-color var(--md-dur-short) linear,
+    box-shadow var(--md-dur-short) var(--md-ease-emphasized),
+    transform 280ms var(--md-ease-gravity-snap),
+    opacity 160ms var(--md-ease-gravity);
+}
+
 .song-selection-toolbar-wrap {
   display: grid;
   grid-template-rows: 1fr;
@@ -666,6 +678,10 @@ html.low-performance .song-select-check {
 html.low-performance .song-item.m3-state,
 html.low-performance .song-selection-toolbar-wrap,
 html.low-performance .song-selection-toolbar-inner {
+  transition: none;
+}
+
+html.low-performance .song-item button.m3-state.song-row-action-fade {
   transition: none;
 }
 
@@ -990,6 +1006,9 @@ html.low-performance .drop-import-overlay .drop-import-overlay-card {
   .song-item.m3-state,
   .song-selection-toolbar-wrap,
   .song-selection-toolbar-inner {
+    transition: none !important;
+  }
+  .song-item button.m3-state.song-row-action-fade {
     transition: none !important;
   }
 }
