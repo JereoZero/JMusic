@@ -1,12 +1,7 @@
 import { Check, Copy, Sparkles } from 'lucide-react'
 import type { LibraryPromptItem } from '../../config/libraryPrompts'
 import { cn } from '../../utils/cn'
-import {
-  SettingsCardHeader,
-  SettingsPanel,
-  SettingsRows,
-  SettingsInfoRow,
-} from './SettingsContent'
+import { SettingsCardHeader, SettingsPanel, SettingsRows, SettingsInfoRow } from './SettingsContent'
 import { s1ButtonSecondaryClass } from './settingsContentClasses'
 
 interface SettingsLibraryPromptCardProps {
@@ -61,10 +56,7 @@ export default function SettingsLibraryPromptCard({
                   onClick={() => void handleCopyLibraryPrompt(item)}
                   aria-label={`复制${item.title}提示词`}
                   data-library-prompt-copy={item.id}
-                  className={cn(
-                    s1ButtonSecondaryClass,
-                    copied && 'text-emerald-300'
-                  )}
+                  className={cn(s1ButtonSecondaryClass, copied && 'text-emerald-300')}
                 >
                   {copied ? <Check size={14} /> : <Copy size={14} />}
                   {copied ? '已复制' : '复制'}

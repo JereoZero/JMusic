@@ -443,9 +443,11 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(tabs.every((tab) => tab.classList.contains('w-full'))).toBe(true)
     // 底部入口按 DOM 顺序是调试在上、关于与帮助在下，即从下往上点：关于与帮助 → 调试
     const bottomNav = nav.querySelector('[data-settings-nav-group="bottom"]') as HTMLElement
-    expect(within(bottomNav).getAllByRole('button').map((tab) => tab.textContent)).toEqual(
-      IS_PRO_EDITION ? ['调试', '关于与帮助'] : ['关于与帮助']
-    )
+    expect(
+      within(bottomNav)
+        .getAllByRole('button')
+        .map((tab) => tab.textContent)
+    ).toEqual(IS_PRO_EDITION ? ['调试', '关于与帮助'] : ['关于与帮助'])
     expect(screen.queryByRole('button', { name: '介绍' })).toBeNull()
     expect(screen.queryByRole('button', { name: '关闭设置' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()

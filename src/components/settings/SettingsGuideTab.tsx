@@ -15,11 +15,7 @@ export default function SettingsGuideTab({ primaryColor }: { primaryColor: strin
   return (
     <SettingsPanel>
       <div data-testid="settings-guide">
-        <SettingsCardHeader
-          icon={BookOpen}
-          title="使用指南"
-          hint="基础使用与特色功能"
-        />
+        <SettingsCardHeader icon={BookOpen} title="使用指南" hint="基础使用与特色功能" />
         <div
           role="tablist"
           aria-label="使用指南分类"
@@ -38,11 +34,7 @@ export default function SettingsGuideTab({ primaryColor }: { primaryColor: strin
                   s1SegmentButtonClass,
                   active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
                 )}
-                style={
-                  active
-                    ? { backgroundColor: primaryColor, color: '#fff' }
-                    : undefined
-                }
+                style={active ? { backgroundColor: primaryColor, color: '#fff' } : undefined}
               >
                 {item.title}
               </button>

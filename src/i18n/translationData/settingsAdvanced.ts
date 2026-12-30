@@ -229,7 +229,8 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   '纯色平面，默认隐藏': 'Solid color plane, hidden by default',
   '略亮，右上压暗，默认隐藏': 'Slightly lighter, darker top-right, hidden by default',
   '使用原生毛玻璃，关闭回退 CSS 背景': 'Uses native vibrancy; off falls back to CSS background',
-  '使用原生 SwiftUI 窗口，关闭回退 React Mini': 'Uses a native SwiftUI window; off falls back to React Mini',
+  '使用原生 SwiftUI 窗口，关闭回退 React Mini':
+    'Uses a native SwiftUI window; off falls back to React Mini',
   '旧版本遗留入口，可在此关闭': 'Legacy entry from older versions; turn off here',
   '旧版本遗留状态，可在此关闭': 'Legacy state from older versions; turn off here',
 }

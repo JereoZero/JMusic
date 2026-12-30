@@ -304,7 +304,11 @@ export default function AutoMixSettingsCard({
         {activeFamily && (
           <div className="space-y-2.5">
             <span className="block text-[11.5px] text-zinc-500">细分档位</span>
-            <div role="group" aria-label="AutoMix 细分档位" className={cn(s1SegmentedClass, 'w-fit')}>
+            <div
+              role="group"
+              aria-label="AutoMix 细分档位"
+              className={cn(s1SegmentedClass, 'w-fit')}
+            >
               {activeVariants.map((variant) => {
                 const active = automixMode === variant.value
                 return (
@@ -353,9 +357,7 @@ export default function AutoMixSettingsCard({
                 <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-400">
                   {activeMeta.summary}
                 </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
-                  {activeMeta.fits}
-                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">{activeMeta.fits}</p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {activeMeta.tags.map((tag) => (
                     <span

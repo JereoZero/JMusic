@@ -58,16 +58,8 @@ export function SettingsCardHeader({
   )
 }
 
-export function SettingsRows({
-  children,
-  className,
-}: {
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <div className={cn('divide-y divide-white/[0.07]', className)}>{children}</div>
-  )
+export function SettingsRows({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('divide-y divide-white/[0.07]', className)}>{children}</div>
 }
 
 interface SettingsInfoRowProps {
@@ -99,12 +91,7 @@ export function SettingsInfoRow({
   return (
     <div className={cn('py-4 first:pt-0 last:pb-0', className)}>
       <div className="min-w-0">
-        <h3
-          className={cn(
-            'text-[13px] font-medium leading-snug text-zinc-100',
-            titleClassName
-          )}
-        >
+        <h3 className={cn('text-[13px] font-medium leading-snug text-zinc-100', titleClassName)}>
           {descriptionText ? (
             <Tooltip
               label={descriptionText}

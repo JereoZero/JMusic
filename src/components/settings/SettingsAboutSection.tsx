@@ -212,9 +212,7 @@ export function SettingsSoftwareUpdateCard({
               data-testid="update-available"
             >
               <Sparkles size={15} className="text-yellow-400" />
-              <span className="font-medium text-white">
-                发现新版本 v{updateInfo.latestVersion}
-              </span>
+              <span className="font-medium text-white">发现新版本 v{updateInfo.latestVersion}</span>
               <span className="text-zinc-500">(当前 v{updateInfo.currentVersion})</span>
             </div>
           )}
@@ -255,11 +253,10 @@ export function SettingsSoftwareUpdateCard({
         </div>
 
         <div className="mt-4 border-t border-white/[0.07] pt-3.5">
-          <p className="text-[12px] font-medium text-zinc-300">
-            让 AI 检查最新版本并帮你更新
-          </p>
+          <p className="text-[12px] font-medium text-zinc-300">让 AI 检查最新版本并帮你更新</p>
           <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-500">
-            复制后粘贴给 AI：它会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。
+            复制后粘贴给
+            AI：它会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。
           </p>
         </div>
       </div>
@@ -288,11 +285,7 @@ export function SettingsDataProtectionCard({
   return (
     <SettingsPanel>
       <div data-testid="data-protection-card">
-        <SettingsCardHeader
-          icon={ShieldCheck}
-          title="更新与数据保护"
-          hint="升级前自动备份"
-        />
+        <SettingsCardHeader icon={ShieldCheck} title="更新与数据保护" hint="升级前自动备份" />
         <p className="text-[11.5px] leading-relaxed text-zinc-500">
           检测到新版本时只提示、不自动安装；安装新版本（版本号变化或有数据库结构迁移）前会自动备份现有曲库数据，迁移失败时隔离异常数据库并尝试恢复最近一份自动备份。
         </p>

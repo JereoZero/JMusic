@@ -487,111 +487,104 @@ export default function ThemeColorSection() {
   return (
     <>
       {/* 主题色：与外层卡片标题合并展示，只保留行内容与取色浮层 */}
-      <SettingsInfoRow
-        title="主题色"
-        description="随专辑或自选颜色"
-      >
+      <SettingsInfoRow title="主题色" description="随专辑或自选颜色">
         <div className="flex flex-wrap items-center justify-start gap-2.5">
-            {/* 随专辑：默认主题，排在第一位 */}
-            <Tooltip label={ADAPTIVE_THEME_HINT} side="bottom" align="left">
-              {(() => {
-                const accent = effectiveAdaptiveAccent
-                return (
-                  <button
-                    type="button"
-                    onClick={() => setTheme(ADAPTIVE_THEME_ID)}
-                    aria-label="随专辑变色"
-                    aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
-                    className={cn(
-                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-10 h-10 rounded-full',
-                      'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
-                      currentThemeId === ADAPTIVE_THEME_ID
-                        ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                        : 'opacity-85 hover:opacity-100'
-                    )}
-                    style={{ backgroundColor: accent }}
-                  >
-                    <Sparkles size={17} style={{ color: getOnPrimary(accent) }} />
-                  </button>
-                )
-              })()}
-            </Tooltip>
-            {THEME_ORDER.map((id: ThemeId) => {
-              const theme = THEMES[id]
-              const isSelected = currentThemeId === id
+          {/* 随专辑：默认主题，排在第一位 */}
+          <Tooltip label={ADAPTIVE_THEME_HINT} side="bottom" align="left">
+            {(() => {
+              const accent = effectiveAdaptiveAccent
               return (
-                <Tooltip key={id} label={THEME_HINTS[id]} side="bottom" align="center">
-                  <button
-                    type="button"
-                    onClick={() => setTheme(id)}
-                    aria-label={theme.name}
-                    aria-pressed={isSelected}
-                    className={cn(
-                      'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-10 h-10 rounded-full',
-                      ' dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]',
-                      isSelected
-                        ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                        : 'opacity-85 hover:opacity-100'
-                    )}
-                    style={{ backgroundColor: ensureReadableAccent(theme.primary) }}
-                  />
-                </Tooltip>
+                <button
+                  type="button"
+                  onClick={() => setTheme(ADAPTIVE_THEME_ID)}
+                  aria-label="随专辑变色"
+                  aria-pressed={currentThemeId === ADAPTIVE_THEME_ID}
+                  className={cn(
+                    'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-10 h-10 rounded-full',
+                    'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
+                    currentThemeId === ADAPTIVE_THEME_ID
+                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                      : 'opacity-85 hover:opacity-100'
+                  )}
+                  style={{ backgroundColor: accent }}
+                >
+                  <Sparkles size={17} style={{ color: getOnPrimary(accent) }} />
+                </button>
               )
-            })}
-            {/* 自定义：点一下立刻应用当前自定义色，并在按钮旁弹出内置色板浮层 */}
-            <Tooltip label={CUSTOM_THEME_HINT} side="bottom" align="center">
-              <button
-                ref={customPickerBtnRef}
-                type="button"
-                onClick={handleToggleCustomPicker}
-                aria-label="自定义主题色"
-                aria-haspopup="dialog"
-                aria-expanded={customPickerOpen}
-                className={cn(
-                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-10 h-10 rounded-full cursor-pointer',
-                  'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
-                  currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'preset'
-                    ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                    : 'opacity-85 hover:opacity-100'
-                )}
-                style={{ backgroundColor: effectiveCustomAccent }}
-              >
-                <Pipette size={17} style={{ color: getOnPrimary(effectiveCustomAccent) }} />
-              </button>
-            </Tooltip>
-            {/* 第 6 个选项：自由选色（全色域色盘 + 色相，实时显示十六进制色号） */}
-            <Tooltip label={FREE_THEME_HINT} side="bottom" align="center">
-              <button
-                ref={freePickerBtnRef}
-                type="button"
-                onClick={handleToggleFreePicker}
-                aria-label="自由选色主题色"
-                aria-haspopup="dialog"
-                aria-expanded={freePickerOpen}
-                className={cn(
-                  'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-10 h-10 rounded-full cursor-pointer',
-                  'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
-                  currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'free'
-                    ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
-                    : 'opacity-85 hover:opacity-100'
-                )}
-                style={{ background: FREE_COLOR_RAINBOW }}
-              >
-                <Palette
-                  size={17}
-                  className="text-white"
-                  style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.45))' }}
+            })()}
+          </Tooltip>
+          {THEME_ORDER.map((id: ThemeId) => {
+            const theme = THEMES[id]
+            const isSelected = currentThemeId === id
+            return (
+              <Tooltip key={id} label={THEME_HINTS[id]} side="bottom" align="center">
+                <button
+                  type="button"
+                  onClick={() => setTheme(id)}
+                  aria-label={theme.name}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    'hit-expand [--hit-expand:4px] m3-state gravity-press-soft w-10 h-10 rounded-full',
+                    ' dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95]',
+                    isSelected
+                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                      : 'opacity-85 hover:opacity-100'
+                  )}
+                  style={{ backgroundColor: ensureReadableAccent(theme.primary) }}
                 />
-              </button>
-            </Tooltip>
-          </div>
-
+              </Tooltip>
+            )
+          })}
+          {/* 自定义：点一下立刻应用当前自定义色，并在按钮旁弹出内置色板浮层 */}
+          <Tooltip label={CUSTOM_THEME_HINT} side="bottom" align="center">
+            <button
+              ref={customPickerBtnRef}
+              type="button"
+              onClick={handleToggleCustomPicker}
+              aria-label="自定义主题色"
+              aria-haspopup="dialog"
+              aria-expanded={customPickerOpen}
+              className={cn(
+                'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-10 h-10 rounded-full cursor-pointer',
+                'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
+                currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'preset'
+                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                  : 'opacity-85 hover:opacity-100'
+              )}
+              style={{ backgroundColor: effectiveCustomAccent }}
+            >
+              <Pipette size={17} style={{ color: getOnPrimary(effectiveCustomAccent) }} />
+            </button>
+          </Tooltip>
+          {/* 第 6 个选项：自由选色（全色域色盘 + 色相，实时显示十六进制色号） */}
+          <Tooltip label={FREE_THEME_HINT} side="bottom" align="center">
+            <button
+              ref={freePickerBtnRef}
+              type="button"
+              onClick={handleToggleFreePicker}
+              aria-label="自由选色主题色"
+              aria-haspopup="dialog"
+              aria-expanded={freePickerOpen}
+              className={cn(
+                'hit-expand [--hit-expand:4px] m3-state gravity-press-soft relative w-10 h-10 rounded-full cursor-pointer',
+                'dock-hover-scale [--dock-hover-scale:1.05] [--dock-press-scale:0.95] flex items-center justify-center',
+                currentThemeId === CUSTOM_THEME_ID && lastCustomEntry === 'free'
+                  ? 'ring-2 ring-white ring-offset-2 ring-offset-[var(--surface-1)]'
+                  : 'opacity-85 hover:opacity-100'
+              )}
+              style={{ background: FREE_COLOR_RAINBOW }}
+            >
+              <Palette
+                size={17}
+                className="text-white"
+                style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.45))' }}
+              />
+            </button>
+          </Tooltip>
+        </div>
       </SettingsInfoRow>
 
-      <SettingsInfoRow
-        title="Logo 跟随主题变色"
-        description="只让 Logo 主色区域跟随主题色"
-      >
+      <SettingsInfoRow title="Logo 跟随主题变色" description="只让 Logo 主色区域跟随主题色">
         <button
           type="button"
           role="switch"

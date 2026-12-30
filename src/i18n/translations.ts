@@ -29,8 +29,7 @@ export const EN_TEXT: Record<string, string> = {
   'Pro 版': 'Pro',
   '音乐文件夹、日常偏好与曲库维护': 'Music folders, preferences & library maintenance',
   '背景主题、主题色与界面缩放': 'Background theme, accent color & interface scale',
-  '播放方式、输出设备与 AutoMix 自动混音':
-    'Playback options, output device & AutoMix',
+  '播放方式、输出设备与 AutoMix 自动混音': 'Playback options, output device & AutoMix',
   '版本检查、AI 更新、数据保护与版本历史':
     'Version check, AI updates, data protection & version history',
   '应用信息、项目地址与使用指南': 'App info, repository & user guide',

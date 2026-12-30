@@ -1,11 +1,5 @@
 import { useState } from 'react'
-import {
-  ChevronDown,
-  Keyboard,
-  Library,
-  SlidersHorizontal,
-  Wrench,
-} from 'lucide-react'
+import { ChevronDown, Keyboard, Library, SlidersHorizontal, Wrench } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '../../utils/cn'
 import type { useUpdateCheck } from '../../hooks'
@@ -13,12 +7,7 @@ import * as api from '../../api/modules'
 import ToggleSwitch from './ToggleSwitch'
 import SettingsFolderSection from './SettingsFolderSection'
 import SettingsMaintenanceCard from './SettingsMaintenanceCard'
-import {
-  SettingsCardHeader,
-  SettingsInfoRow,
-  SettingsPanel,
-  SettingsRows,
-} from './SettingsContent'
+import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
 import {
   s1ButtonSecondaryClass,
   s1SegmentButtonClass,
@@ -134,11 +123,7 @@ export default function SettingsGeneralTab({
     <>
       <SettingsPanel>
         <div data-testid="settings-library-card">
-          <SettingsCardHeader
-            icon={Library}
-            title="音乐与曲库"
-            hint="主文件夹与副文件夹"
-          />
+          <SettingsCardHeader icon={Library} title="音乐与曲库" hint="主文件夹与副文件夹" />
           <SettingsFolderSection
             primaryColor={primaryColor}
             musicFolder={musicFolder}
@@ -158,20 +143,11 @@ export default function SettingsGeneralTab({
 
       <SettingsPanel>
         <div data-testid="settings-general-common-card">
-          <SettingsCardHeader
-            icon={SlidersHorizontal}
-            title="常规"
-            hint="语言与系统"
-          />
+          <SettingsCardHeader icon={SlidersHorizontal} title="常规" hint="语言与系统" />
           <SettingsRows>
             {/* 语言：中文 / English，立即切换并记住选择 */}
             <SettingsInfoRow title="界面语言">
-              <div
-                data-i18n-ignore
-                role="group"
-                aria-label="界面语言"
-                className={s1SegmentedClass}
-              >
+              <div data-i18n-ignore role="group" aria-label="界面语言" className={s1SegmentedClass}>
                 <button
                   type="button"
                   aria-pressed={language === 'zh'}
@@ -222,10 +198,7 @@ export default function SettingsGeneralTab({
             </SettingsInfoRow>
 
             {/* 系统集成：托盘 / 开机自启 */}
-            <SettingsInfoRow
-              title="关闭窗口时最小化到托盘"
-              description="关闭后继续在托盘运行"
-            >
+            <SettingsInfoRow title="关闭窗口时最小化到托盘" description="关闭后继续在托盘运行">
               <ToggleSwitch
                 checked={closeToTray}
                 onChange={() => void handleToggleCloseToTray()}

@@ -10,12 +10,7 @@ import StandardHiddenFeatureSwitches, {
   HiddenFeatureSwitchRow,
 } from './StandardHiddenFeatureSwitches'
 import ProFormatSwitches from './ProFormatSwitches'
-import {
-  SettingsCardHeader,
-  SettingsInfoRow,
-  SettingsPanel,
-  SettingsRows,
-} from './SettingsContent'
+import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
 import { s1ButtonDangerClass } from './settingsContentClasses'
 import { IS_PRO_EDITION } from '../../config/edition'
 
@@ -68,11 +63,7 @@ export default function SettingsDebugTab({
     <>
       <SettingsPanel>
         <div data-testid="developer-card">
-          <SettingsCardHeader
-            icon={Power}
-            title="开发者模式"
-            hint="只控制下方选项显示"
-          />
+          <SettingsCardHeader icon={Power} title="开发者模式" hint="只控制下方选项显示" />
           <div className="mt-4">
             <button
               type="button"
@@ -174,11 +165,7 @@ export default function SettingsDebugTab({
 
       <SettingsPanel>
         <div data-testid="cover-cache-card">
-          <SettingsCardHeader
-            icon={Database}
-            title="封面原图缓存"
-            hint="不含缩略图"
-          />
+          <SettingsCardHeader icon={Database} title="封面原图缓存" hint="不含缩略图" />
           <div className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-2 rounded-[16px] border border-white/[0.065] bg-white/[0.025] px-4 py-3.5 text-[12.5px]">
             {coverCacheStats ? (
               <>
@@ -206,11 +193,7 @@ export default function SettingsDebugTab({
 
       <SettingsPanel>
         <div data-testid="logs-card">
-          <SettingsCardHeader
-            icon={FileText}
-            title="日志与诊断"
-            hint="系统日志与崩溃报告"
-          />
+          <SettingsCardHeader icon={FileText} title="日志与诊断" hint="系统日志与崩溃报告" />
           <div className="mt-4">
             <Tooltip
               label="复制系统日志、持久化日志、操作日志与最近崩溃报告到剪贴板，遇到问题发给助手即可定位"
@@ -232,23 +215,14 @@ export default function SettingsDebugTab({
 
       <SettingsPanel>
         <div data-testid="data-clear-card">
-          <SettingsCardHeader
-            icon={Trash2}
-            title="数据清除"
-          />
+          <SettingsCardHeader icon={Trash2} title="数据清除" />
           <SettingsRows className="mt-4 border-t border-white/[0.07] pt-2">
-            <SettingsInfoRow
-              title="清除全部历史数据"
-              description="含喜欢、隐藏与操作日志"
-            >
+            <SettingsInfoRow title="清除全部历史数据" description="含喜欢、隐藏与操作日志">
               <button
                 type="button"
                 onClick={onClearAllData}
                 disabled={loading}
-                className={cn(
-                  s1ButtonDangerClass,
-                  'bg-red-500 text-white hover:bg-red-600'
-                )}
+                className={cn(s1ButtonDangerClass, 'bg-red-500 text-white hover:bg-red-600')}
               >
                 清除全部
               </button>

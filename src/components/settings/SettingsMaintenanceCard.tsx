@@ -64,10 +64,7 @@ export default function SettingsMaintenanceCard({
       className="mt-4 border-t border-white/[0.07] pt-2"
     >
       <SettingsRows>
-        <SettingsInfoRow
-          title="自动监听音乐文件夹"
-          description="每 30 分钟检查一次变化"
-        >
+        <SettingsInfoRow title="自动监听音乐文件夹" description="每 30 分钟检查一次变化">
           <ToggleSwitch
             checked={folderWatch}
             onChange={() => void handleToggleFolderWatch()}
@@ -76,11 +73,7 @@ export default function SettingsMaintenanceCard({
             label="自动监听音乐文件夹"
           />
         </SettingsInfoRow>
-        <SettingsInfoRow
-          title="曲库备份 / 恢复"
-          description="导出或恢复曲库数据"
-          align="start"
-        >
+        <SettingsInfoRow title="曲库备份 / 恢复" description="导出或恢复曲库数据" align="start">
           <div className="flex flex-wrap items-center justify-start gap-2.5">
             <button
               type="button"
@@ -174,10 +167,7 @@ export default function SettingsMaintenanceCard({
                       <p className="truncate text-[12.5px] text-zinc-200">
                         副文件夹「{item.name}」
                       </p>
-                      <p
-                        className="mt-1 truncate text-[11px] text-zinc-600"
-                        title={item.oldTarget}
-                      >
+                      <p className="mt-1 truncate text-[11px] text-zinc-600" title={item.oldTarget}>
                         旧位置：{item.oldTarget || '未知'}
                       </p>
                     </div>

@@ -191,9 +191,7 @@ export default function BackgroundSettingsCard() {
         {IS_PRO_EDITION && (
           <div className="mt-4 space-y-2.5 border-t border-white/[0.065] pt-4">
             <p className="text-[12.5px] font-medium text-zinc-200">液态玻璃质感（Pre-Alpha）</p>
-            <p className="text-[11px] leading-relaxed text-zinc-500">
-              只影响控件光感，不改背景
-            </p>
+            <p className="text-[11px] leading-relaxed text-zinc-500">只影响控件光感，不改背景</p>
             <button
               type="button"
               role="switch"

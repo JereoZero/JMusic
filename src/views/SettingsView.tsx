@@ -1,13 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import {
-  BookOpen,
-  Bot,
-  Bug,
-  Palette,
-  SlidersHorizontal,
-  Volume2,
-} from 'lucide-react'
+import { BookOpen, Bot, Bug, Palette, SlidersHorizontal, Volume2 } from 'lucide-react'
 import { PRIMARY_COLOR_CSS_VAR, getOnPrimary } from '../config/themes'
 import { IS_PRO_EDITION } from '../config/edition'
 import { AGENT_CONTROL_ENABLED } from '../config/agentFeature'
@@ -192,9 +185,7 @@ export default function SettingsView({
         aria-current={active ? 'page' : undefined}
         className={cn(
           'm3-state gravity-press-soft dock-hover-scale [--dock-hover-scale:1.03] [--dock-press-scale:0.97] flex h-11 w-full items-center gap-3 rounded-full px-[18px] text-left text-[15px] font-medium transition-colors duration-150',
-          active
-            ? 'font-semibold'
-            : 'text-zinc-400 hover:bg-white/[0.055] hover:text-white'
+          active ? 'font-semibold' : 'text-zinc-400 hover:bg-white/[0.055] hover:text-white'
         )}
         style={
           active

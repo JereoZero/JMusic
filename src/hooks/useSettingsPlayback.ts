@@ -53,19 +53,14 @@ export function useSettingsPlayback() {
       setReplayGainMode(nextMode)
       useOperationLogStore
         .getState()
-        .log(
-          '修改播放设置',
-          `ReplayGain ${previousMode} → ${nextMode}`,
-          undefined,
-          {
-            fields: {
-              gaplessTo: true,
-              replayGainFrom: previousMode,
-              replayGainTo: nextMode,
-            },
-            durationMs: Date.now() - startedAt,
-          }
-        )
+        .log('修改播放设置', `ReplayGain ${previousMode} → ${nextMode}`, undefined, {
+          fields: {
+            gaplessTo: true,
+            replayGainFrom: previousMode,
+            replayGainTo: nextMode,
+          },
+          durationMs: Date.now() - startedAt,
+        })
       // 让正在播放的 store 立刻同步设置并重新预解码下一首
       void usePlayerStore.getState().refreshPlaybackSettings()
       toast.success('播放设置已保存')

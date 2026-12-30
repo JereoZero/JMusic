@@ -4,13 +4,12 @@ import * as api from '../../api/modules'
 import { getOnPrimary } from '../../config/themes'
 import { cn } from '../../utils/cn'
 import Tooltip from '../Tooltip'
+import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
 import {
-  SettingsCardHeader,
-  SettingsInfoRow,
-  SettingsPanel,
-  SettingsRows,
-} from './SettingsContent'
-import { s1ButtonSecondaryClass, s1SegmentButtonClass, s1SegmentedClass } from './settingsContentClasses'
+  s1ButtonSecondaryClass,
+  s1SegmentButtonClass,
+  s1SegmentedClass,
+} from './settingsContentClasses'
 
 interface SettingsPlaybackCardProps {
   primaryColor: string
@@ -37,16 +36,9 @@ export default function SettingsPlaybackCard({
 
   return (
     <SettingsPanel>
-      <SettingsCardHeader
-        icon={Volume2}
-        title="播放设置"
-        hint="音质与输出"
-      />
+      <SettingsCardHeader icon={Volume2} title="播放设置" hint="音质与输出" />
       <SettingsRows>
-        <SettingsInfoRow
-          title="音频输出设备"
-          description="切换后当前歌曲继续播放"
-        >
+        <SettingsInfoRow title="音频输出设备" description="切换后当前歌曲继续播放">
           <div className="flex items-center gap-2.5">
             <select
               aria-label="音频输出设备"
@@ -101,10 +93,7 @@ export default function SettingsPlaybackCard({
               data-testid="settings-playback-advanced"
               className="mt-3.5 border-t border-white/[0.07] pt-4"
             >
-              <SettingsInfoRow
-                title="ReplayGain 响度对齐"
-                description="按标签自动平衡音量"
-              >
+              <SettingsInfoRow title="ReplayGain 响度对齐" description="按标签自动平衡音量">
                 <div className={s1SegmentedClass}>
                   {(['off', 'track', 'album'] as const).map((mode) => {
                     const active = replayGainMode === mode
@@ -118,9 +107,7 @@ export default function SettingsPlaybackCard({
                         onClick={() => handleChangeReplayGain(mode)}
                         className={cn(
                           s1SegmentButtonClass,
-                          active
-                            ? 'font-semibold shadow'
-                            : 'text-zinc-400 hover:text-white'
+                          active ? 'font-semibold shadow' : 'text-zinc-400 hover:text-white'
                         )}
                         style={
                           active

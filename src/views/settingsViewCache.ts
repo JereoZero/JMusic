@@ -1,13 +1,7 @@
 import type { CoverCacheStats } from '../api/modules/types'
 
 export type SettingsTab =
-  | 'general'
-  | 'interface'
-  | 'playback'
-  | 'updates'
-  | 'about'
-  | 'agent'
-  | 'debug'
+  'general' | 'interface' | 'playback' | 'updates' | 'about' | 'agent' | 'debug'
 
 export const SETTINGS_DEBUG_CACHE_TTL_MS = 30_000
 

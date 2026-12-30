@@ -12,11 +12,7 @@ export default function SettingsInterfaceTab() {
 
       <SettingsPanel>
         <div data-testid="appearance-card">
-          <SettingsCardHeader
-            icon={Palette}
-            title="主题色与界面缩放"
-            hint="主题色与缩放"
-          />
+          <SettingsCardHeader icon={Palette} title="主题色与界面缩放" hint="主题色与缩放" />
           <SettingsRows>
             <ThemeColorSection />
             <UiScaleSection />
