@@ -253,14 +253,15 @@ pub async fn set_playback_options(
         _ => return Err("无效的 ReplayGain 模式".to_string()),
     };
     // 无缝播放固定开启；旧版本可能传 false，忽略并写回 true
-    let gapless = true;
+    let _ = gapless;
+    const GAPLESS_ENABLED: bool = true;
     db.set_setting(SETTING_GAPLESS, "true")
         .await
         .map_err(|e| e.to_string())?;
     db.set_setting(SETTING_REPLAY_GAIN_MODE, mode.as_str())
         .await
         .map_err(|e| e.to_string())?;
-    player.set_playback_options(gapless, mode).await?;
+    player.set_playback_options(GAPLESS_ENABLED, mode).await?;
     Ok(ApiResponse::ok(()))
 }
 
