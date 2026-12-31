@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { HORIZONTAL_VIEW_ENTER_MOTION } from '../viewEnterMotion'
 

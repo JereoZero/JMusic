@@ -16,11 +16,11 @@ permissions:
 jobs:
   # ===== CI 检查：每次 push/PR 都跑，tag push 时作为 build 的前置门禁 =====
   ci:
-    # 必须用 macOS：本项目仅支持 macOS（Windows 后续 / Linux 不支持）。
-    # `npm run gen:types` 会 `cargo test` 编译整个 crate，在 Linux 上会因
-    # tauri 依赖链拉入 gdk-sys（GTK3）而失败：gdk-3.0.pc not found。
+    # 完整 macOS CI 保留不变：`npm run gen:types` 会 `cargo test` 编译整个 crate，
+    # 在 Linux 上会因 tauri 依赖链拉入 gdk-sys（GTK3）而失败：gdk-3.0.pc not found。
     # 换用 ubuntu runner 需要额外 apt 安装 libgtk-3-dev 等一整套 Linux 桌面库，
-    # 而这些库与最终 macOS 产物无关，故直接对齐 build 用 macOS。
+    # 而这些库与最终 macOS 产物无关，故完整 CI 对齐 build 用 macOS。
+    # Windows PR 的轻量前端门禁见下方 windows-ci job。
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -85,6 +85,41 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'false'
         run: npm run check:rust:all
+
+  # ===== Windows 轻量 PR 前端门禁：只跑标准版前端检查，不跑 Pro/Aura 全量、Rust 与打包 =====
+  windows-ci:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install frontend dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Check workflow configuration
+        run: npm run check:workflows
+
+      - name: Architecture boundary check
+        run: npm run check:arch
+
+      - name: Typecheck all editions
+        run: npm run typecheck:all
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Standard tests
+        run: npm test
 
   # ===== 构建：仅 tag push 触发，依赖 CI 通过 =====
   build:
