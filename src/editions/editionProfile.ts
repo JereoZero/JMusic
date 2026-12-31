@@ -26,8 +26,10 @@ export interface EditionCapabilities {
     exitAriaLabel?: string
   }
   mini: {
-    /** Mini 双击封面 / 右上角展开键的语义 */
+    /** Mini 双击封面 / 右上角展开键的语义，也是统一右键菜单的退出目标（exit=主界面，lyrics=歌词） */
     activationMode: MiniActivationMode
+    /** 统一右键菜单是否提供 Aura 专属「设置」二级入口（标准/Pro false，Aura true） */
+    settingsEntry: boolean
   }
 }
 

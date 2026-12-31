@@ -14,7 +14,7 @@ import type { PlaylistSummary, Song } from '../../types'
 import { switchMiniPlaylist, selectMiniMusicFolder } from './actions'
 import { openAuraFallbackMenu } from './fallbackMenu'
 import { useAuraFallbackMenuStore } from './fallbackMenuStore'
-import type { AuraMiniMenuOptions } from './popupProtocol'
+import type { MiniPopupMenuOptions } from '../../utils/miniPopupProtocol'
 
 type NativeMenuEntry = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem
 
@@ -32,7 +32,7 @@ let nativeMenuShowing = false
  */
 export async function showAuraMiniSongMenuNative(
   song: Song | null,
-  options: AuraMiniMenuOptions
+  options: MiniPopupMenuOptions
 ): Promise<void> {
   if (nativeMenuShowing) return
   nativeMenuShowing = true
@@ -45,7 +45,7 @@ export async function showAuraMiniSongMenuNative(
 
 async function buildAndShowAuraMiniSongMenuNative(
   song: Song | null,
-  options: AuraMiniMenuOptions
+  options: MiniPopupMenuOptions
 ): Promise<void> {
   const { x, y } = options
   try {

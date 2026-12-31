@@ -3,9 +3,9 @@ import type { Song } from '../../types'
 import { showAuraMiniPopupSongMenu } from './popup'
 import { showAuraMiniSongMenuNative } from './nativeMenu'
 import { openAuraFallbackMenu } from './fallbackMenu'
-import type { AuraMiniMenuOptions } from './popupProtocol'
+import type { MiniPopupMenuOptions } from '../../utils/miniPopupProtocol'
 
-export type { AuraMiniMenuOptions }
+export type { MiniPopupMenuOptions as AuraMiniMenuOptions }
 
 /**
  * Aura Mini 专属右键入口：
@@ -15,7 +15,7 @@ export type { AuraMiniMenuOptions }
  */
 export async function showAuraMiniSongMenu(
   song: Song | null,
-  options: AuraMiniMenuOptions
+  options: MiniPopupMenuOptions
 ): Promise<void> {
   if (isWindows) {
     try {

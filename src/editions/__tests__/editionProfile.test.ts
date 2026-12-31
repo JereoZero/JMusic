@@ -13,7 +13,10 @@ describe('edition profile 能力表', () => {
       expect(profile.capabilities.updateCheck).toBe(true)
       expect(profile.capabilities.closeToTrayForced).toBe(false)
       expect(profile.capabilities.lyrics).toEqual({ initialImmersive: false, exitMode: 'back' })
-      expect(profile.capabilities.mini).toEqual({ activationMode: 'exit' })
+      expect(profile.capabilities.mini).toEqual({
+        activationMode: 'exit',
+        settingsEntry: false,
+      })
     }
   })
 })

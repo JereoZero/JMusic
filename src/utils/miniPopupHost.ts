@@ -10,25 +10,10 @@ import {
   MINI_POPUP_UPDATE_EVENT,
   MINI_POPUP_URL,
   MINI_POPUP_WIDTH,
+  type MiniPopupBasePayload,
 } from './miniPopupProtocol'
 
-/** 透明弹窗内容共用的基础字段：与版次无关，供标准版 / Aura 弹窗宿主复用。 */
-export interface MiniPopupWorkArea {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-export interface MiniPopupBasePayload {
-  primaryColor: string
-  surfaceColor: string
-  surfaceRaised: string
-  hairlineColor: string
-  anchorX: number
-  anchorY: number
-  workArea: MiniPopupWorkArea | null
-}
+export type { MiniPopupBasePayload, MiniPopupWorkArea } from './miniPopupProtocol'
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))

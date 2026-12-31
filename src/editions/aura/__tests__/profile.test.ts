@@ -13,5 +13,6 @@ describe('Aura edition profile 能力表', () => {
     expect(aura.capabilities.lyrics.exitLabel).toBe('返回小窗 (Esc)')
     expect(aura.capabilities.lyrics.exitAriaLabel).toBe('返回小窗')
     expect(aura.capabilities.mini.activationMode).toBe('lyrics')
+    expect(aura.capabilities.mini.settingsEntry).toBe(true)
   })
 })

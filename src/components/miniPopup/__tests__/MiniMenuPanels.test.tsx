@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '../../../test/utils'
 import type { PlaylistSummary, Song } from '../../../types'
-import type { AuraMiniPopupPayload } from '../popupProtocol'
-import { AuraMiniMenuPanel } from '../AuraMiniMenuPanel'
-import { AuraMiniSubmenuPanel } from '../AuraMiniSubmenuPanel'
+import type { MiniPopupPayload } from '../../../utils/miniPopupProtocol'
+import { MiniMenuPanel } from '../MiniMenuPanel'
+import { MiniSubmenuPanel } from '../MiniSubmenuPanel'
 
 vi.mock('../../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
@@ -19,11 +19,14 @@ const SONG: Song = {
   created_at: '2026-01-01T00:00:00Z',
 }
 
-const PAYLOAD: AuraMiniPopupPayload = {
+const PAYLOAD: MiniPopupPayload = {
   song: SONG,
   liked: false,
+  canMinimize: false,
+  canBackToMain: false,
   lyricsOpen: false,
   queueOpen: false,
+  capabilities: { exitTarget: 'lyrics', showSettings: true },
   primaryColor: '#4c8dff',
   surfaceColor: '#17171b',
   surfaceRaised: '#1e1e23',
@@ -40,15 +43,14 @@ const PLAYLISTS: PlaylistSummary[] = [
 
 const t = (zh: string) => zh
 
-describe('AuraMiniMenuPanel', () => {
-  it('两级结构：小窗歌词 / 播放列表 → 切换歌单 / 加入歌单 → 设置，无最小化与版本信息', () => {
+describe('MiniMenuPanel（统一主菜单）', () => {
+  it('Aura 能力：两级结构：小窗歌词 / 播放列表 → 切换歌单 / 加入歌单 → 设置，无最小化与版本信息', () => {
     const onAction = vi.fn()
     const onSubmenuIntent = vi.fn()
     const onSubmenuDismiss = vi.fn()
     render(
-      <AuraMiniMenuPanel
+      <MiniMenuPanel
         payload={PAYLOAD}
-        song={SONG}
         t={t}
         onAction={onAction}
         activeSubmenu={null}
@@ -79,9 +81,8 @@ describe('AuraMiniMenuPanel', () => {
 
   it('无歌曲时保留切换歌单与设置，隐藏加入歌单，仍无最小化', () => {
     render(
-      <AuraMiniMenuPanel
+      <MiniMenuPanel
         payload={{ ...PAYLOAD, song: null, lyricsOpen: true, queueOpen: true }}
-        song={null}
         t={t}
         onAction={vi.fn()}
         activeSubmenu={null}
@@ -97,12 +98,36 @@ describe('AuraMiniMenuPanel', () => {
       '设置',
     ])
   })
+
+  it('showSettings=false 时隐藏 Aura 专属设置入口，不出现设置分割线', () => {
+    render(
+      <MiniMenuPanel
+        payload={{
+          ...PAYLOAD,
+          capabilities: { exitTarget: 'main', showSettings: false },
+        }}
+        t={t}
+        onAction={vi.fn()}
+        activeSubmenu={null}
+        onSubmenuIntent={vi.fn()}
+        onSubmenuDismiss={vi.fn()}
+      />
+    )
+
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      '显示小窗歌词',
+      '显示播放列表',
+      '切换歌单',
+      '加入歌单',
+    ])
+    expect(screen.queryByText('设置')).toBeNull()
+    expect(screen.getAllByRole('separator')).toHaveLength(1)
+  })
 })
 
-describe('AuraMiniSubmenuPanel', () => {
+describe('MiniSubmenuPanel（统一二级菜单）', () => {
   const baseProps = {
     payload: PAYLOAD,
-    song: SONG,
     playlists: PLAYLISTS,
     loading: false,
     loadError: false,
@@ -112,7 +137,7 @@ describe('AuraMiniSubmenuPanel', () => {
 
   it('切换歌单二级：我喜欢 / 本地 / 分割线 / 自建歌单，点击发送对应切换动作', () => {
     const onAction = vi.fn()
-    render(<AuraMiniSubmenuPanel {...baseProps} kind="switch-playlist" onAction={onAction} />)
+    render(<MiniSubmenuPanel {...baseProps} kind="switch-playlist" onAction={onAction} />)
 
     const menu = screen.getByRole('menu', { name: '切换歌单' })
     expect(menu).toBeInTheDocument()
@@ -136,7 +161,7 @@ describe('AuraMiniSubmenuPanel', () => {
   })
 
   it('切换歌单二级：没有自建歌单时在分割线后显示禁用提示', () => {
-    render(<AuraMiniSubmenuPanel {...baseProps} kind="switch-playlist" playlists={[]} />)
+    render(<MiniSubmenuPanel {...baseProps} kind="switch-playlist" playlists={[]} />)
     const empty = screen.getByRole('menuitem', { name: '还没有歌单' })
     expect(empty).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getAllByRole('separator')).toHaveLength(1)
@@ -145,7 +170,7 @@ describe('AuraMiniSubmenuPanel', () => {
   it('加入歌单二级：我喜欢可添加，已收藏时勾选禁用；歌单与新建歌单动作带歌曲路径', () => {
     const onAction = vi.fn()
     const { rerender } = render(
-      <AuraMiniSubmenuPanel {...baseProps} kind="add-to-playlist" onAction={onAction} />
+      <MiniSubmenuPanel {...baseProps} kind="add-to-playlist" onAction={onAction} />
     )
 
     expect(screen.getByRole('menu', { name: '加入歌单' })).toBeInTheDocument()
@@ -168,7 +193,7 @@ describe('AuraMiniSubmenuPanel', () => {
     expect(onAction).toHaveBeenCalledWith({ type: 'new-playlist', path: SONG.path })
 
     rerender(
-      <AuraMiniSubmenuPanel
+      <MiniSubmenuPanel
         {...baseProps}
         payload={{ ...baseProps.payload, liked: true }}
         kind="add-to-playlist"
@@ -180,7 +205,7 @@ describe('AuraMiniSubmenuPanel', () => {
 
   it('设置二级只有选择文件夹一项', () => {
     const onAction = vi.fn()
-    render(<AuraMiniSubmenuPanel {...baseProps} kind="settings" onAction={onAction} />)
+    render(<MiniSubmenuPanel {...baseProps} kind="settings" onAction={onAction} />)
     expect(screen.getByRole('menu', { name: '设置' })).toBeInTheDocument()
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['选择文件夹'])
     fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
