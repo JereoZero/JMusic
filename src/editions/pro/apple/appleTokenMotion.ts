@@ -1,5 +1,8 @@
 import type { LyricLine, LyricWord } from '../../../utils/lyricsParser'
-import { estimateAppleSingingMs, estimateAppleSweepDurationMs } from './appleCssMotion'
+import {
+  estimateAppleSingingMs,
+  estimateAppleSweepDurationMs,
+} from '../../../components/player/lyrics/apple/appleCssMotion'
 
 export interface AppleTokenTiming {
   text: string

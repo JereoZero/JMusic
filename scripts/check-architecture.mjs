@@ -105,12 +105,10 @@ const STORE_HOOKS_ALLOWLIST = new Map([
 ])
 
 /**
- * 版次边界已知白名单：标准版稳定样式 6 暂寄 Pro 目录，待 3号排版修复
- * `fix/3-lyrics-en-typography` 合入后再把共享实现归位并删除本条。
+ * 版次边界已知白名单：稳定样式 6 已归位共享层（src/components/player/lyrics/apple/），
+ * 当前不再允许共享层/标准版反向依赖 Pro 目录；保留空表用于后续确需登记的例外。
  */
-const PRO_EDITION_ALLOWLIST = new Map([
-  ['src/editions/standard/lyricsApple.tsx', new Set(['src/editions/pro/apple/AppleCssLyrics.tsx'])],
-])
+const PRO_EDITION_ALLOWLIST = new Map()
 
 /** @param {string} rel */
 function isAuraPath(rel) {
@@ -203,9 +201,11 @@ function runSelfTest() {
       expect: { proEditionViolations: 1 },
     },
     {
-      name: 'Pro 已知白名单命中',
-      edges: [['src/editions/standard/lyricsApple.tsx', 'src/editions/pro/apple/AppleCssLyrics.tsx']],
-      expect: { proEditionViolations: 0, proEditionAllowlistHits: 1 },
+      name: 'Pro 版次边界：原样式 6 反向依赖路径已拦截',
+      edges: [
+        ['src/editions/standard/lyricsApple.tsx', 'src/editions/pro/apple/AppleCssLyrics.tsx'],
+      ],
+      expect: { proEditionViolations: 1, proEditionAllowlistHits: 0 },
     },
     {
       name: 'Aura 版次越界（shared→aura）',
@@ -527,10 +527,12 @@ if (rules.proEditionViolations.length > 0) {
   console.error('❌ 发现版次越界：共享/标准层引入了 Pro 专属模块（src/editions/pro/**）：')
   for (const item of rules.proEditionViolations) console.error(`  - ${item}`)
 } else {
-  console.log('✅ Pro 版次边界检查通过（共享/标准层未新增 editions/pro 依赖）')
+  console.log(
+    `✅ Pro 版次边界检查通过（共享/标准层未引入 editions/pro 依赖；Pro 白名单命中 ${rules.proEditionAllowlistHits.length}）`
+  )
 }
 if (rules.proEditionAllowlistHits.length > 0) {
-  console.log('版次白名单命中（已知待归位，3号歌词排版修复合入后移除）：')
+  console.log('版次白名单命中（需严格评审并说明理由）：')
   for (const item of rules.proEditionAllowlistHits) console.log(`  - ${item}`)
 }
 if (rules.proEditionAllowlistUnused.length > 0) {

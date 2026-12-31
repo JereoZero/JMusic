@@ -1,16 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '../../../../test/utils'
+import { fireEvent, render, screen } from '../../../../test/utils'
 import { buildFlatLyricsPalette } from '../../../../utils/lyricsPalette'
 import { usePlayerStore } from '../../../../stores/playerStore'
 import type { LyricsAppleImmersiveProps } from '../../../lyricsAppleTypes'
-import AppleCssLyrics from '../AppleCssLyrics'
 import AppleTokenLyrics from '../AppleTokenLyrics'
 
 function createProps(
   overrides: Partial<LyricsAppleImmersiveProps> = {}
 ): LyricsAppleImmersiveProps {
   return {
-    styleNumber: 6,
+    styleNumber: 7,
     palette: buildFlatLyricsPalette('#181818', '#7fb4ff'),
     accent: '#7fb4ff',
     styleVars: {},
@@ -48,19 +47,16 @@ function createProps(
   }
 }
 
-describe.each([
-  ['样式 6 CSS 扫光', AppleCssLyrics, 6],
-  ['样式 7 Token 点亮', AppleTokenLyrics, 7],
-] as const)('%s 共用播控区', (_name, Component, styleNumber) => {
+describe('样式 7 Token 点亮 共用播控区', () => {
   it('播控顺序为 模式 / 上一首 / 播放 / 下一首 / 喜欢，模式循环与点赞回调可用', () => {
     const onCyclePlayMode = vi.fn()
     const onToggleLike = vi.fn()
     const props = createProps({
-      styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+      styleNumber: 7,
       onCyclePlayMode,
       onToggleLike,
     })
-    render(<Component {...props} />)
+    render(<AppleTokenLyrics {...props} />)
 
     const transport = document.querySelector('.lyrics-apple-transport') as HTMLElement
     expect(transport).not.toBeNull()
@@ -109,9 +105,9 @@ describe.each([
 
   it('右上角退出键点击后写一次性弹跳标记，与播放键共用 420ms 回弹节奏', () => {
     render(
-      <Component
+      <AppleTokenLyrics
         {...createProps({
-          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          styleNumber: 7,
           topControls: (
             <button type="button" className="lyrics-apple-exit" aria-label="退出全屏歌词">
               退出
@@ -125,11 +121,11 @@ describe.each([
     expect(exitBtn).toHaveAttribute('data-apple-pop', '1')
   })
 
-  it('底部工具按钮：60 系列（样式 6）不渲染进度条下方工具区，70 系列（样式 7）保留并写一次性微弹标记', () => {
+  it('底部工具按钮：样式 7 保留并写一次性微弹标记', () => {
     render(
-      <Component
+      <AppleTokenLyrics
         {...createProps({
-          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          styleNumber: 7,
           actions: (
             <button type="button" aria-label="隐藏歌词">
               隐藏
@@ -143,12 +139,6 @@ describe.each([
         })}
       />
     )
-    if (styleNumber === 6) {
-      expect(document.querySelector('.lyrics-apple-utility')).toBeNull()
-      expect(screen.queryByRole('button', { name: '隐藏歌词' })).toBeNull()
-      expect(screen.queryByRole('button', { name: '放大歌词' })).toBeNull()
-      return
-    }
     const hideBtn = screen.getByRole('button', { name: '隐藏歌词' })
     const fontBtn = screen.getByRole('button', { name: '放大歌词' })
     fireEvent.click(hideBtn)
@@ -161,9 +151,9 @@ describe.each([
     const onPrev = vi.fn()
     const onNext = vi.fn()
     render(
-      <Component
+      <AppleTokenLyrics
         {...createProps({
-          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          styleNumber: 7,
           onPrev,
           onNext,
         })}
@@ -191,10 +181,10 @@ describe.each([
   it('点击播放键与封面都会触发回调并交替驱动弹动标记，播放图标使用形变字形而非旧 SVG', () => {
     const onCoverClick = vi.fn()
     const props = createProps({
-      styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+      styleNumber: 7,
       onCoverClick,
     })
-    render(<Component {...props} />)
+    render(<AppleTokenLyrics {...props} />)
     const root = document.querySelector('.lyrics-apple-root') as HTMLElement
     const playBtn = root.querySelector('.lyrics-apple-play') as HTMLElement
     const coverBtn = root.querySelector('.lyrics-apple-cover') as HTMLElement
@@ -215,9 +205,9 @@ describe.each([
 
   it('暂停态点击播放键标记 play（封面放大），播放态点击标记 pause（封面缩小）', () => {
     const { unmount } = render(
-      <Component
+      <AppleTokenLyrics
         {...createProps({
-          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          styleNumber: 7,
           isPlaying: false,
         })}
       />
@@ -229,9 +219,9 @@ describe.each([
     unmount()
 
     render(
-      <Component
+      <AppleTokenLyrics
         {...createProps({
-          styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+          styleNumber: 7,
           isPlaying: true,
         })}
       />
@@ -249,9 +239,9 @@ describe.each([
       ['hot', '随机热播'],
     ] as const) {
       const { unmount } = render(
-        <Component
+        <AppleTokenLyrics
           {...createProps({
-            styleNumber: styleNumber as LyricsAppleImmersiveProps['styleNumber'],
+            styleNumber: 7,
             playMode: mode,
             isLiked: true,
           })}
@@ -268,240 +258,6 @@ describe.each([
       expect(heart).toHaveAttribute('width', '22')
       expect(heart).toHaveAttribute('stroke-width', '2.4')
       unmount()
-    }
-  })
-})
-
-describe('样式 6 逐字放大原型', () => {
-  it('当前句按字词拆成 span，底层与扫光层节点数量一致，非当前句保持整段文本', () => {
-    render(
-      <AppleCssLyrics
-        {...createProps({
-          styleNumber: 6,
-          lyricLines: [
-            { time: 0, text: '一二三四' },
-            { time: 4000, text: '下一句' },
-          ],
-          lineIndex: 0,
-        })}
-      />
-    )
-
-    const baseTokens = document.querySelectorAll(
-      '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-token'
-    )
-    const sweepTokens = document.querySelectorAll(
-      '.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep .lyrics-apple-token'
-    )
-    expect(baseTokens).toHaveLength(4)
-    expect(sweepTokens).toHaveLength(4)
-    expect(
-      Array.from(baseTokens)
-        .map((el) => el.textContent)
-        .join('')
-    ).toBe('一二三四')
-    expect(baseTokens[3]).not.toHaveAttribute('data-apple-token-emphasis')
-    const inactiveBase = document.querySelectorAll(
-      '.lyrics-apple-line:not(.is-active) .lyrics-apple-line-text-base .lyrics-apple-token'
-    )
-    expect(inactiveBase).toHaveLength(0)
-  })
-
-  it('样式 6 默认即 62B6 定稿变体，与 6-2 等历史变体共用逐字 DOM，根节点标记区分当前档位', () => {
-    const { unmount } = render(
-      <AppleCssLyrics
-        {...createProps({
-          styleNumber: 6,
-          lyricLines: [{ time: 0, text: '一二三四' }],
-          lineIndex: 0,
-        })}
-      />
-    )
-    expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
-    expect(document.querySelector('[data-apple-css-variant="6-1-2b6"]')).toBeInTheDocument()
-    unmount()
-
-    render(
-      <AppleCssLyrics
-        {...createProps({
-          styleNumber: 6,
-          appleCssVariant: '6-2',
-          lyricLines: [{ time: 0, text: '一二三四' }],
-          lineIndex: 0,
-        })}
-      />
-    )
-    expect(document.querySelector('[data-lyrics-style="apple-css-2"]')).toBeInTheDocument()
-    expect(document.querySelector('[data-apple-css-variant="6-2"]')).toBeInTheDocument()
-    expect(
-      document.querySelectorAll('.lyrics-apple-line.is-active [data-apple-token]')
-    ).toHaveLength(8)
-    expect(document.querySelectorAll('.lyrics-apple-line-text-sweep')).toHaveLength(1)
-  })
-
-  it('样式 6 定稿（62B6）：当前行字形只做 3D 后仰扶正与纵向 scaleY 微涌，不含横向 skew / 位移', () => {
-    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
-    try {
-      render(
-        <AppleCssLyrics
-          {...createProps({
-            styleNumber: 6,
-            lyricLines: [
-              { time: 0, text: '一二三四' },
-              { time: 10_000, text: '下一句' },
-            ],
-            lineIndex: 0,
-          })}
-        />
-      )
-      expect(document.querySelector('[data-lyrics-style="apple-css"]')).toBeInTheDocument()
-      expect(document.querySelector('[data-apple-css-variant="6-1-2b6"]')).toBeInTheDocument()
-      const glyphs = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
-        )
-      )
-      expect(glyphs).toHaveLength(4)
-      expect(glyphs[0].style.transform).toContain('perspective(900px) rotateX(')
-      expect(glyphs[0].style.transform).not.toContain('skewX(')
-      expect(glyphs[0].style.transform).not.toContain('translate3d')
-      expect(glyphs[0].style.transform).not.toContain('translateX')
-      // 尚未扫到的末字保持 6.8° 后仰、scaleY 为 1（transform 省略 scale）
-      expect(glyphs[3].style.transform).toContain('rotateX(6.8deg)')
-      expect(glyphs[3].style.transform).not.toContain('scale(')
-      // 至少一个正在过光的字处于纵向微涌（scaleY 1.000–1.008 的轻微上涌）
-      const scales = glyphs
-        .map((glyph) => glyph.style.transform.match(/scale\([^,]+,\s*([\d.]+)\)/))
-        .filter((match): match is RegExpMatchArray => Boolean(match))
-        .map((match) => Number(match[1]))
-      expect(scales.some((value) => value > 1.0005 && value <= 1.0085)).toBe(true)
-    } finally {
-      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
-    }
-  })
-
-  it('暂停时切换 样式 6 定稿 / 6-2 历史变体以及同一句内 seek 都会立即重算当前句逐字状态', () => {
-    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
-    try {
-      const baseProps = createProps({
-        styleNumber: 6,
-        lyricLines: [
-          { time: 0, text: '一二三四' },
-          { time: 4000, text: '下一句' },
-        ],
-        lineIndex: 0,
-      })
-      const { rerender } = render(<AppleCssLyrics {...baseProps} />)
-      const baseToken = document.querySelector(
-        '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
-      ) as HTMLElement
-      const sweepToken = document.querySelector(
-        '.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep .lyrics-apple-glyph'
-      ) as HTMLElement
-      const transform61 = baseToken.style.transform
-      expect(transform61).not.toBe('')
-
-      rerender(<AppleCssLyrics {...baseProps} appleCssVariant="6-2" />)
-      const transform62 = baseToken.style.transform
-      expect(transform62).not.toBe(transform61)
-      expect(sweepToken.style.transform).toBe(transform62)
-
-      act(() => {
-        usePlayerStore.setState({ currentTime: 2.8, isPlaying: false })
-      })
-      expect(baseToken.style.transform).not.toBe(transform62)
-    } finally {
-      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
-    }
-  })
-
-  it('6-1-1 当前行逐字带平面斜切并随扫光扶正，根节点与样式标识区分', () => {
-    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
-    try {
-      render(
-        <AppleCssLyrics
-          {...createProps({
-            styleNumber: 6,
-            appleCssVariant: '6-1-1',
-            lyricLines: [
-              { time: 0, text: '一二三四' },
-              { time: 10_000, text: '下一句' },
-            ],
-            lineIndex: 0,
-          })}
-        />
-      )
-      expect(document.querySelector('[data-lyrics-style="apple-css-611"]')).toBeInTheDocument()
-      expect(document.querySelector('[data-apple-css-variant="6-1-1"]')).toBeInTheDocument()
-      const glyphs = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
-        )
-      )
-      expect(glyphs).toHaveLength(4)
-      expect(glyphs[0].style.transform).toContain('skewX(')
-      // 最后几个字尚未被光扫到：保持降低后的起始倾斜，不产生上浮/拉伸
-      expect(glyphs[3].style.transform).toContain('skewX(')
-      expect(glyphs[3].style.transform).not.toContain('translate3d')
-      expect(glyphs[3].style.transform).not.toContain('scale(')
-    } finally {
-      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
-    }
-  })
-
-  it('6-1-2 当前行逐字带轻 3D 后仰扶正', () => {
-    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
-    try {
-      render(
-        <AppleCssLyrics
-          {...createProps({
-            styleNumber: 6,
-            appleCssVariant: '6-1-2',
-            lyricLines: [{ time: 0, text: '一二三四' }],
-            lineIndex: 0,
-          })}
-        />
-      )
-      expect(document.querySelector('[data-lyrics-style="apple-css-612"]')).toBeInTheDocument()
-      expect(document.querySelector('[data-apple-css-variant="6-1-2"]')).toBeInTheDocument()
-      const glyph = document.querySelector<HTMLElement>(
-        '.lyrics-apple-line.is-active .lyrics-apple-line-text-base .lyrics-apple-glyph'
-      )
-      expect(glyph?.style.transform).toContain('perspective(900px) rotateX(')
-      expect(glyph?.style.transform).not.toContain('skewX(')
-    } finally {
-      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
-    }
-  })
-
-  it('6-2 clean 档字体端正：当前行保留逐字扫光节点，但不写任何逐字形变与辉光', () => {
-    usePlayerStore.setState({ currentTime: 0.5, isPlaying: false })
-    try {
-      render(
-        <AppleCssLyrics
-          {...createProps({
-            styleNumber: 6,
-            appleCssVariant: '6-2-clean',
-            lyricLines: [{ time: 0, text: '一二三四' }],
-            lineIndex: 0,
-          })}
-        />
-      )
-      expect(document.querySelector('[data-lyrics-style="apple-css-2"]')).toBeInTheDocument()
-      expect(document.querySelector('[data-apple-css-variant="6-2-clean"]')).toBeInTheDocument()
-      expect(
-        document.querySelectorAll('.lyrics-apple-line.is-active .lyrics-apple-line-text-sweep')
-      ).toHaveLength(1)
-      const glyphs = Array.from(
-        document.querySelectorAll<HTMLElement>('.lyrics-apple-line.is-active .lyrics-apple-glyph')
-      )
-      expect(glyphs).toHaveLength(8)
-      for (const glyph of glyphs) {
-        expect(glyph.style.transform).toBe('')
-        expect(glyph.style.textShadow).toBe('')
-      }
-    } finally {
-      usePlayerStore.setState({ currentTime: 0, isPlaying: false })
     }
   })
 

@@ -1,7 +1,7 @@
 import '../../styles/lyrics/apple-css.css'
 import '../../styles/lyrics/apple-token.css'
 import type { LyricsAppleImmersiveProps } from '../lyricsAppleTypes'
-import AppleCssLyrics from './apple/AppleCssLyrics'
+import AppleCssLyrics from '../../components/player/lyrics/apple/AppleCssLyrics'
 import AppleTokenLyrics from './apple/AppleTokenLyrics'
 
 /**
