@@ -136,7 +136,9 @@ fn standard_frames(pcm: &[f32], channels: usize) -> Vec<Frame> {
     if channels == 1 {
         pcm.iter().map(|&sample| Frame::from_mono(sample)).collect()
     } else {
-        pcm.chunks_exact(2)
+        pcm.as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| Frame::new(pair[0], pair[1]))
             .collect()
     }
