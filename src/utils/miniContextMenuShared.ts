@@ -4,7 +4,7 @@ import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import type { Song } from '../types'
 
-/** 标准版 / Pro Mini 右键入口参数（Aura 使用 src/aura/mini/popupProtocol.ts）。 */
+/** 标准版 / Pro Mini 右键入口参数（Aura 统一使用 utils/miniPopupProtocol.ts 的 MiniPopupMenuOptions）。 */
 export interface MiniSongMenuOptions {
   /** 点击处的窗口内坐标：用于 HTML 兜底菜单定位与「新建歌单…」浮层的锚点 */
   x: number

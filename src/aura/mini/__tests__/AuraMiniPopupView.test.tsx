@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '../../../test/utils'
 import AuraMiniPopupView from '../AuraMiniPopupView'
-import type { AuraMiniPopupPayload } from '../popupProtocol'
+import type { MiniPopupPayload } from '../../../utils/miniPopupProtocol'
 import type { PlaylistSummary } from '../../../types'
 
 class MockResizeObserver {
@@ -30,7 +30,7 @@ const tauriMocks = vi.hoisted(() => {
       return vi.fn()
     }),
     getPlaylists: vi.fn(),
-    emitUpdate: (payload: AuraMiniPopupPayload) => {
+    emitUpdate: (payload: MiniPopupPayload) => {
       const handler = listeners.get('mini-popup-update')
       if (!handler) throw new Error('mini-popup-update listener not registered')
       handler({ payload })
@@ -86,11 +86,14 @@ const PLAYLISTS: PlaylistSummary[] = Array.from({ length: 12 }, (_, i) => ({
   cover_path: null,
 }))
 
-const PAYLOAD: AuraMiniPopupPayload = {
+const PAYLOAD: MiniPopupPayload = {
   song: SONG,
   liked: false,
+  canMinimize: false,
+  canBackToMain: false,
   lyricsOpen: false,
   queueOpen: false,
+  capabilities: { exitTarget: 'lyrics', showSettings: true },
   primaryColor: '#4c8dff',
   surfaceColor: '#17171b',
   surfaceRaised: '#1e1e23',
@@ -100,7 +103,7 @@ const PAYLOAD: AuraMiniPopupPayload = {
   workArea: { x: 0, y: 0, width: 1920, height: 1080 },
 }
 
-async function renderAndOpen(payload: AuraMiniPopupPayload = PAYLOAD) {
+async function renderAndOpen(payload: MiniPopupPayload = PAYLOAD) {
   const view = render(<AuraMiniPopupView />)
   await waitFor(() => {
     expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-ready')

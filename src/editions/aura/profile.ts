@@ -16,6 +16,7 @@ export const EDITION_PROFILE = defineEditionProfile({
     },
     mini: {
       activationMode: 'lyrics',
+      settingsEntry: true,
     },
   },
 })
