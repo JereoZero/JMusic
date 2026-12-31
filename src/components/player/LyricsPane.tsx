@@ -14,9 +14,9 @@ import { cn } from '../../utils/cn'
 import { getOnPrimary } from '../../config/themes'
 import { GRAVITY_EASE, GRAVITY_IN_EASE } from '../../utils/motion'
 import {
+  computeClassicP4Line,
   computeLyricTranslationFontSize,
   computeStyle3HeroFontSize,
-  estimateLyricUnits,
   FLAT_HERO_VARIANTS,
   getHeroCharScale,
   getLyricTranslationClampLines,
@@ -28,35 +28,6 @@ import { WildLyricsLine } from '@lyrics-wild'
 const CURRENT_LINE_SCALE = 1.25
 /** 正常歌词页当前行相对普通行的放大倍率：与上下歌词接近、只略大一点即可 */
 const NORMAL_CURRENT_LINE_SCALE = 1.18
-
-/**
- * 歌词一 P4 行字号：按设计稿 1600×1000 的「普通句 35px / 当前句 43px」随面板宽度等比缩放，
- * 再乘用户字号倍率；单句优先缩小到一行内显示（设计稿是 nowrap 单行），
- * 只有极长句才允许降级换行，避免真实歌词里常见的长英文句把胶囊撑成两三行的大色块。
- */
-function computeClassicP4Line(
-  text: string,
-  isCurrent: boolean,
-  viewportWidth: number,
-  lyricFontSize: number
-) {
-  const paneWidth = viewportWidth > 0 ? viewportWidth : 848
-  const fontScale = Math.max(0.6, lyricFontSize / 24)
-  const desiredIdle = Math.min(36, Math.max(19, paneWidth * 0.0413)) * fontScale
-  const desiredCurrent = Math.min(44, Math.max(24, paneWidth * 0.0507)) * fontScale
-  const listWidth = paneWidth * 0.888 // 列表左右 5.6% 留白
-  const available = Math.max(160, isCurrent ? listWidth - 58 : listWidth - 8)
-  const units = estimateLyricUnits(text)
-  const fit = available / (Math.max(units, 1) * (isCurrent ? 1.04 : 1.01))
-  const desired = isCurrent ? desiredCurrent : desiredIdle
-  if (fit < desired * 0.62) {
-    return {
-      fontSize: Math.max(15, Math.round(Math.min(desired * 0.7, Math.max(18, fit * 1.08)))),
-      wrap: true,
-    }
-  }
-  return { fontSize: Math.max(12, Math.round(Math.min(desired, fit))), wrap: false }
-}
 
 export type LyricsPaneVariant = 'normal' | 'classic' | 'windows' | 'flat-fx' | 'wild'
 
@@ -125,6 +96,7 @@ function LyricsPane({
   // P4 行字号按右侧歌词面板实际宽度缩放：全屏切入时 useLyricsScroll 的视口宽度可能尚未回填，
   // 这里直接量歌词容器宽度兜底，避免在 1200 宽窗口仍按 1600 设计的 848px 面板出 35px 字号而横向溢出。
   const [classicPaneWidth, setClassicPaneWidth] = useState(0)
+  const [classicFontFamily, setClassicFontFamily] = useState('')
   useLayoutEffect(() => {
     if (variant !== 'classic') return
     const el = lyricsContainerRef.current
@@ -132,6 +104,8 @@ function LyricsPane({
     const update = () => {
       const width = el.clientWidth
       if (width > 0) setClassicPaneWidth((prev) => (prev === width ? prev : width))
+      const family = window.getComputedStyle(el).fontFamily
+      if (family) setClassicFontFamily((prev) => (prev === family ? prev : family))
     }
     update()
     if (typeof ResizeObserver === 'undefined') return
@@ -363,7 +337,8 @@ function LyricsPane({
                     line.text,
                     isCurrent,
                     classicViewportWidth,
-                    lyricFontSize
+                    lyricFontSize,
+                    classicFontFamily
                   )
                   return (
                     <div
