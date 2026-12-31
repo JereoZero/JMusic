@@ -28,7 +28,14 @@ export const STATIC_CONTRACT_ALLOWLIST: readonly StaticContractAllowlistEntry[] 
 ]
 
 const REPO_PATH_PATTERN = /^(?:src|scripts|src-tauri)\//
+/** 架构/配置契约会读取仓库根目录的构建配置文件，仅放行明确的配置文件。 */
+const ROOT_CONFIG_SOURCE_PATTERN =
+  /^(?:tsconfig(?:\.base|\.pro|\.aura)?\.json|vite\.config\.ts|vitest\.config\.ts|package\.json)$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+
+function isAllowedSourcePath(path: string): boolean {
+  return REPO_PATH_PATTERN.test(path) || ROOT_CONFIG_SOURCE_PATTERN.test(path)
+}
 
 /** 校验登记项（返回问题列表，空数组表示通过）；供 1B 落地及后续门禁复用。 */
 export function validateStaticContractAllowlist(
@@ -51,7 +58,7 @@ export function validateStaticContractAllowlist(
       problems.push(`${label}: sources 不能为空`)
     } else {
       for (const source of entry.sources) {
-        if (!REPO_PATH_PATTERN.test(source)) {
+        if (!isAllowedSourcePath(source)) {
           problems.push(`${label}: source 路径无效: ${source}`)
         }
       }

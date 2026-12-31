@@ -1,12 +1,6 @@
 import { parse, type Rule } from 'postcss'
 import { describe, expect, it } from 'vitest'
-
-async function readTokensCss(): Promise<string> {
-  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做样式契约断言
-  const fs = await import(/* @vite-ignore */ 'node:fs')
-  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-  return fs.readFileSync(`${cwd}/src/styles/base/tokens.css`, 'utf8') as string
-}
+import { readSource } from '../../test/readSource'
 
 function isInLayer(rule: Rule): boolean {
   let parent: unknown = rule.parent
@@ -20,7 +14,7 @@ function isInLayer(rule: Rule): boolean {
 
 describe('Tailwind v4 级联层重置保护', () => {
   it('全局 margin/padding 清零必须位于 @layer base，不能压过工具类', async () => {
-    const root = parse(await readTokensCss(), { from: 'tokens.css' })
+    const root = parse(await readSource('src/styles/base/tokens.css'), { from: 'tokens.css' })
     const universalResets: Rule[] = []
 
     root.walkRules((rule) => {

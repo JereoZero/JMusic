@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { EDITION_ALIAS_FILES, resolveAppEdition } from '../editionAliases'
-
-interface NodeFs {
-  readFileSync(path: string, encoding: string): string
-}
+import { readSource } from '../../test/readSource'
 
 interface TsConfig {
   extends?: string
@@ -42,10 +39,7 @@ function expectedEditionPaths(edition: 'standard' | 'pro' | 'aura'): Record<stri
 }
 
 async function readProjectFile(relativePath: string): Promise<string> {
-  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取配置做静态契约断言
-  const fs = (await import(/* @vite-ignore */ 'node:fs')) as NodeFs
-  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-  return fs.readFileSync(`${cwd}/${relativePath}`, 'utf8')
+  return readSource(relativePath)
 }
 
 describe('双版本 TypeScript 别名与门禁配置契约', () => {
