@@ -5,10 +5,13 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   主题色: 'Accent color',
   界面缩放: 'Interface scale',
   主题色与界面缩放: 'Theme & interface scale',
-  '6 种整屏主题，随专辑色与封面变化；首次默认「模糊 1」，液态玻璃可单独开关。':
-    '6 full-window themes that follow album colors and cover art; defaults to "Blur 1". Liquid glass is an independent toggle.',
+  '2 个基础整屏主题（渐变 / 模糊），随专辑色与封面变化；首次默认「渐变」。液态玻璃仅 Pro 版提供，可单独开关。':
+    '2 base full-window themes (Gradient / Blur) that follow album colors and cover art; defaults to "Gradient". Liquid glass is only available in Pro with an independent toggle.',
   'Mac 液态玻璃': 'Mac Liquid Glass',
+  'Mac 液态玻璃（Pre-Alpha）': 'Mac Liquid Glass (Pre-Alpha)',
   'Mac 液态玻璃（开发中）': 'Mac Liquid Glass (In development)',
+  '（Pre-Alpha）': ' (Pre-Alpha)',
+  '（Beta）': ' (Beta)',
   '（开发中）': ' (In development)',
   液态玻璃: 'Liquid glass',
   平面: 'Flat',
@@ -16,20 +19,15 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   模糊: 'Blur',
   '平面 1': 'Flat 1',
   '平面 2': 'Flat 2',
-  '渐变 1': 'Gradient 1',
-  '渐变 2': 'Gradient 2',
-  '模糊 1': 'Blur 1',
-  '模糊 2': 'Blur 2',
   'macOS 原生材质 / Windows Win11 风格透光背景':
     'macOS native material / Windows Win11-style translucent background',
   专辑底色纯色平面: 'Solid album-color plane',
   '比平面 1 略亮，右上压暗': 'Slightly lighter than Flat 1, darker top-right',
   '左上近黑，右下极淡专辑色': 'Near-black top-left, subtle album tint bottom-right',
-  '左上暗，右下透出专辑色': 'Dark top-left, album tint bottom-right',
   '重模糊封面，暗调偏深': 'Heavy cover blur, deeper tones',
-  '深模糊封面，暗调柔和': 'Deep cover blur, softer dark tones',
   '（调试中）': ' (Beta)',
   '液态玻璃质感（调试中）': 'Liquid glass (Beta)',
+  '液态玻璃质感（Pre-Alpha）': 'Liquid glass (Pre-Alpha)',
   'macOS 原生材质': 'macOS native material',
   'macOS 原生 Mini 播放器（SwiftUI）': 'macOS native Mini player (SwiftUI)',
   'macOS 的 Mini 模式使用 SwiftUI 原生窗口；关闭后回退现有 React Mini。Windows 端不可用。':
@@ -46,15 +44,11 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   'Mac 液态玻璃主题': 'Mac Liquid Glass theme',
   '标准版已隐藏 Agent 页面；旧版本遗留的本机 Agent 控制可在此关闭':
     'The Agent page is hidden in the Standard edition; turn off any leftover local Agent control from older versions here',
-  '标准版已隐藏该主题入口；旧版本遗留的液态玻璃主题可在此关闭，关闭后回退默认「渐变 1」':
-    'This theme entry is hidden in the Standard edition; turn off any leftover Liquid Glass theme from older versions here, which falls back to "Gradient 1"',
-  '标准版已隐藏液态玻璃质感开关；旧版本遗留的开启状态可在此关闭':
-    'This switch is hidden in the Standard edition; turn off any leftover glass effect state from older versions here',
   液态玻璃质感: 'Liquid glass',
   '仅控制按键、侧栏、底栏与卡片的玻璃光感，不影响整屏背景':
     'Controls glass highlights on buttons, sidebar, player bar, and cards only; does not affect the full-window background.',
-  '开启后按钮、侧栏、底栏与设置卡片使用半透明玻璃高光；关闭为实色平面。独立于 6 档主题，随时可切换。':
-    'Adds translucent glass highlights to buttons, sidebar, player bar, and settings cards while keeping theme colors pure. Independent of the 6 themes.',
+  '开启后按钮、侧栏、底栏与设置卡片使用半透明玻璃高光；关闭为实色平面。独立于整屏背景主题，随时可切换。':
+    'Adds translucent glass highlights to buttons, sidebar, player bar, and settings cards while keeping theme colors pure. Independent of the full-window background theme.',
   'Logo 跟随主题变色': 'Logo follows accent color',
   '默认开启。开启后仅把 Logo 的非白色主色区域替换为当前主题色，白色图形保持不变。':
     'On by default. Recolors the non-white part of the logo to the current accent; white shapes stay unchanged.',
@@ -88,10 +82,10 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
 
   // ---- Settings: debug ----
   开发者模式: 'Developer mode',
-  '默认关闭。开启后在「界面 → 主题设置」显示隐藏的「平面 1 / 平面 2」主题；关闭时若正在使用平面主题会自动切回「模糊 1」。':
-    'Off by default. When enabled, shows the hidden "Flat 1 / Flat 2" themes under Interface → Theme settings. Turning it off while a Flat theme is active switches back to "Blur 1".',
-  '整屏主题随专辑色与封面变化；首次默认「渐变 1」。液态玻璃质感开关独立控制按键与侧栏光感；「Mac 液态玻璃」主题控制整屏背景，macOS 用原生材质、Windows 用 Win11 风格背景。':
-    'Full-window themes follow album color and cover art; defaults to "Gradient 1". The Liquid glass switch independently controls button/sidebar highlights; the Mac Liquid Glass theme controls the full-window background, using native material on macOS and a Win11-style background on Windows.',
+  '默认关闭。开启后在「界面 → 主题设置」显示隐藏的「平面 1 / 平面 2」主题；关闭时若正在使用平面主题会自动切回「渐变」。':
+    'Off by default. When enabled, shows the hidden "Flat 1 / Flat 2" themes under Interface → Theme settings. Turning it off while a Flat theme is active switches back to "Gradient".',
+  '整屏主题随专辑色与封面变化；首次默认「渐变」。液态玻璃质感开关独立控制按键与侧栏光感；「Mac 液态玻璃」主题控制整屏背景，macOS 用原生材质、Windows 用 Win11 风格背景。':
+    'Full-window themes follow album color and cover art; defaults to "Gradient". The Liquid glass switch independently controls button/sidebar highlights; the Mac Liquid Glass theme controls the full-window background, using native material on macOS and a Win11-style background on Windows.',
   日志管理: 'Log management',
   日志与诊断: 'Logs & diagnostics',
   '遇到问题时复制诊断日志发给助手，便于定位问题':
@@ -219,4 +213,14 @@ export const EN_TEXT_SETTINGS_ADVANCED: Record<string, string> = {
   自动播放: 'Autoplay',
   缓存管理: 'Cache',
   清理封面缓存: 'Clear cover cache',
+  // ---- Settings: shortened S1 labels & tooltips ----
+  整屏背景: 'Full-window background',
+  '只影响控件光感，不改背景': 'Only affects control highlights, not the background',
+  '纯色平面，默认隐藏': 'Solid color plane, hidden by default',
+  '略亮，右上压暗，默认隐藏': 'Slightly lighter, darker top-right, hidden by default',
+  '使用原生毛玻璃，关闭回退 CSS 背景': 'Uses native vibrancy; off falls back to CSS background',
+  '使用原生 SwiftUI 窗口，关闭回退 React Mini':
+    'Uses a native SwiftUI window; off falls back to React Mini',
+  '旧版本遗留入口，可在此关闭': 'Legacy entry from older versions; turn off here',
+  '旧版本遗留状态，可在此关闭': 'Legacy state from older versions; turn off here',
 }

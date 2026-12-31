@@ -629,14 +629,20 @@ describe('agentController - 歌词与 mini 界面', () => {
     ui.unregister()
   })
 
-  it('lyrics_style 6 双版可用；2/3/4/7 仅 Pro 版接受，标准版拒绝，空缺的 5 号始终无效', async () => {
+  it('lyrics_style 6/12 双版可用；2/3/4/7 仅 Pro 版接受，标准版拒绝，空缺的 5 与 11 号始终无效', async () => {
     const ui = installUiBridge()
     expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 5 }))).toBe(
+      'INVALID_ARGUMENT'
+    )
+    expect(errorCode(await executeAgentCommand({ command: 'lyrics_style', style: 11 }))).toBe(
       'INVALID_ARGUMENT'
     )
     const apple = okData(await executeAgentCommand({ command: 'lyrics_style', style: 6 }))
     expect(apple).toMatchObject({ lyrics_style: 6 })
     expect(ui.setLyricsStyle).toHaveBeenCalledWith(6)
+    const vinyl = okData(await executeAgentCommand({ command: 'lyrics_style', style: 12 }))
+    expect(vinyl).toMatchObject({ lyrics_style: 12 })
+    expect(ui.setLyricsStyle).toHaveBeenCalledWith(12)
 
     if (IS_PRO_EDITION) {
       for (const style of [2, 3, 4, 7]) {

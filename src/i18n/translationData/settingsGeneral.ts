@@ -94,6 +94,8 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   '已复制该段提示词，请粘贴给 AI': 'Prompt copied. Paste it into your AI to continue.',
   '应用只比较仓库版本号，最新版本不一定已有对应安装包。复制该段提示词给 AI：AI 会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。':
     'The app only compares repository version numbers; the newest version may not have an installer yet. Copy this prompt for AI: it will first confirm your OS and CPU architecture, identify the latest version that actually has a matching installer, check installed editions, and ask whether and how to update. All three editions can coexist, and updating never clears your library.',
+  '复制该段提示词给 AI：AI 会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。':
+    'Copy this prompt for AI: it will first confirm your OS and CPU architecture, identify the latest version that actually has a matching installer, check installed editions, and ask whether and how to update. All three editions can coexist, and updating never clears your library.',
   版本历史: 'Version history',
   '检测到新版本时只提示、不自动安装。安装新版本（版本号变化或有数据库结构迁移）前，会先自动备份现有曲库数据；如果迁移失败，会隔离异常数据库并尝试恢复最近一份自动备份。':
     'New versions are only announced, never installed automatically. Before installing a version with a version change or database migration, existing library data is backed up automatically; if migration fails, the database is isolated and the latest backup is restored.',
@@ -160,10 +162,10 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   '在「设置 → 通用 → 音乐文件夹」选择主文件夹，可继续添加多个副文件夹并重新扫描；「曲库维护」里可开启音乐文件夹自动监听。':
     'Choose a main folder in Settings → General → Music folders; add secondary folders and rescan if needed, and enable folder watching under Library maintenance.',
   '播放、搜索与快捷键': 'Playback, search & shortcuts',
-  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；⌘K 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；⌘/ 查看全部快捷键。':
-    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. ⌘K opens global search; page search supports Chinese, English, pinyin and multiple keywords; ⌘/ shows all shortcuts.',
-  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；CtrlK 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；Ctrl/ 查看全部快捷键。':
-    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. Ctrl+K opens global search; page search supports Chinese, English, pinyin and multiple keywords; Ctrl+/ shows all shortcuts.',
+  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；⌘K 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；⌘/ 查看常用快捷键。':
+    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. ⌘K opens global search; page search supports Chinese, English, pinyin and multiple keywords; ⌘/ shows common shortcuts.',
+  '单击歌曲即播，底栏可切换顺序 / 单曲循环 / 随机 / 随机热播并控制进度与音量；CtrlK 打开全局搜索，各页面搜索框支持中英文、拼音全拼 / 首字母与多关键词；Ctrl/ 查看常用快捷键。':
+    'Click a song to play; the player bar switches between list, repeat-one, shuffle and weighted shuffle modes and controls progress and volume. Ctrl+K opens global search; page search supports Chinese, English, pinyin and multiple keywords; Ctrl+/ shows common shortcuts.',
   '喜欢 / 隐藏': 'Liked / Hidden',
   '行内红心收藏到「我喜欢」，眼睛图标把歌曲从曲库各处过滤，可在「隐藏」页随时恢复。':
     'The inline heart adds a song to Liked, while the eye icon filters it out everywhere in the library; restore hidden songs anytime on the Hidden page.',
@@ -196,14 +198,14 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   '在「设置 → Agent」开启本机 Agent 控制并复制 Skill 给 AI，AI 可通过随软件提供的 jlocal-cli 播放 / 搜索、切歌、调音量、切换页面与详情、控制播放队列、歌词与全屏歌词样式 1–3、mini 与「正在播放列表」，以及对正在播放的单曲喜欢 / 取消喜欢 / 隐藏 / 恢复 / 加入已有歌单；应用未启动时可自动唤起。所有操作都在代码层白名单内，不开放修改设置、删除歌单、直接操作本地歌曲文件或系统命令。':
     'Enable local Agent control and copy the Skill on Settings → Agent. The AI can play, search, skip, change volume, switch views and details, control the queue, lyrics and full-screen lyric styles 1–3, mini mode and the Now Playing list, and like / unlike / hide / restore / add the current song to a playlist via the bundled jlocal-cli. The app wakes automatically when not running. All actions are whitelisted; changing settings, deleting playlists, touching local files, or running system commands is never exposed.',
   主题色随专辑变: 'Accent follows album',
-  '主题色选「随专辑」时主色跟着当前封面变化，无封面回退蓝色；外观提供渐变 / 模糊等 4 个基础主题与「Mac 液态玻璃（开发中）」整屏背景主题（macOS 原生材质、Windows Win11 风格背景），另有独立控制按键与侧栏光感的液态玻璃质感开关；主题色可选预设 / 自定义 / 自由选色，界面缩放 0.7×–1.3×；平面主题与 macOS 原生材质在开发者模式的隐藏功能开关中按手动状态生效（开发者模式只控制开关显示，高级开关决定能否调节）。':
-    'With Follow Album selected, the accent follows the current cover and falls back to blue without one. Appearance offers four base themes (Gradient / Blur) plus the "Mac Liquid Glass (In development)" full-window background theme (native material on macOS, Win11-style background on Windows), and an independent liquid-glass switch that controls buttons and sidebar highlights; accents can be preset / custom / free-pick, with 0.7×–1.3× UI scaling. Flat themes and macOS native material follow the manual hidden feature switches in Developer mode (Developer mode only shows/hides switches; the Advanced switch locks/unlocks editing).',
+  '主题色选「随专辑」时主色跟着当前封面变化，无封面回退蓝色；外观提供「渐变」「模糊」2 个基础背景主题（Beta）与「Mac 液态玻璃（Pre-Alpha）」整屏背景主题（macOS 原生材质、Windows Win11 风格背景），另有独立控制按键与侧栏光感的液态玻璃质感开关（Pre-Alpha）；主题色可选预设 / 自定义 / 自由选色，界面缩放 0.7×–1.3×；平面主题与 macOS 原生材质在开发者模式的隐藏功能开关中按手动状态生效（开发者模式只控制开关显示，高级开关决定能否调节）。':
+    'With Follow Album selected, the accent follows the current cover and falls back to blue without one. Appearance offers two base themes, Gradient and Blur (Beta), plus the "Mac Liquid Glass (Pre-Alpha)" full-window background theme (native material on macOS, Win11-style background on Windows), and an independent liquid-glass switch (Pre-Alpha) that controls buttons and sidebar highlights; accents can be preset / custom / free-pick, with 0.7×–1.3× UI scaling. Flat themes and macOS native material follow the manual hidden feature switches in Developer mode (Developer mode only shows/hides switches; the Advanced switch locks/unlocks editing).',
   数据存在音乐文件夹里: 'Data lives with your music',
   '曲库数据库存放在主音乐文件夹的 .jlocal/music.db，设置、歌单、喜欢、隐藏、播放次数与历史都随音乐文件夹迁移；封面与歌手头像缓存放在系统应用数据目录。':
     'The library database lives at .jlocal/music.db inside the main music folder, so settings, playlists, likes, hidden songs, play counts and history move with that folder; cover and artist avatar caches live in the app data directory.',
   曲库备份与迁移: 'Backup & migration',
-  '设置 → 通用 → 曲库维护可导出 / 恢复歌单、喜欢、隐藏、播放次数与历史；跨 Windows / macOS 恢复时支持预览并重新关联音乐文件夹位置；支持缺失歌曲重定位与自动监听音乐文件夹。':
-    'Settings → General → Library maintenance exports or restores playlists, likes, hidden songs, play counts and history, with preview and music-folder relinking across Windows / macOS, plus missing-song relocation and folder watching.',
+  '设置 → 通用 → 高级维护可导出 / 恢复歌单、喜欢、隐藏、播放次数与历史；跨 Windows / macOS 恢复时支持预览并重新关联音乐文件夹位置；支持缺失歌曲重定位与自动监听音乐文件夹。':
+    'Settings → General → Advanced maintenance exports or restores playlists, likes, hidden songs, play counts and history, with preview and music-folder relinking across Windows / macOS, plus missing-song relocation and folder watching.',
   '支持无缝播放（Gapless）、ReplayGain 响度对齐、音频输出设备切换，以及托盘菜单、关闭到托盘、开机自启与音频文件关联。':
     'Supports Gapless playback, ReplayGain loudness normalization, audio output device switching, tray menu, close-to-tray, launch at login and audio file associations.',
   常见格式直接播放: 'Common formats play directly',
@@ -346,6 +348,19 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   版本: 'Version',
   技术栈: 'Tech stack',
   'GitHub 项目主页': 'GitHub repository',
+  'GitHub 项目地址': 'GitHub repository',
+  复制项目地址: 'Copy repository URL',
+  '已复制项目地址，请粘贴到浏览器打开':
+    'Repository URL copied. Paste it into your browser to open.',
+  软件更新: 'Software update',
+  '让 AI 检查最新版本并帮你更新': 'Let AI check for the latest version and update for you',
+  '复制给 AI 更新': 'Copy for AI to update',
+  '已复制更新指令，请粘贴给 AI': 'Update instructions copied. Paste them to your AI.',
+  '复制后粘贴给 AI：它会先确认当前电脑的系统与架构，核对最新有匹配安装包的版本，再检查本机已安装版本，并询问是否更新与安装方式。三个版本可同时使用，升级不会清空曲库。':
+    'Paste the copied text to your AI: it will confirm your OS and CPU architecture, identify the latest version that actually has a matching installer, check installed editions, and ask whether and how to update. All three editions can coexist, and updating never clears your library.',
+  也可以点这里联网检查版本: 'Or check online here',
+  '暂时无法联网检查更新，可直接用下方的 AI 更新。':
+    'Could not check for updates online. Use the AI update button below instead.',
   '本地音乐播放器，支持歌词、mini 模式与 AI 白名单控制。':
     'A local music player with lyrics, mini mode, and AI whitelist control.',
   更新与数据保护: 'Updates & data protection',
@@ -354,4 +369,42 @@ export const EN_TEXT_SETTINGS_GENERAL: Record<string, string> = {
   查看全局快捷键与操作说明: 'View global hotkeys and controls',
   快捷键: 'Shortcuts',
   曲库数据已复制: 'Library data copied',
+  // ---- Settings: shortened S1 labels & tooltips ----
+  主文件夹与副文件夹: 'Main & secondary folders',
+  语言与系统: 'Language & system',
+  音质与输出: 'Audio & output',
+  高级: 'Advanced',
+  切歌过渡: 'Track transitions',
+  关闭后继续在托盘运行: 'Keep running in the tray after closing',
+  '系统媒体键与「正在播放」默认开启': 'Media keys and Now Playing are on by default',
+  '移除副文件夹不会删除磁盘文件。': 'Removing a secondary folder will not delete files on disk.',
+  '每 30 分钟检查一次变化': 'Checks for changes every 30 minutes',
+  导出或恢复曲库数据: 'Export or restore library data',
+  检查并重新匹配缺失歌曲: 'Check and relocate missing songs',
+  '提前解码下一首，无缝衔接': 'Pre-decodes the next track for a seamless transition',
+  按标签自动平衡音量: 'Balances loudness using tags',
+  切换后当前歌曲继续播放: 'The current song continues on the new device',
+  随专辑或自选颜色: 'Follow the album or pick a color',
+  '自动监听、备份与清理': 'Watching, backup & cleanup',
+  '只让 Logo 主色区域跟随主题色': 'Only the accent-colored part of the logo follows the accent',
+  '整体缩放界面元素（当前 标准）': 'Scale the whole interface (currently Standard)',
+  '整体缩放界面元素（当前 最小）': 'Scale the whole interface (currently Minimum)',
+  '整体缩放界面元素（当前 很小）': 'Scale the whole interface (currently Very small)',
+  '整体缩放界面元素（当前 紧凑）': 'Scale the whole interface (currently Compact)',
+  '整体缩放界面元素（当前 稍小）': 'Scale the whole interface (currently Slightly smaller)',
+  '整体缩放界面元素（当前 稍大）': 'Scale the whole interface (currently Slightly larger)',
+  '整体缩放界面元素（当前 放大）': 'Scale the whole interface (currently Larger)',
+  '整体缩放界面元素（当前 很大）': 'Scale the whole interface (currently Very large)',
+  '整体缩放界面元素（当前 最大）': 'Scale the whole interface (currently Maximum)',
+  主题色与缩放: 'Accent & scale',
+  '含喜欢、隐藏与操作日志': 'Including likes, hidden songs & logs',
+  保留喜欢与隐藏: 'Keeps likes and hidden songs',
+  只控制下方选项显示: 'Only controls visibility of options below',
+  '不改变子开关状态与生效。': 'Does not change sub-switch states or effects.',
+  '锁定后仅禁止调节下方开关。': 'When locked, sub-switches below cannot be changed.',
+  不含缩略图: 'Excludes thumbnails',
+  '原图按内容哈希缓存在 covers/。': 'Original covers are cached in covers/ by content hash.',
+  系统日志与崩溃报告: 'System logs & crash reports',
+  '遇到问题时复制给助手定位。': 'Copy for the assistant when troubleshooting.',
+  '仅 Pro 版生效': 'Pro edition only',
 }

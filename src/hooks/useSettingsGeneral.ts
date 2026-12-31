@@ -47,12 +47,10 @@ export function useSettingsGeneral() {
 
   // 域 hook：播放选项 / 系统集成 / 数据保护
   const {
-    gaplessEnabled,
     replayGainMode,
     outputDevice,
     outputDevices,
     playbackBusy,
-    handleToggleGapless,
     handleChangeReplayGain,
     handleChangeOutputDevice,
     handleRefreshOutputDevices,
@@ -743,7 +741,7 @@ export function useSettingsGeneral() {
     }
   }
 
-  const tabProps: Omit<SettingsGeneralTabProps, 'primaryColor' | 'onShowShortcuts'> = {
+  const tabProps: Omit<SettingsGeneralTabProps, 'primaryColor'> = {
     musicFolder,
     secondaryFolders,
     loading,
@@ -753,7 +751,6 @@ export function useSettingsGeneral() {
     libraryPromptItems,
     copiedLibraryPromptId,
     language,
-    gaplessEnabled,
     playbackBusy,
     replayGainMode,
     outputDevice,
@@ -784,7 +781,6 @@ export function useSettingsGeneral() {
     handleRescan,
     handleCancelScan,
     handleCopyLibraryPrompt,
-    handleToggleGapless,
     handleChangeReplayGain,
     handleChangeOutputDevice,
     handleRefreshOutputDevices,

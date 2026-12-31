@@ -9,6 +9,7 @@ import {
   toggleSongHidden,
   setSongsHidden,
   openAddSongsDialog,
+  openAddSongsDialogAfterOverlayExit,
   createPlaylistAndAddSongs,
 } from '../songActions'
 import type { AnchorRect } from '../anchor'
@@ -156,6 +157,27 @@ describe('songActions · 加入歌单', () => {
     const anchor = { left: 10, top: 20, right: 110, bottom: 60 }
     openAddSongsDialog(['/music/a.mp3'], anchor, true)
     expect(openAdd).toHaveBeenCalledWith(['/music/a.mp3'], anchor, true)
+  })
+
+  it('openAddSongsDialogAfterOverlayExit 等菜单退场后再打开，低性能模式立即打开', () => {
+    vi.useFakeTimers()
+    const anchor = { left: 10, top: 20, right: 110, bottom: 60 }
+    try {
+      openAddSongsDialogAfterOverlayExit(['/music/a.mp3'], anchor, undefined, '专辑《夜曲》')
+      expect(openAdd).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(149)
+      expect(openAdd).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(openAdd).toHaveBeenCalledWith(['/music/a.mp3'], anchor, undefined, '专辑《夜曲》')
+
+      openAdd.mockClear()
+      document.documentElement.classList.add('low-performance')
+      openAddSongsDialogAfterOverlayExit(['/music/b.mp3'], anchor)
+      expect(openAdd).toHaveBeenCalledWith(['/music/b.mp3'], anchor)
+    } finally {
+      document.documentElement.classList.remove('low-performance')
+      vi.useRealTimers()
+    }
   })
 
   it('createPlaylistAndAddSongs 先新建歌单再把歌曲加入，返回歌单与新增数量', async () => {

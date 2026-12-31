@@ -43,7 +43,7 @@ import {
 } from '../utils/miniWindowState'
 
 /** 正常模式的最小尺寸，需与 tauri.conf.json 保持一致 */
-const NORMAL_MIN_SIZE = { width: 900, height: 600 }
+const NORMAL_MIN_SIZE = { width: 1080, height: 700 }
 /** 隐藏/未显示窗口（尤其 macOS WKWebView）不会触发 rAF，等待两帧需带超时兜底 */
 const FRAME_SETTLE_TIMEOUT_MS = 80
 
@@ -163,7 +163,7 @@ async function isWindowFullscreenOrMaximized(): Promise<boolean> {
 
 /**
  * mini 模式下的窗口形态切换：
- * - 窗口缩成一张专辑图的大小，并把最小尺寸限制放宽（否则 900×600 的下限会挡住缩小）
+ * - 窗口缩成一张专辑图的大小，并把最小尺寸限制放宽（否则 1080×700 的下限会挡住缩小）
  * - 给 <html> 挂 `mini-mode` 类，让页面背景变透明 —— 透明窗口 + 内容圆角才能做出
  *   网易云那种「悬浮的专辑图」，否则圆角外会露出窗口底色
  * - 全平台统一监听 resize 把窗口拉回 1:1 正方形（包括 macOS）

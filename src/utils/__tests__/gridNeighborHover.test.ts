@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { GRID_NEIGHBOR_MOTION, computeGridNeighborStrength } from '../gridNeighborHover'
 

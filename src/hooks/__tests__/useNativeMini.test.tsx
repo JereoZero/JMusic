@@ -84,10 +84,14 @@ vi.mock('../../stores/themeStore', () => ({
     selector({ primary: '#336699' }),
   selectPrimaryColor: (state: { primary: string }) => state.primary,
 }))
-vi.mock('../../stores/libraryStore', () => ({
-  useLibraryStore: (selector: (state: { likedPaths: Set<string> }) => unknown) =>
-    selector({ likedPaths: new Set(['/music/demo.flac']) }),
-}))
+vi.mock('../../stores/libraryStore', async () => {
+  const { createStoreMock } = await import('../../test/storeMocks')
+  return {
+    useLibraryStore: createStoreMock({
+      likedPaths: new Set(['/music/demo.flac']),
+    }),
+  }
+})
 vi.mock('../../stores/playQueueStore', () => ({
   usePlayerSettingsStore: (selector: (state: { settings: { playMode: string } }) => unknown) =>
     selector({ settings: { playMode: 'shuffle' } }),
@@ -133,6 +137,7 @@ vi.mock('../../utils/diagnostics', () => ({
 
 import { NATIVE_MINI_OUT_MS, useNativeMiniBridge, useNativeMiniCapability } from '../useNativeMini'
 import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
+import { useLibraryStore } from '../../stores/libraryStore'
 
 function resetMocks() {
   vi.clearAllMocks()
@@ -184,6 +189,12 @@ function expectedSnapshot() {
     duration: 180,
   }
 }
+
+describe('libraryStore mock', () => {
+  it('通过共享 createStoreMock 暴露 getState', () => {
+    expect(useLibraryStore.getState().likedPaths.has('/music/demo.flac')).toBe(true)
+  })
+})
 
 describe('useNativeMiniCapability', () => {
   beforeEach(resetMocks)

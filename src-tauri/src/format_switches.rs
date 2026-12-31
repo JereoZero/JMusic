@@ -4,108 +4,91 @@
 //! 增加一层运行时开关，持久化在数据库 `settings` 表，供扫描、路径校验、播放解码、
 //! 元数据提取与转换器来源判断共同读取。
 
+#![cfg_attr(feature = "aura-beta", allow(dead_code))]
+
 use serde::{Deserialize, Serialize};
 use std::sync::{OnceLock, RwLock};
 
 /// 数据库 settings 表键名。
 pub const PRO_FORMAT_SWITCHES_SETTING_KEY: &str = "pro_format_switches";
 
-/// 固定顺序的 Pro 扩展格式（前端设置页与命令回包共用）。
-pub const PRO_FORMAT_IDS: [&str; 11] = [
-    "wma", "ape", "tak", "mpc", "wv", "tta", "mka", "ac3", "eac3", "dts", "dtshd",
-];
+/// 当前构建是否启用 `pro-formats`（标准版始终为 `false`）。
+pub const PRO_FORMATS_ENABLED: bool = cfg!(feature = "pro-formats");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ProFormatSwitches {
-    pub wma: bool,
-    pub ape: bool,
-    pub tak: bool,
-    pub mpc: bool,
-    pub wv: bool,
-    pub tta: bool,
-    pub mka: bool,
-    pub ac3: bool,
-    pub eac3: bool,
-    pub dts: bool,
-    pub dtshd: bool,
+/// 定义 Pro 扩展格式清单的唯一真源：固定顺序 ID、持久化结构、默认值与查找表
+/// 都由同一张表生成，避免新增格式时多处漏改。
+macro_rules! define_pro_format_switches {
+    ($( $field:ident : $id:literal => $default:expr ),+ $(,)?) => {
+        /// 固定顺序的 Pro 扩展格式（前端设置页与命令回包共用）。
+        pub const PRO_FORMAT_IDS: &[&str] = &[$( $id ),+];
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(default)]
+        pub struct ProFormatSwitches {
+            $( pub $field: bool, )+
+        }
+
+        impl Default for ProFormatSwitches {
+            fn default() -> Self {
+                Self {
+                    $( $field: $default, )+
+                }
+            }
+        }
+
+        impl ProFormatSwitches {
+            /// 从未知/缺失/损坏的设置值解析；缺省字段回到默认值（旧格式开，MKA 与裸流关）。
+            pub fn from_setting(raw: Option<&str>) -> Self {
+                raw.and_then(|value| serde_json::from_str::<Self>(value).ok())
+                    .unwrap_or_default()
+            }
+
+            pub fn to_setting_json(self) -> String {
+                serde_json::to_string(&self).unwrap_or_else(|_| "{}".to_string())
+            }
+
+            pub fn is_enabled(&self, format: &str) -> bool {
+                match format.to_ascii_lowercase().as_str() {
+                    $( $id => self.$field, )+
+                    _ => false,
+                }
+            }
+
+            /// 修改单个格式；未知格式返回 `false` 且不改变状态。
+            pub fn set_enabled(&mut self, format: &str, enabled: bool) -> bool {
+                match format.to_ascii_lowercase().as_str() {
+                    $( $id => self.$field = enabled, )+
+                    _ => return false,
+                }
+                true
+            }
+
+            pub fn entries(&self) -> Vec<ProFormatSwitchItem> {
+                PRO_FORMAT_IDS
+                    .iter()
+                    .map(|format| ProFormatSwitchItem {
+                        format: (*format).to_string(),
+                        enabled: self.is_enabled(format),
+                    })
+                    .collect()
+            }
+        }
+    };
 }
 
-impl Default for ProFormatSwitches {
-    fn default() -> Self {
-        Self {
-            wma: true,
-            ape: true,
-            tak: true,
-            mpc: true,
-            wv: true,
-            tta: true,
-            // 新增格式默认关闭，需要用户在开发者选项里显式开启。
-            mka: false,
-            ac3: false,
-            eac3: false,
-            dts: false,
-            dtshd: false,
-        }
-    }
-}
-
-impl ProFormatSwitches {
-    /// 从未知/缺失/损坏的设置值解析；缺省字段回到默认值（旧格式开，MKA 与裸流关）。
-    pub fn from_setting(raw: Option<&str>) -> Self {
-        raw.and_then(|value| serde_json::from_str::<Self>(value).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn to_setting_json(self) -> String {
-        serde_json::to_string(&self).unwrap_or_else(|_| "{}".to_string())
-    }
-
-    pub fn is_enabled(&self, format: &str) -> bool {
-        match format.to_ascii_lowercase().as_str() {
-            "wma" => self.wma,
-            "ape" => self.ape,
-            "tak" => self.tak,
-            "mpc" => self.mpc,
-            "wv" => self.wv,
-            "tta" => self.tta,
-            "mka" => self.mka,
-            "ac3" => self.ac3,
-            "eac3" => self.eac3,
-            "dts" => self.dts,
-            "dtshd" => self.dtshd,
-            _ => false,
-        }
-    }
-
-    /// 修改单个格式；未知格式返回 `false` 且不改变状态。
-    pub fn set_enabled(&mut self, format: &str, enabled: bool) -> bool {
-        match format.to_ascii_lowercase().as_str() {
-            "wma" => self.wma = enabled,
-            "ape" => self.ape = enabled,
-            "tak" => self.tak = enabled,
-            "mpc" => self.mpc = enabled,
-            "wv" => self.wv = enabled,
-            "tta" => self.tta = enabled,
-            "mka" => self.mka = enabled,
-            "ac3" => self.ac3 = enabled,
-            "eac3" => self.eac3 = enabled,
-            "dts" => self.dts = enabled,
-            "dtshd" => self.dtshd = enabled,
-            _ => return false,
-        }
-        true
-    }
-
-    pub fn entries(&self) -> Vec<ProFormatSwitchItem> {
-        PRO_FORMAT_IDS
-            .iter()
-            .map(|format| ProFormatSwitchItem {
-                format: (*format).to_string(),
-                enabled: self.is_enabled(format),
-            })
-            .collect()
-    }
+define_pro_format_switches! {
+    wma: "wma" => true,
+    ape: "ape" => true,
+    tak: "tak" => true,
+    mpc: "mpc" => true,
+    wv: "wv" => true,
+    tta: "tta" => true,
+    // 新增格式默认关闭，需要用户在开发者选项里显式开启。
+    mka: "mka" => false,
+    ac3: "ac3" => false,
+    eac3: "eac3" => false,
+    dts: "dts" => false,
+    dtshd: "dtshd" => false,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -136,7 +119,7 @@ fn replace(next: ProFormatSwitches) {
 
 /// 当前构建下某格式是否实际启用。标准版始终为 `false`。
 pub fn is_enabled(format: &str) -> bool {
-    if cfg!(feature = "pro-formats") {
+    if PRO_FORMATS_ENABLED {
         current().is_enabled(format)
     } else {
         false
@@ -145,7 +128,7 @@ pub fn is_enabled(format: &str) -> bool {
 
 /// 从数据库启动加载；标准版忽略持久化值。
 pub fn load_from_setting(raw: Option<&str>) {
-    if cfg!(feature = "pro-formats") {
+    if PRO_FORMATS_ENABLED {
         replace(ProFormatSwitches::from_setting(raw));
     } else {
         replace(ProFormatSwitches::default());
@@ -153,7 +136,7 @@ pub fn load_from_setting(raw: Option<&str>) {
 }
 
 pub fn current_response() -> ProFormatSwitchesResponse {
-    if cfg!(feature = "pro-formats") {
+    if PRO_FORMATS_ENABLED {
         ProFormatSwitchesResponse {
             pro_formats: true,
             switches: current().entries(),
@@ -168,7 +151,7 @@ pub fn current_response() -> ProFormatSwitchesResponse {
 
 /// 基于当前状态计算切换后的结果；标准版或未知格式返回错误，不写缓存。
 pub fn next_for_toggle(format: &str, enabled: bool) -> Result<ProFormatSwitches, String> {
-    if !cfg!(feature = "pro-formats") {
+    if !PRO_FORMATS_ENABLED {
         return Err("仅 Pro 版支持 Pro 扩展格式开关".to_string());
     }
     let mut next = current();
@@ -180,7 +163,7 @@ pub fn next_for_toggle(format: &str, enabled: bool) -> Result<ProFormatSwitches,
 
 /// 持久化成功后应用到进程内缓存。
 pub fn apply(next: ProFormatSwitches) {
-    if cfg!(feature = "pro-formats") {
+    if PRO_FORMATS_ENABLED {
         replace(next);
     }
 }

@@ -150,7 +150,7 @@ describe('PersistentViewStack 常驻视图容器', () => {
     expect(screen.getByTestId('stable-probe-local')).not.toBeVisible()
   })
 
-  it('首次显示不播放动画，重新激活时按方向播放并支持同方向重复触发', () => {
+  it('顶层切页不播放任何整页动画，文字固定原位', () => {
     const animate = vi.fn((..._args: unknown[]) => ({
       cancel: vi.fn(),
       addEventListener: vi.fn(),
@@ -162,25 +162,10 @@ describe('PersistentViewStack 常驻视图容器', () => {
     })
 
     render(<Harness />)
-    expect(animate).not.toHaveBeenCalled()
-
     fireEvent.click(screen.getByTestId('go-local'))
-    expect(animate).toHaveBeenCalledTimes(1)
-    expect(animate.mock.calls[0]?.[0]).toEqual([
-      { opacity: 0, transform: 'translate3d(18px, 0, 0) scale(0.995)' },
-      { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-    ])
-
     fireEvent.click(screen.getByTestId('go-albums'))
-    expect(animate).toHaveBeenCalledTimes(2)
-
-    // 连续两次同方向切页也必须重新触发，不能只依赖 CSS 类切换。
     fireEvent.click(screen.getByTestId('go-liked'))
-    expect(animate).toHaveBeenCalledTimes(3)
-    const thirdCall = animate.mock.calls[2] as unknown[] | undefined
-    expect((thirdCall?.[0] as Keyframe[] | undefined)?.[0]).toMatchObject({
-      transform: 'translate3d(18px, 0, 0) scale(0.995)',
-    })
+    expect(animate).not.toHaveBeenCalled()
 
     delete (Element.prototype as { animate?: unknown }).animate
   })

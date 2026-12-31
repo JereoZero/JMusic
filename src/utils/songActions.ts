@@ -1,6 +1,7 @@
 import { useLibraryStore } from '../stores/libraryStore'
 import { usePlaylistStore } from '../stores/playlistStore'
 import { usePlaylistDialogStore } from '../stores/playlistDialogStore'
+import { overlayExitDelayMs } from '../hooks/useOverlayPresence'
 import type { AnchorRect } from './anchor'
 import type { PlaylistSummary } from '../types'
 
@@ -81,16 +82,48 @@ export function addSongsToPlaylist(playlistId: string, paths: string[]): Promise
 export function openAddSongsDialog(
   paths: string[],
   anchor?: AnchorRect,
-  startCreating?: boolean
+  startCreating?: boolean,
+  sourceLabel?: string
 ): void {
   const state = usePlaylistDialogStore.getState()
   if (anchor === undefined) {
     state.openAdd(paths)
+  } else if (sourceLabel !== undefined) {
+    state.openAdd(paths, anchor, startCreating, sourceLabel)
   } else if (startCreating === undefined) {
     state.openAdd(paths, anchor)
   } else {
     state.openAdd(paths, anchor, startCreating)
   }
+}
+
+let pendingAddSongsDialogTimer: number | null = null
+
+/**
+ * 右键菜单退场结束后再打开「加入歌单」浮层：
+ * - 右键菜单处于 150ms closing 退场期间时，避免 z120 菜单与 z110 歌单浮层短暂叠层；
+ * - 新的调用会取消上一个尚未触发的延迟；
+ * - 低性能 / 减少动态效果下菜单立即卸载，浮层也立即打开，不人为延迟。
+ */
+export function openAddSongsDialogAfterOverlayExit(
+  paths: string[],
+  anchor?: AnchorRect,
+  startCreating?: boolean,
+  sourceLabel?: string
+): void {
+  const open = () => openAddSongsDialog(paths, anchor, startCreating, sourceLabel)
+  const delay = overlayExitDelayMs()
+  if (typeof window === 'undefined' || delay <= 0) {
+    open()
+    return
+  }
+  if (pendingAddSongsDialogTimer !== null) {
+    window.clearTimeout(pendingAddSongsDialogTimer)
+  }
+  pendingAddSongsDialogTimer = window.setTimeout(() => {
+    pendingAddSongsDialogTimer = null
+    open()
+  }, delay)
 }
 
 /** 新建歌单并把歌曲加入，返回新建歌单与实际新增数量；toast / 错误反馈由调用方处理。 */

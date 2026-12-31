@@ -25,7 +25,7 @@ afterEach(() => {
       isLoading: false,
     })
     useBackgroundStore.setState({
-      mode: 'gradient-1',
+      mode: 'gradient',
       hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
     })
   })
@@ -33,10 +33,10 @@ afterEach(() => {
 
 describe('BackgroundSettingsCard 主题预览', () => {
   it('切歌取色 pending 期间继续使用上一首配色，不闪回默认蓝', () => {
-    useBackgroundStore.setState({ mode: 'gradient-2' })
+    useBackgroundStore.setState({ mode: 'gradient' })
     useCoverStore.setState({ path: '/music/a.flac', colorsPath: '/music/a.flac', colors: COLORS_A })
     const { container } = render(<BackgroundSettingsCard />)
-    const card = container.querySelector('button[aria-label="主题：渐变 · 渐变 1"]') as HTMLElement
+    const card = container.querySelector('button[aria-label="主题：渐变 · 渐变"]') as HTMLElement
     const preview = card.querySelector('.h-full.w-full') as HTMLElement
     const before = preview.style.backgroundImage
     expect(before).not.toBe('')

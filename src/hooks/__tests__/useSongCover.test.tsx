@@ -394,6 +394,23 @@ describe('useSongCover', () => {
     })
   })
 
+  it('冷启动 bulk 预取按批量接口上限合批，不把 xlarge 拆成滚动窗口小批', async () => {
+    vi.useFakeTimers()
+    vi.mocked(api.getSongCoversBatchAtSize).mockResolvedValue({} as never)
+    const paths = Array.from({ length: 72 }, (_, i) => `/music/cold-bulk-${i}.mp3`)
+    prefetchCovers(paths, { size: 'xlarge', fallback: true, bulk: true })
+    await act(async () => {
+      vi.advanceTimersByTime(20)
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledTimes(1)
+    expect(api.getSongCoversBatchAtSize).toHaveBeenCalledWith(paths, 'xlarge', {
+      includeFallback: true,
+    })
+  })
+
   it('后台预热开启 fallback 时向批量接口透传 includeFallback，普通预取保持两参数轻量调用', async () => {
     vi.useFakeTimers()
     vi.mocked(api.getSongCoversBatchAtSize).mockResolvedValue({} as never)

@@ -27,14 +27,31 @@ html.platform-windows .eyebrow {
   font-weight: 500;
 }
 
+/* 共享薄白玻璃基线（歌词 6 播控、完整标题提示共用同一组 token）：
+   - 老版本薄白玻璃配方：半透明白玻底 + 背景模糊/提饱和 + 1px 白边与内高光；
+   - Windows 小窗控制键无封面时回退到这套配方；有封面时由下方 Windows 专属规则覆盖为
+     液态玻璃（按钮内封面副本 + SVG 超椭圆边缘折射 + 2px 磨砂 + 顶部高光/细棱边）；
+   - 材质与遮罩独立：遮罩继续走当前 L3 档位，不因材质调整退回旧暗幕。 */
+:root {
+  --jlocal-glass-surface-bg: rgba(255, 255, 255, 0.14);
+  --jlocal-glass-surface-border: rgba(255, 255, 255, 0.16);
+  --jlocal-glass-surface-filter: blur(18px) saturate(150%);
+  --jlocal-glass-surface-shadow:
+    0 8px 22px -8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --jlocal-glass-surface-hover-bg: rgba(255, 255, 255, 0.22);
+  --jlocal-glass-surface-hover-border: rgba(255, 255, 255, 0.26);
+}
+
 /* Mini 控制键（对齐歌词 6 与 Mac 原生 Mini）：
    - 图标只用单层轻投影：玻璃表面 0.26，裸图标 0.38；不再叠加悬停双层黑阴影；
-   - 材质统一为歌词 6 配方：玻璃圆 rgba(255,255,255,.14) + blur(18px) saturate(150%) + 1px 白边；
+   - 材质为老版薄白玻璃：rgba(255,255,255,.14) + blur(18px) saturate(150%) + 1px 白边；
      模式/喜欢/播放/右上扩大为玻璃圆，上一首/下一首均为裸双三角；
    - 缩放交给全局 dock-hover-scale（进入 260ms / 离开 560ms / 按压 100ms，cubic-bezier(0.22,1,0.36,1)），
-     按歌词 6 的数值：模式/上一首/下一首/喜欢 1.08→0.9，播放 1.05→0.92，退出不缩放。 */
+     按歌词 6 的数值：模式/上一首/下一首/喜欢 1.08→0.9，播放 1.05→0.92，退出不缩放；
+     Windows 折射玻璃圆键例外：悬停不缩放（副本跟着缩放会与真实封面错位），悬停由高光提亮反馈；
+     点击反馈为整键「按下 90ms 快速压缩 → 松手 280ms 弹性回正（轻微过冲）」统一触感。 */
 [data-mini-hover-layer] .mini-control-icon-glass {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
 }
 
 [data-mini-hover-layer] .mini-control-icon {
@@ -43,15 +60,13 @@ html.platform-windows .eyebrow {
 
 [data-mini-player-root] .mini-glass-btn {
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--jlocal-glass-surface-border);
+  background: var(--jlocal-glass-surface-bg);
   color: #fff;
   overflow: hidden;
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
-  box-shadow:
-    0 8px 22px -8px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  -webkit-backdrop-filter: var(--jlocal-glass-surface-filter);
+  backdrop-filter: var(--jlocal-glass-surface-filter);
+  box-shadow: var(--jlocal-glass-surface-shadow);
 }
 
 /* Mini 悬停缩放键常驻合成层：避免 Chromium/WebView2 在 scale 过渡结束时撤层并按 1.0
@@ -70,8 +85,327 @@ html.platform-windows .eyebrow {
 }
 
 [data-mini-player-root] .mini-glass-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
-  border-color: rgba(255, 255, 255, 0.26);
+  background: var(--jlocal-glass-surface-hover-bg);
+  border-color: var(--jlocal-glass-surface-hover-border);
+}
+
+/* Windows 小窗液态玻璃（重做）：按钮内与专辑封面逐像素对齐的副本 + SVG 超椭圆边缘折射（最大 ±10px、折射带约占直径 18.5%）
+   + 三层径向渐变清晰度：内芯 blur 0.95px → 中间层 0.74px → 外圈 0.16px，遮罩大幅重叠交叉混合，避免“糊芯 + 清壳”断层
+   + 顶部弱柔光；边缘改为左上定向弧光（只留外沿、右下极弱回弹），不再用整圈白色描边。边缘保持低模糊、不提亮，避免出现雾感奶边。
+   不使用 backdrop-filter: url()（WebView2 不渲染 feImage 位移图）。
+   仅 Windows 且有封面时挂 .mini-glass-btn-refract / .mini-glass-copy / .mini-glass-copy-mid / .mini-glass-copy-rim / .mini-glass-highlight；
+   无封面与其他平台继续使用上方薄白玻璃回退。 */
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract {
+  border: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: visible;
+  box-shadow:
+    0 9px 18px -6px rgba(0, 0, 0, 0.44),
+    0 2px 5px rgba(0, 0, 0, 0.24);
+  /* 常驻不缩放：副本跟着按钮缩放会与背后真实封面错位，悬停反馈由高光提亮承担；
+     点击手感统一为按下快速压缩、松手弹性回正的 transform 过渡 */
+  scale: 1 !important;
+  --mini-glass-press-scale: 0.95;
+  transform: scale(1);
+  transform-origin: center;
+  transition: transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1);
+}
+
+/* 播放键更大更重：下压略深一点，松手仍与其余玻璃键共用同一弹簧曲线 */
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract[data-mini-control='pause'] {
+  --mini-glass-press-scale: 0.94;
+}
+
+/* 按住期间 90ms 快速压入；松手由上面的 280ms cubic-bezier(0.34,1.32,0.64,1) 带回弹归位 */
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:not(:disabled):active {
+  transform: scale(var(--mini-glass-press-scale));
+  transition-duration: 90ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:hover {
+  border: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract::before,
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract::after {
+  content: none;
+}
+
+html.platform-windows
+  [data-mini-player-root]
+  .mini-glass-btn-refract
+  > :not(.mini-glass-copy):not(.mini-glass-highlight) {
+  position: relative;
+  z-index: 3;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy {
+  position: absolute;
+  left: -16px;
+  top: -16px;
+  z-index: 0;
+  display: block;
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-36 {
+  width: 68px;
+  height: 68px;
+  clip-path: circle(18px at 50% 50%);
+  filter: blur(0.95px) saturate(1.28) brightness(1.03) url(#jlocal-mini-lens-36);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-38 {
+  width: 70px;
+  height: 70px;
+  clip-path: circle(19px at 50% 50%);
+  filter: blur(0.95px) saturate(1.28) brightness(1.03) url(#jlocal-mini-lens-38);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-46 {
+  width: 78px;
+  height: 78px;
+  clip-path: circle(23px at 50% 50%);
+  filter: blur(0.95px) saturate(1.28) brightness(1.03) url(#jlocal-mini-lens-46);
+}
+
+/* 中间渐变层：从内芯 0.95px 到外圈 0.16px 的过渡层，模糊 0.74px + 较宽径向羽化遮罩覆盖中段，
+   与内芯/外圈遮罩重叠，靠透明度交叉混合形成连续的清晰度坡度，而不是突然切换。 */
+html.platform-windows [data-mini-player-root] .mini-glass-copy-mid {
+  z-index: 1;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-mid.mini-glass-copy-36 {
+  filter: blur(0.74px) saturate(1.23) brightness(1.035) url(#jlocal-mini-lens-36);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 3px,
+    #000 11px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 3px, #000 11px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-mid.mini-glass-copy-38 {
+  filter: blur(0.74px) saturate(1.23) brightness(1.035) url(#jlocal-mini-lens-38);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 3.2px,
+    #000 11.5px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 3.2px, #000 11.5px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-mid.mini-glass-copy-46 {
+  filter: blur(0.74px) saturate(1.23) brightness(1.035) url(#jlocal-mini-lens-46);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 4px,
+    #000 14px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 4px, #000 14px);
+}
+
+/* 外圈折射环：与内芯/中间层共用同一张透镜位移图，模糊降到 0.16px、去掉亮度提亮并只留轻微增饱和，
+   让边缘保持通透清晰而不是雾化奶边；羽化仍提前到 6.5/7/8px 与中间层交叠，避免回到“清壳”断层。 */
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim {
+  z-index: 1;
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim.mini-glass-copy-36 {
+  filter: blur(0.16px) saturate(1.06) brightness(1) url(#jlocal-mini-lens-36);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 6.5px,
+    #000 14.5px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 6.5px, #000 14.5px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim.mini-glass-copy-38 {
+  filter: blur(0.16px) saturate(1.06) brightness(1) url(#jlocal-mini-lens-38);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 7px,
+    #000 15.2px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 7px, #000 15.2px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-copy-rim.mini-glass-copy-46 {
+  filter: blur(0.16px) saturate(1.06) brightness(1) url(#jlocal-mini-lens-46);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0px,
+    transparent 8px,
+    #000 18.2px
+  );
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0px, transparent 8px, #000 18.2px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  border-radius: 999px;
+  pointer-events: none;
+  background: radial-gradient(
+    58% 34% at 36% 0%,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.035) 40%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  box-shadow:
+    inset 0 -1px 2px rgba(255, 255, 255, 0.045),
+    inset 0 -5px 9px -6px rgba(0, 0, 0, 0.12);
+  transition: filter 0.2s ease;
+}
+
+/* 定向边缘光：光从左上来，峰值落在左上弧，右下只留很弱的环境回弹；
+   径向遮罩只保留外沿约 1.6px（2.2px→0.6px 羽化），不再用整圈 inset 白线，避免玻璃像套了一圈白描边。 */
+html.platform-windows [data-mini-player-root] .mini-glass-highlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from 215deg at 50% 50%,
+    rgba(255, 255, 255, 0) 0deg,
+    rgba(255, 255, 255, 0.08) 48deg,
+    rgba(255, 255, 255, 0.58) 86deg,
+    rgba(255, 255, 255, 0.78) 101deg,
+    rgba(255, 255, 255, 0.32) 122deg,
+    rgba(255, 255, 255, 0.04) 156deg,
+    rgba(255, 255, 255, 0) 195deg,
+    rgba(255, 255, 255, 0) 240deg,
+    rgba(255, 255, 255, 0.18) 278deg,
+    rgba(255, 255, 255, 0.06) 312deg,
+    rgba(255, 255, 255, 0) 338deg
+  );
+  -webkit-mask-image: radial-gradient(
+    circle closest-side at 50% 50%,
+    transparent calc(100% - 2.2px),
+    #000 calc(100% - 0.6px)
+  );
+  mask-image: radial-gradient(
+    circle closest-side at 50% 50%,
+    transparent calc(100% - 2.2px),
+    #000 calc(100% - 0.6px)
+  );
+  filter: blur(0.32px);
+}
+
+html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:hover .mini-glass-highlight {
+  filter: brightness(1.12);
+}
+
+/* 按下时高光同步收一点，像玻璃被压进去；松手随按钮一起弹回 */
+html.platform-windows
+  [data-mini-player-root]
+  .mini-glass-btn-refract:not(:disabled):active
+  .mini-glass-highlight {
+  filter: brightness(0.94);
+  transition-duration: 90ms;
+}
+
+/* 喜欢心形：空心轮廓常驻，实心层按喜欢状态用 clip-path 从下往上填满 / 向下排空。
+   切歌或初次渲染已喜欢时不挂 data-mini-heart-anim，因此不会误播填满动画；只在点击时播一次。 */
+[data-mini-player-root] [data-mini-heart] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+}
+
+[data-mini-player-root] [data-mini-heart] > svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+}
+
+[data-mini-player-root] [data-mini-heart] .mini-like-heart-fill {
+  -webkit-clip-path: inset(100% 0 0 0);
+  clip-path: inset(100% 0 0 0);
+}
+
+[data-mini-player-root] [data-mini-heart][data-liked='true'] .mini-like-heart-fill {
+  -webkit-clip-path: inset(0 0 0 0);
+  clip-path: inset(0 0 0 0);
+}
+
+@keyframes mini-heart-fill-up {
+  0% {
+    -webkit-clip-path: inset(100% 0 0 0);
+    clip-path: inset(100% 0 0 0);
+  }
+  68% {
+    -webkit-clip-path: inset(0 0 0 0);
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    -webkit-clip-path: inset(0 0 0 0);
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes mini-heart-fill-down {
+  0% {
+    -webkit-clip-path: inset(0 0 0 0);
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    -webkit-clip-path: inset(100% 0 0 0);
+    clip-path: inset(100% 0 0 0);
+  }
+}
+
+@keyframes mini-heart-bloom {
+  0% {
+    transform: scale(0.9);
+  }
+  55% {
+    transform: scale(1.1);
+  }
+  78% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+html.platform-windows [data-mini-player-root] [data-mini-heart][data-mini-heart-anim='like'] {
+  animation: mini-heart-bloom 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+}
+
+html.platform-windows
+  [data-mini-player-root]
+  [data-mini-heart][data-mini-heart-anim='like']
+  .mini-like-heart-fill {
+  animation: mini-heart-fill-up 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+html.platform-windows
+  [data-mini-player-root]
+  [data-mini-heart][data-mini-heart-anim='unlike']
+  .mini-like-heart-fill {
+  animation: mini-heart-fill-down 200ms cubic-bezier(0.4, 0, 0.6, 1) both;
 }
 
 [data-mini-player-root] .mini-skip-btn {
@@ -367,32 +701,7 @@ html.platform-windows .eyebrow {
   animation: mini-play-bounce 420ms cubic-bezier(0.3, 0.7, 0.4, 1) both;
 }
 
-@keyframes mini-aux-pop {
-  0% {
-    transform: scale(1);
-  }
-  30% {
-    transform: scale(0.9);
-  }
-  68% {
-    transform: scale(1.07);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-[data-mini-control='mode'][data-apple-pop] .mini-control-icon,
-[data-mini-control='like'][data-apple-pop] .mini-control-icon {
-  animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* 返回键没有 dock-hover-scale，点击轻弹仍作用在按钮自身 */
-[data-mini-control='return'][data-apple-pop] {
-  animation: mini-aux-pop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* 完整标题提示改为与 Mac 原生 Mini 一致的亮玻璃面板，不再使用接近纯黑的不透明块 */
+/* 完整标题提示改为与老版本一致的亮玻璃面板，不再使用接近纯黑的不透明块 */
 [data-mini-full-title-tip].mini-glass-panel {
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(30, 30, 36, 0.3);
@@ -407,11 +716,11 @@ html.platform-windows .eyebrow {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* 亮底 / 复杂封面上悬停标题与歌手仍是白字，加一层轻投影保证可读。 */
-html.platform-windows [data-mini-player-root] [data-mini-title-area] {
+/* 亮底 / 复杂封面上悬停标题与歌手仍是白字：所有平台统一叠柔和投影（Mac Aura React Mini 同样生效）。 */
+[data-mini-player-root] [data-mini-title-area] {
   text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.55),
-    0 0 6px rgba(0, 0, 0, 0.35);
+    0 1px 2px rgba(0, 0, 0, 0.62),
+    0 0 8px rgba(0, 0, 0, 0.42);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -419,14 +728,17 @@ html.platform-windows [data-mini-player-root] [data-mini-title-area] {
   [data-mini-player-root] .mini-play-glyph::before,
   [data-mini-player-root] .mini-play-glyph::after,
   [data-mini-player-root] .mini-exit-icon,
+  [data-mini-player-root] .mini-glass-btn-refract,
+  [data-mini-player-root] [data-mini-heart],
   [data-mini-player-root] [data-mini-control='mode'],
   [data-mini-player-root] [data-mini-control='like'],
-  [data-mini-player-root] [data-mini-control='mode'] .mini-control-icon,
-  [data-mini-player-root] [data-mini-control='like'] .mini-control-icon,
   [data-mini-player-root] [data-mini-control='return'],
   [data-mini-player-root] .mini-skip-layer {
     animation: none !important;
     transition: none !important;
+  }
+  [data-mini-player-root] .mini-glass-btn-refract:active {
+    transform: none !important;
   }
 }
 
@@ -624,6 +936,64 @@ html.mini-mode body {
   -webkit-clip-path: inset(0 round 18px);
   clip-path: inset(0 round 18px);
   isolation: isolate;
+}
+
+/* Windows 整窗外沿：极克制的薄玻璃边（比圆键边缘薄得多）。
+   仅保留 0.5px 细暗沿 + 左上角一点定向微光，右下只留几乎看不见的暗回弹；
+   第一眼几乎发现不了，但浅色/高细节封面边缘会多一点薄玻璃棱线感。
+   不做整圈白描边、不做透明窗口、不铺折射或高光带，封面保持完全不透明。
+   macOS 继续使用原生 8% 内描边。 */
+html.platform-windows [data-mini-player-root] [data-mini-album-outline] {
+  opacity: 0;
+}
+
+[data-mini-player-root] [data-mini-window-edge] {
+  display: none;
+}
+
+html.platform-windows [data-mini-player-root] [data-mini-window-edge] {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: block;
+  border-radius: 18px;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.18),
+    inset 0.5px 0.5px 0.65px rgba(255, 255, 255, 0.08),
+    inset -0.5px -0.5px 0.8px rgba(0, 0, 0, 0.12);
+}
+
+html.platform-windows [data-mini-player-root] [data-mini-window-edge]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 0.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 215deg at 50% 50%,
+    rgba(255, 255, 255, 0) 0deg,
+    rgba(255, 255, 255, 0) 84deg,
+    rgba(255, 255, 255, 0.02) 90deg,
+    rgba(255, 255, 255, 0.12) 94deg,
+    rgba(255, 255, 255, 0.18) 98deg,
+    rgba(255, 255, 255, 0.1) 102deg,
+    rgba(255, 255, 255, 0.015) 106deg,
+    rgba(255, 255, 255, 0) 114deg,
+    rgba(255, 255, 255, 0) 282deg,
+    rgba(255, 255, 255, 0.015) 302deg,
+    rgba(255, 255, 255, 0.04) 314deg,
+    rgba(255, 255, 255, 0) 324deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
 
 /* 歌曲列表项 padding：左右 16px + 行外边距 8px = 24px，与表头 px-6 对齐 */

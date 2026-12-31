@@ -374,8 +374,8 @@ fn write_thumbnail_atomic(thumbnail_path: &Path, buffer: &[u8]) -> Result<(), St
     result
 }
 
-/// 只执行解码、缩放与 JPEG 编码，不写缓存文件：供单张与批量同封面复用。
-fn create_thumbnail_bytes(cover_data: &[u8], size: u32) -> Result<Vec<u8>, String> {
+/// 解码封面原图：单次解码后可复用于多个缩略图档位，避免同一封面重复解码。
+fn decode_cover_for_thumbnail(cover_data: &[u8]) -> Result<image::DynamicImage, String> {
     // 封面来自用户本地文件，属于不可信输入：限制解码尺寸/内存，避免
     // 「几 KB 的压缩图解出几十 GB 像素」的 decompression bomb 拖垮进程。
     let mut reader = ImageReader::new(Cursor::new(cover_data))
@@ -386,17 +386,23 @@ fn create_thumbnail_bytes(cover_data: &[u8], size: u32) -> Result<Vec<u8>, Strin
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
+    reader.decode().map_err(|e| e.to_string())
+}
 
-    let img = reader.decode().map_err(|e| e.to_string())?;
-
+/// 把已解码的封面按目标尺寸缩放并编码为 JPEG。
+fn encode_thumbnail_for_size(img: &image::DynamicImage, size: u32) -> Result<Vec<u8>, String> {
     // 小尺寸缩略图用 Triangle 滤镜（线性插值），比 Lanczos3 快 3-5 倍且质量足够
     // 中大图用 CatmullRom（三次卷积），质量与性能平衡
     let filter = resize_filter(size);
-
     let thumbnail = img.resize_to_fill(size, size, filter);
-
     // 显式转 RGB8 再编码：JPEG 不支持 alpha，且要按尺寸给质量（默认 75 会糊）。
     encode_jpeg(&thumbnail.to_rgb8(), jpeg_quality(size))
+}
+
+/// 只执行解码、缩放与 JPEG 编码，不写缓存文件：供单张与批量同封面复用。
+fn create_thumbnail_bytes(cover_data: &[u8], size: u32) -> Result<Vec<u8>, String> {
+    let img = decode_cover_for_thumbnail(cover_data)?;
+    encode_thumbnail_for_size(&img, size)
 }
 
 pub fn create_thumbnail(cover_data: &[u8], song_path: &str, size: u32) -> Result<String, String> {
@@ -481,6 +487,112 @@ fn create_thumbnails_for_paths_in_dir(
         result.insert(song_path.clone(), encoded.clone());
     }
     result
+}
+
+/// 扫描阶段预热缩略图的档位：行内列表的 112px 与专辑/歌单网格的 512px，
+/// 覆盖冷启动后首屏可见的两类主要列表；其余档位仍按需生成。
+pub const SCAN_PREWARM_THUMBNAIL_SIZES: [u32; 2] = [THUMBNAIL_SMALL_SIZE, THUMBNAIL_XLARGE_SIZE];
+
+/// 为同一封面内容的一组歌曲路径一次解码、生成多个档位缩略图并落盘。
+/// 首路径正常写入，同组其余路径优先硬链接共享同一文件；返回成功写入的文件数。
+fn prewarm_thumbnails_for_paths_in_dir(
+    dir: &Path,
+    cover_data: &[u8],
+    song_paths: &[String],
+    sizes: &[u32],
+) -> usize {
+    if song_paths.is_empty() || sizes.is_empty() {
+        return 0;
+    }
+    let Ok(img) = decode_cover_for_thumbnail(cover_data) else {
+        return 0;
+    };
+    let mut written = 0usize;
+    for &size in sizes {
+        let Ok(buffer) = encode_thumbnail_for_size(&img, size) else {
+            continue;
+        };
+        let encoded = STANDARD.encode(&buffer);
+        let mut first_cache_path: Option<PathBuf> = None;
+        for song_path in song_paths {
+            let Some(cache_path) = thumbnail_path_in_dir(dir, song_path, size) else {
+                continue;
+            };
+            let ok = match &first_cache_path {
+                Some(source) => {
+                    fs::hard_link(source, &cache_path).is_ok()
+                        || write_thumbnail_atomic(&cache_path, &buffer).is_ok()
+                }
+                None => write_thumbnail_atomic(&cache_path, &buffer).is_ok(),
+            };
+            if ok {
+                // 扫描阶段刚生成的缩略图通常就是冷启动首屏要读的封面：
+                // 同步写入进程内缓存，避免刚写完就回磁盘读取并重新 base64 编码。
+                memory_cache_insert(cache_path.clone(), encoded.clone());
+                written += 1;
+                if first_cache_path.is_none() {
+                    first_cache_path = Some(cache_path);
+                }
+            }
+        }
+    }
+    written
+}
+
+fn prewarm_token_group(group: &(String, Vec<String>)) -> usize {
+    let (token, paths) = group;
+    let Some(first) = paths.first() else {
+        return 0;
+    };
+    let Some(bytes) = crate::cover_store::read_cover_bytes_for_song(token, first) else {
+        return 0;
+    };
+    let Ok(dir) = get_thumbnails_dir() else {
+        return 0;
+    };
+    prewarm_thumbnails_for_paths_in_dir(&dir, &bytes, paths, &SCAN_PREWARM_THUMBNAIL_SIZES)
+}
+
+/// 扫描落库后，为本次新增/更新了封面的歌曲预生成首屏缩略图并持久化。
+///
+/// 目标：冷启动首次进入界面时，首趟拖动滚动条不再等运行时逐张解码。
+/// 相同封面内容（不同歌曲的 `file:` token 内容哈希一致）会合并成一组，
+/// 只解码一次并生成全部目标档位；并发限制在最多 4 线程，避免扫描阶段抢满 CPU。
+/// 返回成功写入的缩略图文件数。
+pub fn prewarm_thumbnails_for_scan_covers(covers: Vec<(String, String)>) -> usize {
+    use rayon::prelude::*;
+
+    if covers.is_empty() {
+        return 0;
+    }
+    let mut grouped: HashMap<String, (String, Vec<String>)> = HashMap::new();
+    for (path, token) in covers {
+        let key = crate::cover_store::cover_token_content_hash(&token)
+            .map(|hash| format!("hash:{hash}"))
+            .unwrap_or_else(|| format!("token:{token}"));
+        grouped
+            .entry(key)
+            .or_insert_with(|| (token.clone(), Vec::new()))
+            .1
+            .push(path);
+    }
+    let groups: Vec<(String, Vec<String>)> = grouped.into_values().collect();
+    let worker_threads = std::thread::available_parallelism()
+        .map(|n| n.get().min(4))
+        .unwrap_or(2);
+    match rayon::ThreadPoolBuilder::new()
+        .num_threads(worker_threads)
+        .build()
+    {
+        Ok(pool) => pool.install(|| groups.par_iter().map(prewarm_token_group).sum()),
+        Err(err) => {
+            tracing::warn!(
+                "Failed to build scan thumbnail prewarm pool ({}), falling back to global rayon",
+                err
+            );
+            groups.par_iter().map(prewarm_token_group).sum()
+        }
+    }
 }
 
 /// 清理缩略图缓存，返回删除的文件数。
@@ -1073,6 +1185,74 @@ mod tests {
             let cache_path = thumbnail_path_in_dir(&cache_dir, path, THUMBNAIL_SMALL_SIZE).unwrap();
             assert_eq!(read_valid_thumbnail_file(&cache_path), Some(bytes.clone()));
         }
+    }
+
+    #[test]
+    fn prewarm_generates_all_target_sizes_for_each_path() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache_dir = dir.path().join("thumbs");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let paths: Vec<String> = (0..2)
+            .map(|i| {
+                let song = dir.path().join(format!("prewarm-{i}.mp3"));
+                fs::write(&song, b"audio").unwrap();
+                song.to_string_lossy().to_string()
+            })
+            .collect();
+
+        let img = image::RgbImage::from_fn(96, 96, |x, y| {
+            image::Rgb([(x * 5) as u8, (y * 4) as u8, 80])
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        let written = prewarm_thumbnails_for_paths_in_dir(
+            &cache_dir,
+            &png,
+            &paths,
+            &SCAN_PREWARM_THUMBNAIL_SIZES,
+        );
+        assert_eq!(
+            written,
+            paths.len() * SCAN_PREWARM_THUMBNAIL_SIZES.len(),
+            "每个路径的每个目标档位都应写入成功"
+        );
+        for path in &paths {
+            for &size in &SCAN_PREWARM_THUMBNAIL_SIZES {
+                let cache_path = thumbnail_path_in_dir(&cache_dir, path, size).unwrap();
+                let bytes = read_valid_thumbnail_file(&cache_path)
+                    .unwrap_or_else(|| panic!("缺少预热缩略图: {:?}", cache_path));
+                let decoded = image::load_from_memory(&bytes).unwrap();
+                assert_eq!(decoded.width(), size);
+                assert_eq!(decoded.height(), size);
+                let expected_cache = STANDARD.encode(&bytes);
+                assert_eq!(
+                    memory_cache_get(&cache_path),
+                    Some(expected_cache),
+                    "预热生成的缩略图应同步进入进程内缓存，避免冷启动首屏回读磁盘"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn prewarm_returns_zero_for_invalid_cover_or_empty_sizes() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache_dir = dir.path().join("thumbs");
+        fs::create_dir_all(&cache_dir).unwrap();
+        let song = dir.path().join("bad.mp3");
+        fs::write(&song, b"audio").unwrap();
+        let paths = vec![song.to_string_lossy().to_string()];
+        assert_eq!(
+            prewarm_thumbnails_for_paths_in_dir(&cache_dir, b"not an image", &paths, &[112]),
+            0
+        );
+        assert_eq!(
+            prewarm_thumbnails_for_paths_in_dir(&cache_dir, &[0xFF, 0xD8], &paths, &[]),
+            0
+        );
     }
 
     #[test]

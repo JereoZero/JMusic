@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LyricLine } from '../../../../utils/lyricsParser'
-import { estimateAppleSweepDurationMs } from '../appleCssMotion'
+import { estimateAppleSweepDurationMs } from '../../../../components/player/lyrics/apple/appleCssMotion'
 import {
   buildAppleTokenTimeline,
   computeAppleTokenGlow,

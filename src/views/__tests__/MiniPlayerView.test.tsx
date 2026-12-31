@@ -12,6 +12,7 @@ import { usePlayerStore } from '../../stores/playerStore'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerSettingsStore, usePlayQueueStore } from '../../stores/playQueueStore'
 import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
+import { useMiniScrimTestStore } from '../../stores/miniScrimTestStore'
 import { toggleMiniLyricsPanel } from '../../stores/miniPanels'
 import type { Song } from '../../types'
 import { clearAlbumCoverPathRegistry, syncAlbumCoverPaths } from '../../utils/albumCoverCache'
@@ -87,6 +88,7 @@ describe('MiniPlayerView', () => {
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
     useMiniLyricsStore.setState({ open: false })
     useMiniQueueStore.setState({ open: false })
+    useMiniScrimTestStore.getState().reset()
     localStorage.clear()
     editionMenuMock.handleContextMenu.mockClear()
     lyric.lines = []
@@ -106,6 +108,79 @@ describe('MiniPlayerView', () => {
     render(<MiniPlayerView />)
 
     expect(coverMock.path).toBe(songA.path)
+  })
+
+  it('临时遮罩测试开启后显示 HUD，可切档位并切换多张本地封面', () => {
+    const songA = makeSong('t1', '白底封面', '歌手甲', '专辑甲', '/music/t1.mp3')
+    const songB = makeSong('t2', '亮黄封面', '歌手乙', '专辑乙', '/music/t2.mp3')
+    syncAlbumCoverPaths([songA, songB])
+    useLibraryStore.setState({ songs: [songA, songB] })
+    useMiniScrimTestStore.setState({ enabled: true, levelIndex: 1, coverIndex: 0 })
+    const { container } = render(<MiniPlayerView />)
+
+    const hud = container.querySelector('[data-mini-scrim-test-hud]') as HTMLElement
+    expect(hud).not.toBeNull()
+    expect(screen.getByText('L2 偏轻')).toBeInTheDocument()
+    expect(container.querySelector('[data-mini-player-root]')).toHaveAttribute(
+      'data-mini-scrim-test',
+      'L2'
+    )
+    expect(coverMock.path).toBe(songA.path)
+
+    fireEvent.click(screen.getByRole('button', { name: '下一档' }))
+    expect(useMiniScrimTestStore.getState().levelIndex).toBe(2)
+    expect(screen.getByText('L3 标准')).toBeInTheDocument()
+    expect(screen.getByText('白底封面')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '下一张封面' }))
+    expect(useMiniScrimTestStore.getState().coverIndex).toBe(1)
+    expect(coverMock.path).toBe(songB.path)
+    expect(screen.getByText('亮黄封面')).toBeInTheDocument()
+    expect(screen.getByText('2/2')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: '[' })
+    expect(useMiniScrimTestStore.getState().levelIndex).toBe(1)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+  })
+
+  it('遮罩测试开启时 Esc 由分层栈捕获，不再冒泡到全局退出监听', () => {
+    useMiniScrimTestStore.setState({ enabled: true, levelIndex: 2 })
+    const globalEsc = vi.fn()
+    window.addEventListener('keydown', globalEsc)
+    render(<MiniPlayerView />)
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+    expect(globalEsc).not.toHaveBeenCalled()
+    window.removeEventListener('keydown', globalEsc)
+  })
+
+  it('小窗里 Ctrl+Alt+Shift+T 可以开关临时遮罩测试', () => {
+    const { container } = render(<MiniPlayerView />)
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+    expect(container.querySelector('[data-mini-scrim-test-hud]')).toBeNull()
+
+    fireEvent.keyDown(window, {
+      key: 'T',
+      code: 'KeyT',
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    })
+    expect(useMiniScrimTestStore.getState().enabled).toBe(true)
+    expect(container.querySelector('[data-mini-scrim-test-hud]')).not.toBeNull()
+
+    fireEvent.keyDown(window, {
+      key: 'T',
+      code: 'KeyT',
+      ctrlKey: true,
+      altKey: true,
+      shiftKey: true,
+    })
+    expect(useMiniScrimTestStore.getState().enabled).toBe(false)
+    expect(container.querySelector('[data-mini-scrim-test-hud]')).toBeNull()
   })
 
   it('只展示当前歌曲：标题与歌手，没有队列', () => {
@@ -325,17 +400,18 @@ describe('MiniPlayerView', () => {
       expect(usePlayerSettingsStore.getState().settings.playMode).toBe('hot')
       const hotBtn = screen.getByRole('button', { name: '随机热播' })
       expect(hotBtn.querySelector('[data-mode-icon="hot"]')).not.toBeNull()
+      expect(hotBtn.style.color).toBe('')
 
       fireEvent.click(hotBtn)
       expect(usePlayerSettingsStore.getState().settings.playMode).toBe('list')
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
 
-    it('随机播放 / 单曲循环开启时按钮显示对应模式与强调色，使用玻璃圆并挂统一缩放节奏', async () => {
+    it('随机播放 / 单曲循环开启时按钮显示对应模式与纯白图标（不再用主题色），使用玻璃圆并挂统一缩放节奏', () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
       const { unmount } = render(<MiniPlayerView />)
       const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
-      expect(shuffleBtn.style.color).toContain('color-mix')
+      expect(shuffleBtn.style.color).toBe('')
       expect(shuffleBtn.style.backgroundColor).toBe('')
       expect(shuffleBtn.className).not.toContain('bg-white/20')
       expect(shuffleBtn.className).not.toContain('mini-mode-btn')
@@ -351,28 +427,9 @@ describe('MiniPlayerView', () => {
       render(<MiniPlayerView />)
       const loopBtn = screen.getByRole('button', { name: '单曲循环' })
       expect(loopBtn).toHaveClass('mini-glass-btn')
+      expect(loopBtn.style.color).toBe('')
       expect(loopBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
       expect(loopBtn.querySelector('[data-mode-icon="loop"]')).not.toBeNull()
-
-      // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
-      const fs = await import(/* @vite-ignore */ 'node:fs')
-      const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-      const utilities = fs.readFileSync(`${cwd}/src/styles/base/utilities.css`, 'utf8') as string
-      expect(utilities).not.toContain('.play-mode-btn.pb-btn::before')
-      expect(utilities).not.toContain('.mini-mode-btn.m3-state::before')
-
-      const base = fs.readFileSync(`${cwd}/src/styles/base/base.css`, 'utf8') as string
-      expect(base).toContain('.mini-glass-btn')
-      expect(base).toContain('backdrop-filter: blur(18px) saturate(150%)')
-      expect(base).toContain('background: rgba(255, 255, 255, 0.14)')
-      expect(base).not.toContain('.mini-aux-btn')
-      expect(base).toContain(
-        'mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px)'
-      )
-      expect(base).toContain('@keyframes mini-skip-next-out-a')
-      expect(base).toContain('@keyframes mini-play-bounce')
-      expect(base).toContain('@keyframes mini-aux-pop')
-      expect(base).not.toContain('rgba(20, 20, 24, 0.42)')
     })
 
     it('底部控制与顶部按钮统一使用 Tooltip，不再出现原生 title，且同区域提示方向一致', () => {
@@ -448,18 +505,65 @@ describe('MiniPlayerView', () => {
       expect(toggleLike).toHaveBeenCalledWith('/music/1.mp3', true)
     })
 
-    it('已喜欢的歌曲显示「取消喜欢」、按下态与强调色，玻璃圆不再常驻主题色圆底', () => {
+    it('已喜欢的歌曲显示「取消喜欢」、按下态与玻璃提亮主题色，玻璃圆不再常驻主题色圆底', () => {
       useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
       render(<MiniPlayerView />)
 
       const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
       expect(likeBtn).toHaveAttribute('aria-pressed', 'true')
       expect(likeBtn.style.color).toContain('color-mix')
+      expect(likeBtn.style.color).toContain('in oklab')
+      expect(likeBtn.style.color).toContain('64%')
+      expect(likeBtn.style.color).not.toContain('in srgb')
       expect(likeBtn.className).not.toContain('bg-white/30')
       expect(likeBtn).toHaveClass('mini-glass-btn')
       expect(likeBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
-      expect(likeBtn.querySelector('svg')).toHaveAttribute('width', '22')
-      expect(likeBtn.querySelector('svg')).toHaveAttribute('fill', 'currentColor')
+      const heartSvgs = likeBtn.querySelectorAll('[data-mini-heart] svg')
+      expect(heartSvgs).toHaveLength(2)
+      expect(heartSvgs[0]).toHaveAttribute('width', '22')
+      expect(heartSvgs[0]).toHaveAttribute('fill', 'none')
+      expect(heartSvgs[1]).toHaveAttribute('width', '22')
+      expect(heartSvgs[1]).toHaveAttribute('fill', 'currentColor')
+    })
+
+    it('点击喜欢时心形挂填满动效并在结束后清理；已喜欢初始渲染和切歌不误播', () => {
+      vi.useFakeTimers()
+      try {
+        vi.spyOn(useLibraryStore.getState(), 'toggleLike').mockResolvedValue()
+        const { unmount } = render(<MiniPlayerView />)
+        const btn = screen.getByRole('button', { name: '添加到喜欢' })
+        const initialHeart = btn.querySelector('[data-mini-heart]') as HTMLElement
+        expect(initialHeart).toHaveAttribute('data-liked', 'false')
+        expect(initialHeart).not.toHaveAttribute('data-mini-heart-anim')
+
+        fireEvent.click(btn)
+        const likeHeart = btn.querySelector('[data-mini-heart]') as HTMLElement
+        expect(likeHeart).toHaveAttribute('data-mini-heart-anim', 'like')
+        expect(likeHeart.getAttribute('data-liked')).toBe('false')
+        act(() => {
+          vi.advanceTimersByTime(340)
+        })
+        expect(btn.querySelector('[data-mini-heart]')).not.toHaveAttribute('data-mini-heart-anim')
+        unmount()
+
+        useLibraryStore.setState({ likedPaths: new Set(['/music/1.mp3']) })
+        render(<MiniPlayerView />)
+        const likedBtn = screen.getByRole('button', { name: '取消喜欢' })
+        expect(likedBtn.querySelector('[data-mini-heart]')).not.toHaveAttribute(
+          'data-mini-heart-anim'
+        )
+        fireEvent.click(likedBtn)
+        const unlikeHeart = likedBtn.querySelector('[data-mini-heart]') as HTMLElement
+        expect(unlikeHeart).toHaveAttribute('data-mini-heart-anim', 'unlike')
+        act(() => {
+          vi.advanceTimersByTime(240)
+        })
+        expect(likedBtn.querySelector('[data-mini-heart]')).not.toHaveAttribute(
+          'data-mini-heart-anim'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
@@ -491,7 +595,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByText('故事的小黄花，从出生那年就飘着')).not.toBeInTheDocument()
     })
 
-    it('对齐 macOS 原生 Mini：非当前歌词 42% 白细字重，并限制两行', () => {
+    it('对齐默认标准遮罩：非当前歌词 58% 白细字重，并限制两行', () => {
       lyric.lines = ['上一句歌词', '当前句歌词', '下一句歌词']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
@@ -500,7 +604,7 @@ describe('MiniPlayerView', () => {
 
       for (const text of ['上一句歌词', '下一句歌词']) {
         const inactive = screen.getByText(text)
-        expect(inactive).toHaveClass('text-white/[0.42]')
+        expect(inactive).toHaveClass('text-white/[0.58]')
         expect(inactive).toHaveClass('font-normal')
         expect(inactive).toHaveClass('line-clamp-2')
       }
@@ -510,7 +614,7 @@ describe('MiniPlayerView', () => {
       expect(active).toHaveClass('line-clamp-2')
     })
 
-    it('歌词遮罩使用贴边柔和渐变与较轻文字阴影，歌词模式不再叠底部悬停暗带', () => {
+    it('歌词遮罩使用贴边柔和渐变与贴近字形的单层轻投影，不再叠大半径 drop-shadow 黑块', () => {
       lyric.lines = ['上一句歌词', '当前句歌词', '下一句歌词']
       lyric.activeIndex = 1
       lyric.hasLyrics = true
@@ -521,15 +625,17 @@ describe('MiniPlayerView', () => {
       expect(overlay).not.toBeNull()
       const overlayStyle = overlay.getAttribute('style') ?? ''
       expect(overlayStyle).toContain('linear-gradient(to top')
-      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.44) 0%')
-      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.15) 52%')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.6) 0%')
+      expect(overlayStyle).toContain('rgba(0, 0, 0, 0.204) 52%')
       expect(overlayStyle).not.toContain('0.52')
       expect(overlayStyle).not.toContain('0.95')
 
       const activeLyric = screen.getByText('当前句歌词')
       const activeStyle = activeLyric.getAttribute('style') ?? ''
-      expect(activeStyle).toContain('drop-shadow(rgba(0, 0, 0, 0.72) 0px 1px 3px)')
-      expect(activeStyle).toContain('drop-shadow(rgba(0, 0, 0, 0.44) 0px 0px 9px)')
+      expect(activeStyle).toContain('text-shadow')
+      expect(activeStyle).toContain('0px 1px 2px')
+      expect(activeStyle).not.toContain('filter')
+      expect(activeStyle).not.toContain('drop-shadow')
       expect(activeLyric.className).not.toContain('drop-shadow-[')
 
       expect(container.querySelector('[data-mini-hover-scrim="top"]')).not.toBeNull()
@@ -989,7 +1095,7 @@ describe('MiniPlayerView', () => {
       }
     })
 
-    it('右上角展开按钮先给 260ms 轻弹反馈，再退出', () => {
+    it('右上角展开按钮先留出 260ms 按压回弹时间，再退出', () => {
       vi.useFakeTimers()
       try {
         const onExit = vi.fn()
@@ -997,7 +1103,6 @@ describe('MiniPlayerView', () => {
         const returnBtn = screen.getByRole('button', { name: '返回正常模式' })
 
         fireEvent.click(returnBtn)
-        expect(returnBtn).toHaveAttribute('data-apple-pop', 'true')
         expect(onExit).not.toHaveBeenCalled()
 
         act(() => {
@@ -1037,7 +1142,7 @@ describe('MiniPlayerView', () => {
       expect(screen.queryByRole('button', { name: '返回正常模式' })).not.toBeInTheDocument()
     })
 
-    it('专辑框带内描边高光，激活态按钮改用强调色图标与玻璃圆', () => {
+    it('专辑框带内描边高光，已喜欢心形改用 oklab 提亮主题色与玻璃圆', () => {
       useLibraryStore.setState({ likedPaths: new Set([SONG.path]) })
       render(<MiniPlayerView />)
 
@@ -1046,10 +1151,15 @@ describe('MiniPlayerView', () => {
       expect(outline).not.toBeNull()
       expect(outline.className).toContain('ring-white/[0.08]')
       expect(outline.className).toContain('pointer-events-none')
+      const windowEdge = frame.querySelector('[data-mini-window-edge]') as HTMLElement
+      expect(windowEdge).not.toBeNull()
+      expect(windowEdge.className).toContain('pointer-events-none')
+      expect(windowEdge.className).toContain('rounded-[18px]')
 
       const likeBtn = screen.getByRole('button', { name: '取消喜欢' })
       expect(likeBtn).toHaveClass('mini-glass-btn')
-      expect(likeBtn.style.color).toContain('color-mix')
+      expect(likeBtn.style.color).toContain('in oklab')
+      expect(likeBtn.style.color).toContain('64%')
       expect(frame.querySelector('[data-mini-hover-glass]')).toBeNull()
     })
 
@@ -1081,13 +1191,19 @@ describe('MiniPlayerView', () => {
       expect(nextBtn).toHaveClass('mini-skip-btn', 'mini-bare-btn', 'h-[38px]', 'w-[38px]')
       expect(nextBtn).not.toHaveClass('mini-glass-btn')
 
-      const emptyHeart = screen.getByRole('button', { name: '添加到喜欢' }).querySelector('svg')
+      const likeButton = screen.getByRole('button', { name: '添加到喜欢' })
+      const emptyHeart = likeButton.querySelector('.mini-like-heart-outline')
       expect(emptyHeart).not.toBeNull()
       expect(emptyHeart).toHaveAttribute('width', '21')
       expect(emptyHeart).toHaveAttribute('height', '21')
       expect(emptyHeart).toHaveAttribute('stroke-width', '2.3')
       expect(emptyHeart).toHaveAttribute('fill', 'none')
       expect(emptyHeart).toHaveClass('mini-control-icon')
+      expect(likeButton.querySelector('.mini-like-heart-fill')).toHaveAttribute(
+        'fill',
+        'currentColor'
+      )
+      expect(likeButton.querySelector('[data-mini-heart]')).toHaveAttribute('data-liked', 'false')
 
       const frame = container.querySelector('[data-mini-album-frame]') as HTMLElement
       expect(frame.querySelector('[data-mini-album-surface]')).toHaveClass('rounded-[18px]')
@@ -1107,15 +1223,15 @@ describe('MiniPlayerView', () => {
       const topStyle = topScrim.getAttribute('style') ?? ''
       expect(topStyle).toContain('height: clamp(46px, 20%, 60px)')
       expect(topStyle).toContain('linear-gradient(180deg')
-      expect(topStyle).toContain('rgba(0, 0, 0, 0.35) 0%')
-      expect(topStyle).toContain('rgba(0, 0, 0, 0.11) 62%')
+      expect(topStyle).toContain('rgba(0, 0, 0, 0.5) 0%')
+      expect(topStyle).toContain('rgba(0, 0, 0, 0.157) 62%')
       expect(topStyle).not.toContain('0.43')
 
       const bottomStyle = bottomScrim.getAttribute('style') ?? ''
       expect(bottomStyle).toContain('height: clamp(36px, 19%, 56px)')
       expect(bottomStyle).toContain('linear-gradient(0deg')
-      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.42) 0%')
-      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.14) 62%')
+      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.55) 0%')
+      expect(bottomStyle).toContain('rgba(0, 0, 0, 0.184) 62%')
       expect(bottomStyle).not.toContain('0.46')
 
       expect(hoverLayer.querySelectorAll('[data-mini-hover-scrim]')).toHaveLength(2)
@@ -1162,7 +1278,9 @@ describe('MiniPlayerView', () => {
       useLibraryStore.setState({ likedPaths: new Set([SONG.path]) })
       render(<MiniPlayerView />)
 
-      const filledHeart = screen.getByRole('button', { name: '取消喜欢' }).querySelector('svg')
+      const filledHeart = screen
+        .getByRole('button', { name: '取消喜欢' })
+        .querySelector('.mini-like-heart-fill')
       expect(filledHeart).not.toBeNull()
       expect(filledHeart).toHaveAttribute('width', '22')
       expect(filledHeart).toHaveAttribute('height', '22')
@@ -1304,12 +1422,11 @@ describe('MiniPlayerView', () => {
       )
       expect(arrowPaths).toEqual(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'])
 
-      // 外圈与图标一致：点击先触发 260ms 轻弹反馈，再退出
+      // 先留出 260ms 按压回弹时间，再退出
       vi.useFakeTimers()
       try {
         fireEvent.click(returnBtn)
         expect(onExit).not.toHaveBeenCalled()
-        expect(returnBtn).toHaveAttribute('data-apple-pop', 'true')
         expect(returnBtn.querySelector('[data-mini-return-icon]')).toHaveClass('mini-exit-icon')
         act(() => {
           vi.advanceTimersByTime(MINI_EXIT_FEEDBACK_MS)

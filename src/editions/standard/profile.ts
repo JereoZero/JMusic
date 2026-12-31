@@ -14,6 +14,7 @@ export const EDITION_PROFILE = defineEditionProfile({
     },
     mini: {
       activationMode: 'exit',
+      settingsEntry: false,
     },
   },
 })

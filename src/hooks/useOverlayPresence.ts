@@ -13,6 +13,11 @@ function shouldAnimateOverlayExit(): boolean {
   return !prefersReducedMotionNow()
 }
 
+/** 当前环境实际会执行的浮层退场时长；低性能 / 减少动态效果时为 0（立即卸载）。 */
+export function overlayExitDelayMs(): number {
+  return shouldAnimateOverlayExit() ? OVERLAY_EXIT_MS : 0
+}
+
 /**
  * 右键菜单 / 小浮层退场保留：业务值关闭后保留最后一次内容与定位一小段时间，
  * 让 `data-state="closing"` 的 CSS 退场动画播完；重新打开会取消退场并直接换成新内容。

@@ -1,5 +1,211 @@
 # Changelog
 
+## v1.16.2 (2026-12-31)
+
+> 1.16.2 小版本：按用户指令将 9 号正常检查的 1号与 2号改动直接并入 main 并推进小版本，不再等待 9号大检查。先 `--no-ff` 合入 1号 `session/1-arch-governance @ 1eaeed57`（merge `6b4a3b6e`，保留 6 个提交：`1921c01c`、`a19140ff`、`80ea9bea`、`3cda95c7`、`6c3b3060`、`1eaeed57`），再 `--no-ff` 合入 2号 `session/2-sidebar-nav @ 5065cfa0`（merge `a11a594a`，保留 7 个提交：`940f4d80`、`055f98b3`、`4ea3c9f6`、`be596d88`、`77c968f4`、`18952309`、`5065cfa0`）；两次合并均无冲突。推进前 9号复检 2号最新提交 `5065cfa0` 判为阻塞：2号在 `viewLoaders.ts` 将 `loadArtistsView` 加入 `IDLE_COMMON_PREFETCH_LOADERS`，但 `useStartupWarmup.test.ts` 未同步 `ArtistsView` mock，标准/Pro/Aura 三版全量单测均在预热用例失败（并纠正上一轮对 `77c968f4` 的 Pro/Aura 失败归因）。0号合入时在 `useStartupWarmup.test.ts` 补一行 `ArtistsView` 视图 mock（与其余视图桩件一致，9号探针已验证同文件 17/17 通过），不改生产代码。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；仅本地 commit + tag，未 push、未构建/打包/安装。
+
+### ✨ 主界面侧栏与导航
+
+- 2号 `940f4d80` / `055f98b3` / `4ea3c9f6`：一级导航改为单层平铺并拆分专辑、歌手入口，顺序保持喜欢 / 歌单 / 本地 / 专辑 / 歌手 / 历史 / 隐藏；收起态 68px 仅保留喜欢 / 歌单 / 本地 / 歌手，展开态 148px 完整显示，底部仅设置按钮，空白区右键可收起/展开。
+- 2号 `77c968f4`：修正收起态导航提示位置与导航胶囊裁切，完善导航悬停反馈。
+- 2号 `18952309` / `5065cfa0`：一级视图切换时标题与列表文字保持原位，取消整页入场动画与透明度淡入，切换首帧即最终位置；二级详情 `detail-pane-in` 入场动效保留。
+
+### ✨ 按压反馈与专辑浏览
+
+- 2号 `be596d88`：统一主界面点击按压 0.97 与松手回弹反馈，覆盖侧栏导航、专辑卡与歌单卡。
+- 2号 `940f4d80` / `055f98b3` / `77c968f4`：专辑与歌手拆为独立入口；专辑详情点击歌手进入独立歌手视图并可返回来源专辑详情，再次点击已激活的专辑回到网格根视图；专辑封面卡与浏览/定位逻辑同步调整。
+
+### 🧱 架构治理
+
+- 1号 `1eaeed57`：抽离封面（`songCoverCache`）与头像（`artistAvatarCache`）无 React 缓存服务，收口 stores→hooks 边界。
+- 1号 `a19140ff` / `80ea9bea`：新增 `coverPlayerBridge` 断开 `coverStore` 与 `playerStore` 循环依赖，并接入前端运行时循环依赖守卫。
+- 1号 `1921c01c` / `3cda95c7` / `6c3b3060`：统一三版前端门禁并补齐 `check:all` 覆盖；工作流 / Rust / 文档同步门禁改用跨平台 Node 入口；CI 补齐三版前端与架构检查。
+
+### ✅ 验证与版本
+
+- 0号合入后复验（日志 `E:\AI-dev-app\JLocal\logs\v1.16.2-local-verify\`）：`npm run check` 通过（297 passed + 1 skipped 文件 / 2332 passed / 20 skipped）；`npm run check:pro` 通过（298 passed 文件 / 2343 passed / 9 skipped）；`npm run check:aura` 通过（297 passed + 1 skipped 文件 / 2330 passed / 22 skipped）；`check:arch` 通过（473 个生产 TS/TSX 文件 / 1592 条运行时依赖边 / 0 循环 / 0 未解析 / stores→hooks 通过）；`check:workflows` 通过（1 个工作流文件）；`cargo metadata --locked --offline --no-deps` 与 `git diff --check` 通过。未执行三版构建、Rust 全量测试、打包/安装或 macOS 实机。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.16.2`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
+## v1.16.1 (2026-12-30)
+
+> 1.16.1 小版本：按用户指令合入 5号 `fix/5-mini-material @ 0324bb7e`（merge `d684b9da`，保留 11 个提交历史：`bf0d50aa`、`bbe4c785`、`d5b0023e`、`7db8cac6`、`7a3bd856`、`044b0105`、`0942f8c8`、`5330d5dd`、`38c129c9`、`295c008c`、`0324bb7e`）。分支基于 v1.15.6，合并时仅 `SettingsGeneralTab.tsx` 冲突：保留 v1.16.0 新版 S1 设置页结构，并将 5号 `MiniScrimTestCard` 挂在「常规」与「高级维护」之间。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；仅本地 commit + tag，未 push、未构建/打包/安装。
+
+### ✨ Windows 小窗液态玻璃
+
+- `7a3bd856` / `044b0105`：重做 Windows 小窗液态玻璃折射材质，改用封面副本实现折射并强化边缘扭曲。
+- `0942f8c8` / `5330d5dd` / `295c008c`：玻璃按钮清晰度改为三层径向渐变过渡，边缘高光改为左上定向弧光，提升按钮边缘通透度。
+- `38c129c9` / `0324bb7e`：模式键图标改纯白，喜欢键按主题色提亮降饱和并补喜欢动效，完善小窗按键悬停/按压反馈；保留老版薄白材质基线（`7db8cac6`）与深色玻璃回归修复（`bf0d50aa`）。
+
+### ✨ 小窗歌词与遮罩测试
+
+- `bbe4c785`：去掉小窗歌词文字的大半径投影黑块。
+- `d5b0023e` / `bf0d50aa`：补充多档小窗遮罩测试与测试 HUD；测试开启时 Esc 只关闭测试 HUD，不误退整窗。
+- 设置「通用」新增临时「小窗遮罩测试」卡片（`MiniScrimTestCard`），可切换多档遮罩/自定义峰值并查看测试提示。
+
+### ✅ 验证与版本
+
+- 0号合入后复验（日志 `E:\AI-dev-app\JLocal\logs\v1.16.1-local-verify\`）：`npm run check` 通过（293 passed + 1 skipped 文件 / 2310 passed / 20 skipped）；`npm run check:pro` 通过（294 passed 文件 / 2321 passed / 9 skipped）；`npm run check:aura` 通过（293 passed + 1 skipped 文件 / 2308 passed / 22 skipped）；`git diff --check` 与 `cargo metadata --locked --offline --no-deps` 通过。未执行三版构建、Rust 全量测试、打包/安装或 macOS 实机。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.16.1`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。5号本次未附 9号正式验收交接包，本轮由用户指令直接推进并补跑三版前端检查。
+
+## v1.16.0 (2026-12-30)
+
+> 1.16.0 大版本（第二段 15→16）：按用户指令本地推进并只打 tag，不打包、不安装、不 push。先 fast-forward 合入 9号大检查候选 `accept/9-20261230-10s-2-8-bigcheck @ 0bc58fae`（保留 6 个候选提交历史，含 3号 `session/3-lyrics-10s @ 63b5ba62`、2号 `fix/2-lyrics-cover-blur @ 7e97b4ed`、2号 `fix/2-mac-mini-mode-motion @ 4d34083a`、8号 `fix/8-p14-rail-albums-covers @ 8f012ae7` 与 9号集成修复 `ff638426`/`0bc58fae`），再合入设置细调 `fix/settings-help-shortcut @ b6eb11c5`（merge `2c054ad3`）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史；用户要求不打包，因此未构建安装包、未安装。
+
+### ✨ 歌词与封面动效
+
+- `ca4db641` / `63b5ba62`：标准版全屏歌词菜单精简为 1 光场版 / 12 黑胶测试档 / 6（Apple 风格）；Pro 保留 1/2/3/4/6/7-1/7-2 并新增 12；测试版窗口标题改为 `测<编号>-<序号>`（正式版标题不变）。
+- `1a22f195` / `7e97b4ed`：修复普通歌词页大封面飞行发糊，补齐普通歌词页与全屏歌词之间的封面连续转场；保留 2号 portal/morph 结构并兼容 3号 classic variant。
+- `b4c78124` / `a85728c2` / `4d34083a`：歌曲行悬停操作按钮加入 opacity 过渡；右键菜单退场后再打开歌单浮层；补齐 Aura Mini 与全屏歌词封面连续转场及「加入歌单」二级菜单时序。
+- `61a9a2b9` / `8f012ae7`：侧栏、专辑详情与歌单封面复用已缓存兜底图；过滤不支持格式占位歌曲的封面预热与回退。
+- `0bc58fae`：Agent 歌词样式范围校验接入 12，标准/Pro 白名单同步；`ff638426` 为纯 Prettier 格式整理。
+
+### ✨ 设置页细调
+
+- 快捷键入口从「通用」移到「关于与帮助 → 使用指南」，弹窗精简为 8 条常用快捷键；原全局热键未删除。
+- 「初次使用」两条提示词改为横向并排；「复制给 AI 修复」使用主按钮样式更醒目，两个按钮均标明用途，点击后可复制。
+- 设置项控件统一靠右；播放页「高级」与通用页「高级维护」改为标题行右侧胶囊按钮；调试页开发者模式、复制日志等控制同步靠右。
+- 修复 Pro 设置页测试中对旧「复制日志」按钮 class 的断言（更新为 `inline-flex` / `h-8` 新样式）。
+
+### ✅ 验证与版本
+
+- 9号大检查（`0bc58fae`，详见 `acceptance/handoffs/v1.15.9-推进交接.md`）：三版前端全量、三版 dist 构建、Rust fmt/clippy/test 与隔离 UI 全通过；未在 macOS 构建/实机运行。
+- 0号合入后复验（日志 `E:\AI-dev-app\JLocal\logs\v1.16.0-local-verify\`）：`npm run check` 通过（290 passed + 1 skipped 文件 / 2297 passed / 20 skipped）；`npm run check:pro` 通过（291 passed 文件 / 2308 passed / 9 skipped）；`git diff --check` 与 `cargo metadata --locked --offline --no-deps` 通过。未重新执行三版构建或 Rust 全量测试，未打包/安装。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.16.0`；设置页中英文版本历史新增 `src/config/versionHistory/v1_16.ts` 并接入，README、README-zh 与 CHANGELOG 同步；发版前复核 AI 提示词与设置说明无需改动（12 为测试档，不展开写入标准提示词范围）。
+
+## v1.15.8 (2026-12-30)
+
+> 1.15.8 小版本：按用户指令推进累计大检查与设置页 S1 改版。先 fast-forward 合入 9号累计大检查候选 `accept/9-20261230-7-6-bigcheck @ c3937373`（含 7号 `fix/7-base-formats @ 49722a0f` 与 6号 `session/6-automix-stage4 @ 7a850178`），再合入正常检查通过的 5号 `fix/5-toast-slim @ 1178abfd`（merge `47a4f267`），并合入设置页 S1 改版 `feat/settings-layout-s1 @ 4e00d658`（merge `a884d2ec`，解决 AutoMix 卡片/测试冲突并保留直白档位命名与 PRE-ALPHA 标记）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 设置页 S1 改版
+
+- 左侧目录分为「通用 / 界面 / 播放」，底部固定「调试 / 关于与帮助」，全部菜单按钮统一为最长项列宽；语言、快捷键等说明改为标题悬停提示，删除常驻说明并精简文案。
+- 通用页最下方独立「高级维护」折叠卡并迁入自动监听文件夹；播放页 AutoMix 置顶，响度对齐（ReplayGain）收进「高级」，无缝播放移除开关并固定开启。
+- 界面页背景主题恢复长条卡片布局；液态玻璃质感标记 Pre-Alpha，其余四个主题标记 Beta；AutoMix 标记 PRE-ALPHA。
+
+### ✨ Pro AutoMix
+
+- `58e276b3` 等：升级节拍锁调、调性/和声兼容、结构分析与过渡候选评分、等功率低频所有权交换；锁调时间拉伸仅在过渡重叠期变速，过渡结束自动恢复原速。
+- `7a850178`：档位名称改用时长与频率直白描述；制作人模式入口迁至 Pro 歌词右键菜单底部「制作人模式（beta）」开关，移除设置页与播放模式右键旧入口。
+
+### ✨ 提示与工程维护
+
+- `1178abfd`：标准版 / Pro 右下角 Sonner 提示改为更细长外形（垂直内边距 16px→7px，高约 35px），背景、文字、圆角、位置与动效不变。
+- `49722a0f` 等：补齐 Pro 独立开发/快速构建入口与 `dist-pro` 产物隔离；前端版次别名收敛到单一配置源；Pro 扩展格式清单改为单表驱动；恢复前端构建目标 `es2021`。
+
+### ✅ 验证与版本
+
+- 9号累计大检查（`c3937373`）：13/13 全量门禁、三版隔离 UI 冒烟与 Pro 制作人模式 7 步回归通过；5号 `1178abfd` 正常检查通过。
+- 0号本地复验（含合并冲突处理、Prettier 格式整理与 Rust 未使用变量警告清理后）：`npm run check` 通过（283 passed + 1 skipped 文件 / 2248 passed / 20 skipped 用例）；`npm run check:pro` 通过（284 passed 文件 / 2259 passed / 9 skipped）；`npm run check:aura` 通过（283 passed + 1 skipped 文件 / 2246 passed / 22 skipped）；`cargo fmt --check`、`cargo metadata --locked --offline --no-deps`、`cargo check --locked --offline`、`cargo clippy --locked --offline --all-targets -- -D warnings` 通过。日志留存 `E:\AI-dev-app\JLocal\logs\v1.15.8-local-verify\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.8`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
+## v1.15.7 (2026-12-30)
+
+> 1.15.7 小版本：按用户指令合入 3 号 `session/3-lyrics-p4 @ e186bc7b`（merge commit `a7d55733`，基于 v1.15.5，含 3 个歌词提交 `5ff25482`、`38ee9eda`、`e186bc7b`）。9号对冻结 pinned 的正常检查通过（代码审计、定向测试、标准/Pro 隔离 UI 实测），合并前 `git merge-tree` 无冲突；合并后 0号复跑标准/Pro 定向测试通过。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 歌词
+
+- `5ff25482`：歌词一 P4 优化左侧歌曲信息与主控布局，长标题左栏省略并保留顶部完整歌名，长歌词自动收敛/换行、多歌手信息完整展示且不溢出；上一首/下一首恢复旧版双三角单层图标。
+- `38ee9eda`：歌词 6 修复专辑封面悬停与播放/暂停缩放冲突，按压时不再缩小，暂停收束与恢复回弹更顺。
+- `e186bc7b`：歌词 6 模糊背景改用预模糊 PNG 并叠加轻噪点层，减轻油画等封面在暗部的色带。
+
+### ✅ 验证与版本
+
+- 9号正常检查（冻结 pinned `e186bc7b`）：代码/差异审计无阻塞项；标准定向 6 文件 79 passed / 11 skipped、Pro 定向 6 文件 85 passed / 5 skipped；标准/Pro 隔离 UI 三首歌实测通过，歌词 6 悬停/暂停/恢复播放与背景噪点实测通过。
+- 0号合入复验：标准版 `npm run check` 通过（281 passed + 1 skipped 文件 / 2242 passed / 18 skipped 用例）；Pro `npm run check:pro` 首次全量有 1 项 `PlaylistsView.test.tsx` 详情页 Esc 用例失败，单文件复跑 40 passed，全量重跑通过（282 passed 文件 / 2252 passed / 8 skipped）；Aura `npm run check:aura` 通过（281 passed + 1 skipped 文件 / 2240 passed / 20 skipped）；`cargo metadata --locked --offline --no-deps` 与 `cargo check --locked --offline` 通过；合并后标准/Pro 6 文件定向测试 79 / 85 passed。日志留存 `E:\AI-dev-app\JLocal\logs\v1.15.7-local-verify\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.7`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
+## v1.15.6 (2026-12-30)
+
+> 1.15.6 小版本：修复 `main` 状态并落在「关于」页更新入口重构上（`ca25713` + `8a27e61`）。将关于页的 AI 安装入口升级为独立的「软件更新」卡片，主按钮改为「复制给 AI 更新」，版本检查仍作为次要入口；项目地址改为只复制网址，由用户自行在浏览器打开；检查更新失败不再显示技术红字。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 设置「关于」与软件更新
+
+- `ca25713`：关于页补充常驻的 AI 更新提示词入口，为后续独立软件更新区打底。
+- `8a27e61`：新增独立「软件更新」卡片，显示当前版本，主按钮为「复制给 AI 更新」，点击复制完整更新指令并提示粘贴给 AI；「检查更新」保留为次要入口。
+- `8a27e61`：检查更新失败时改为中性提示「暂时无法联网检查更新，可直接用上面的 AI 更新。」，不再显示 `Releases: Load failed; Tags: Load failed` 等技术错误。
+- `8a27e61`：GitHub 项目地址改为显示网址与「复制项目地址」按钮，复制后提示用户自行到浏览器打开；移除不再使用的 `open_external_url` 能力。
+- `8a27e61`：更新提示词起点说明、英文翻译、设置页版本历史与相关测试同步。
+
+### ✅ 验证与版本
+
+- 0号本地验证：`npm run check` 通过（280 passed + 1 skipped 文件 / 2235 passed / 18 skipped 用例）；`npm run check:pro` 通过（281 passed 文件 / 2245 passed / 8 skipped）；`npm run check:aura` 通过（280 passed + 1 skipped 文件 / 2233 passed / 20 skipped）；`cargo check` 与 `cargo metadata --locked --offline --no-deps` 通过；关于页与设置页定向测试 60 passed。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.6`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
+## v1.15.5 (2026-12-30)
+
+> 1.15.5 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck-2 @ df53ebfd`（merge commit `4fb8cc6f`，基线 v1.15.4 `2d8cde3d`），并补提交 0 号 v1.15.4 综合性能回顾文档 `14ed41ce`。候选包含 2 号 P1 动效缺口补齐 4 个提交（`41e232d6`、`ff127588`、`e584aad6`、`6f03bd5c`）。未纳入 5 号版次边界契约（`966aec65`）、3 号歌词 P4/歌词6（`1f82e185`）、6 号 AutoMix（`9a88ba15`）、7 号基础格式与音频健康、2 号后续 P2 残余动效（`03738446`、`3d37ad04`）等其余分支，留待后续检查/版本窗口。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### ✨ 列表与队列动效
+
+- `41e232d6`：歌曲列表移除与封面网格删除加入退场残影与剩余项位移动画，删除时不再瞬间跳变。
+- `ff127588`：播放队列「仅保留当前」与清空队列加入行退场和空态淡入过渡。
+- `e584aad6`：文件拖入导入遮罩加入出入场过渡。
+- `6f03bd5c`：歌词字号菜单、队列更多菜单、主题色取色浮层与 Aura 兜底右键菜单统一退场过渡，关闭后保留末帧淡出并禁用指针命中。
+
+### ✅ 验证与版本
+
+- 9号大检查（最终候选 `df53ebfd`，13 项门禁 + 三版隔离界面）：前端标准 2233 passed / 18 skipped，Pro 2243 passed / 8 skipped，Aura 2231 passed / 20 skipped；三套 build exit 0；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 520 / Pro 665 / Aura 462 passed，0 failed；2 / 7 / 2 ignored）通过；标准/Pro/Aura 隔离界面 0 exceptions / 0 consoleErrors。未覆盖：macOS 实机、真实 reduced-motion/低性能偏好切换、网格多选批量删除/滚动并发、Aura 兜底菜单自然 popup 失败回退；2号检查期间新增 `03738446`、`3d37ad04` 未纳入本候选，留到下一窗口。
+- 0号合入复验（版本与文档同步后，日志 `E:\AI-dev-app\JLocal\logs\v1.15.5-local-verify\`）：`git diff --check`、Prettier 与 `cargo metadata --locked --offline --no-deps` 通过；`npm run check` 280 passed + 1 skipped 文件 / 2233 passed / 18 skipped，`npm run check:pro` 281 passed 文件 / 2243 passed / 8 skipped，`npm run check:aura` 280 passed + 1 skipped 文件 / 2231 passed / 20 skipped，均 exit 0。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.5`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
+## v1.15.4 (2026-12-30)
+
+> 1.15.4 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck-58 @ 35e4c6f8`（merge commit `7e74d427`，基线 v1.15.3 `2514c089`），并合入 0 号退出音频淡出修复 `bc717bf5`（merge commit `b692f139`）。候选包含 5 号 Aura 隔离与修复 10 个提交（`c2ff257d`、`164efbee`、`b3d5d848`、`9abc8318`、`05d1efdf`、`566d2cc9`、`1fb7cd3b`、`34e3dce8`、`d63c0d27`、`2df6ea48`）与 8 号扫描/封面性能 6 个提交（`ea116bdf`、`81911d2b`、`29f3be79`、`f3482004`、`1084bcdd`、`82b6f63e`）。未纳入 6 号 AutoMix（`c6c03512`）、7 号维护性收敛（`8a054164`）等其余分支。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 📚 曲库与封面
+
+- `ea116bdf` / `81911d2b` / `29f3be79`：扫描预热首屏缩略图，并让冷启动及专辑、歌手、歌单、EntityRail 等入口的首屏封面就绪后再显示；仅新增或封面 token 变化路径参与预热，缩略图缓存预算回收移到预热之后。
+- `1084bcdd`：增量扫描复用目录枚举元数据，并跳过未变文件的重复去重处理。
+- `82b6f63e`：并行批量读取缩略图，缩短冷启动首屏预载等待。
+- `c2ff257d`：侧车歌词探测改用目录索引，降低曲库加载时的探测开销；补充相关单测。
+
+### ✨ Aura (Beta)
+
+- `164efbee` / `05d1efdf` / `566d2cc9` / `9abc8318`：编译期裁剪 Aura 中标准版/Pro 主界面专用的后端命令与模块（封面统计/歌手封面、日志/诊断、格式转换器、输出设备、原生窗口命令等），收敛 Windows 构建警告，并同步精简 Aura 右键菜单与状态。
+- `b3d5d848`：修复 Mini 紧凑视口下「新建歌单…」浮层底部被裁切的问题。
+- `1fb7cd3b`：macOS Aura 跳过未使用的原生 Swift dylib 编译并移出包体；`34e3dce8` 将 Aura 类型检查与前端产物目录（`dist-aura`）和标准版/Pro 隔离。
+- `d63c0d27` / `2df6ea48`：修复 9 号指出的 Aura `clippy::duplicated_attributes` 阻塞，并清理共享模块在 Rust 1.95 下的 clippy 告警。
+
+### 🔊 播放与退出
+
+- `bc717bf5`：退出应用前先淡出停止当前音轨、已调度 gapless 下一首与 AutoMix outgoing（40ms），等待输出缓冲刷完（100ms）后再释放音频后端并结算播放历史，修复退出时类似拔麦克风的“呲”声/卡碟爆音。
+
+### ⚡ 综合性能回顾（v1.12/v1.13 基线 → v1.15.4）
+
+- **UI 切页与首屏封面（开发机 24 首同口径 dev 采样）**：从 v1.13.1（同口径对照 v1.12.4）到优化采样，首屏封面就绪由约 331～441ms 降至约 48～122ms；顶层热切页 paint P95 由约 113ms 降至 53～70ms，掉帧估算由约 22 次降至 4～6 次，最长帧间隔由约 61ms 降至 33～39ms。同一 UI 基准中主进程 RSS 峰值由 v1.12.4 的 174.3MB 至优化采样 149～163MB，未见上升。
+- **扫描、首屏与首次拖动（141 首 FLAC release 同机实测，v1.15.0 → v1.15.4）**：首次导入扫描 12.22s → 8.16s（-33%），首屏内容就绪 2.10s → 1.55s（-26%），首次拖动启动 14.58s → 10.40s（-29%）；旧库空缓存首屏 9.94～10.67s → 3.91～3.97s（-60%～-63%），首次拖动 7.55～8.19s → 2.59～2.69s（-64%～-68%）。
+- **综合粗估**：多数加载与浏览路径约快 1.5～2.5 倍，首屏封面约快 3～7 倍，切页响应约快 1.5～2 倍且掉帧减少约 70%～80%；提升主要来自减少重复 I/O、重复解码与重复探测、封面合并解码及有界并行和缓存上限，不是靠无节制消耗 CPU / 内存换速度。以上为开发机同口径基准与粗略估算，实际速度因曲库规模、磁盘、缓存状态与机器性能而异。
+
+### ✅ 验证与版本
+
+- 9号大检查（5号+8号联合候选 `35e4c6f8`）：前端标准 276 passed + 1 skipped 文件（2216 passed / 18 skipped），Pro 277 文件（2226 passed / 8 skipped，首轮 `PlaylistsView` Esc 偶发超时后独立复跑通过），Aura 276 passed + 1 skipped 文件（2214 passed / 20 skipped）；三套 build exit 0；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 520 / Pro 665 / Aura 462 passed，0 failed；2 / 7 / 2 ignored）通过；标准/Pro/Aura 隔离界面验证通过，0 exceptions / 0 consoleErrors。未覆盖：8号 141 首冷启动性能未独立复测；Mac Aura 实际打包包内无 dylib 与 Mac Aura 原生右键「加入歌单→新建歌单」实机待补；`PlaylistsView` Esc 偶发超时仍待跟进。
+- 0号合入复验（版本与文档同步后，日志 `E:\AI-dev-app\JLocal\logs\v1.15.4-local-verify\`）：`git diff --check`、`cargo fmt --all -- --check` 通过；标准/Pro/Aura 三套 `cargo clippy --locked --all-targets -- -D warnings` 均 exit 0；标准 `cargo test --locked` 520 passed / 0 failed / 2 ignored；Pro `cargo test --locked --features pro-formats --bin jlocal player::` 158 passed / 0 failed / 5 ignored（覆盖合入的 `bc717bf5` 退出淡出相关播放/gapless/AutoMix 路径）；`npm run check:pro` 277 files / 2226 passed / 8 skipped exit 0。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.4`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
+## v1.15.3 (2026-12-30)
+
+> 1.15.3 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261230-bigcheck @ d1e969a9`（merge commit `e789eb80`，基线 v1.15.2 `d25d34d5`）。候选包含 3 号歌词一 P4 光场渐变 `d5b19c0d`（merge `a5bbd327`）、2 号 P2-3/P3-1（`0e802094` 对应 `4ada84e6`、`59aa5818` 对应 `d869c804`）、4 号 Mac 右下角缩放热区 `6dd1a015`（replay 自 `86c5a67f`）与 0 号 macOS 原生 Mini 悬停/歌词遮罩恢复 `d1e969a9`（replay 自 `f0dd4c0`）。未纳入 5 号 Aura（`b0d7dc0f`）、6 号 AutoMix（`a642f4d0`）与 8 号封面缓存（`35b3a3dd`）。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。
+
+### 🎤 歌词
+
+- `d5b19c0d`：全屏歌词一 P4 背景改为由封面专辑色衍生的暖色/强调色双色光场渐变（`--p4-warm` / `--p4-accent` + 多层 radial-gradient）；切歌时背景与文字过渡采用双层交叉淡入同步衔接，过渡结束后回落单层 active；移除旧 preblur 背景图。
+
+### ✨ 界面与动效
+
+- `0e802094` P2-3：新增 `useSkeletonCrossfade`，加载骨架屏到内容切换时以短交叉淡入代替硬切，覆盖 `.skeleton-crossfade-in` / `.skeleton-crossfade-overlay` 样式与契约测试。
+- `59aa5818` P3-1：清空搜索按钮、队列筛选清空按钮、界面缩放选中态与底部播放模式图标补齐统一微状态反馈与退场过渡。
+
+### 🍎 macOS Mini
+
+- `6dd1a015`（源 `86c5a67f`）：macOS 原生 Mini 仅保留右下角缩放热区。
+- `d1e969a9`（源 `f0dd4c0`）：恢复 macOS 原生 Mini 专属悬停遮罩与歌词暗幕质感，不再沿用 Windows B 稳边渐变数值。
+
+### ✅ 验证与版本
+
+- 9号大检查（候选树 `d1e969a9`）：前端标准 271 passed + 1 skipped 文件（2197 passed / 16 skipped），Pro 272 文件（2207 / 6），Aura 271 + 1 skipped（2198 / 15）；三套 build exit 0；Rust fmt、三套严格 clippy 与三套 Rust 全量测试（标准 513 / Pro 658 / Aura 513 passed，0 failed；2 / 7 / 2 ignored）通过；标准版/Pro 版隔离界面验证通过（3 首带彩色封面样本曲库）：P4 光场换色与切歌双层交叉淡入、播停/切歌/退出全屏，2号清空搜索/队列筛选退场、播放模式图标微状态、界面缩放选中态与设置页签指示器、多选收拢回归均正常，0 exceptions / 0 consoleErrors。剩余人工确认项：骨架屏真实大曲库冷启动观感、P4 真实歌词与长曲名排版、动效帧率观感、Mac 合并后组合重编译验证、Aura 独立实机。
+- 本地复验（版本与文档同步后）：`git diff --check` 通过；`npm run check` 271 passed + 1 skipped 文件 / 2197 passed / 16 skipped，`npm run check:pro` 272 文件 / 2207 passed / 6 skipped，`npm run check:aura` 271 + 1 skipped 文件 / 2198 passed / 15 skipped；`cargo check --locked`（jlocal 1.15.3）通过；日志存于 `E:\AI-dev-app\JLocal\logs\v1.15.3-local-verify\`。
+- 版本同步：`package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src/config/index.ts` 均为 `1.15.3`；设置页中英文版本历史、README、README-zh 与 CHANGELOG 同步。
+
 ## v1.15.2 (2026-12-29)
 
 > 1.15.2 小版本：按用户指令合入 9 号大检查候选 `accept/9-20261229-bigcheck-9 @ 0cfcdf0f`（merge commit `4d1c6b06`，基线 v1.15.1 `73096568`）。候选包含 3 号歌词一 P4 光场主控前置布局 `422f745d`（1 commit）与 2 号 5 个提交（P1-1 `22ae9033`、P1-3 `139bc4bc`、P1-2 `d9b7fa57`、P2-1 `49b6caed`、P2-2 `650bfcf3`）。快照后新增的 2 号 P2-3/P3-1（`4ada84e6` / `d869c804`，现 7 commits）、5 号 Aura 裁剪 6 commits、8 号性能优化 6 commits 以及独立预览分支 `fix/0-mac-mini-hover-restore` 均未纳入本版本。同步 README、README-zh、CHANGELOG 与设置页中英文版本历史。本版本仅本地 commit + tag，未 push、未构建/安装正式包。

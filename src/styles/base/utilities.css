@@ -15,10 +15,11 @@
 .dock-hover-group-scale {
   --dock-enter-duration: 260ms;
   --dock-leave-duration: 560ms;
+  --dock-leave-ease: var(--md-ease-gravity);
   scale: 1;
   transform-origin: center;
   transition:
-    scale var(--dock-leave-duration) var(--md-ease-gravity),
+    scale var(--dock-leave-duration) var(--dock-leave-ease),
     box-shadow 320ms var(--md-ease-gravity),
     border-color 220ms ease,
     color 180ms ease,
@@ -46,11 +47,40 @@
   will-change: scale, translate;
 }
 
+/* 专辑 / 歌手 / 歌单网格卡片：封面本身的 inline scale 由近邻 hover 实时写入，
+   按压反馈改由外层文字 + 封面整体承压，避免 CSS :active 被 inline scale 覆盖。
+   按压缩 3%（与当前近邻放大相乘仍可见明显回落），松开用短促回弹归位。 */
+.card-press-scale {
+  scale: 1;
+  transform-origin: center;
+  transition: scale var(--md-dur-press-release) var(--md-ease-gravity-snap);
+}
+
+.group:active .card-press-scale {
+  scale: 0.97;
+  transition-duration: var(--md-dur-press);
+  transition-timing-function: var(--md-ease-gravity);
+}
+
 .dock-hover-scale:not(:disabled):active,
 .group:active .dock-hover-group-scale,
 .group\/logo:active .dock-hover-group-scale {
+  --dock-leave-duration: var(--md-dur-press);
+  --dock-leave-ease: var(--md-ease-gravity);
+  transition-duration: var(--md-dur-press);
+  transition-timing-function: var(--md-ease-gravity);
   scale: var(--dock-press-scale);
-  transition-duration: 100ms;
+}
+
+/* 松开时改用短促回弹曲线；悬停移出仍用 560ms 重力缓动，避免点击后拖泥带水 */
+.dock-hover-scale[data-press-release]:not(:disabled),
+.dock-hover-scale[data-press-release]:not(:disabled):hover,
+.group\/logo[data-press-release] .dock-hover-group-scale,
+.group\/logo[data-press-release]:hover .dock-hover-group-scale {
+  --dock-leave-duration: var(--md-dur-press-release);
+  --dock-leave-ease: var(--md-ease-gravity-snap);
+  transition-duration: var(--md-dur-press-release);
+  transition-timing-function: var(--md-ease-gravity-snap);
 }
 
 /* 同时带 gravity-press 的按钮统一交给 dock scale 控制按压缩放，避免 transform + scale 叠加。 */
@@ -145,7 +175,7 @@
   transform: scale(1);
   transform-origin: center;
   transition:
-    transform 280ms var(--md-ease-gravity-snap),
+    transform var(--hover-pill-duration, 280ms) var(--hover-pill-ease, var(--md-ease-gravity-snap)),
     border-color 200ms ease,
     box-shadow 280ms var(--md-ease-emphasized),
     background-color 180ms ease;
@@ -174,6 +204,8 @@
 }
 
 .hover-pill:not(:disabled):active .hover-pill-bg {
+  --hover-pill-duration: var(--md-dur-press);
+  --hover-pill-ease: var(--md-ease-gravity);
   transform: scale(var(--hover-pill-press-scale));
 }
 
@@ -211,7 +243,8 @@
 
 .pb-btn.pb-btn-play {
   transition:
-    transform 280ms var(--md-ease-gravity-snap),
+    transform var(--press-transform-duration, var(--md-dur-press-release))
+      var(--press-transform-ease, var(--md-ease-gravity-snap)),
     color var(--md-dur-short) linear,
     background-color var(--md-dur-short) linear;
 }
@@ -228,7 +261,8 @@
   transform-origin: center;
   transition:
     opacity var(--md-dur-short) linear,
-    transform 240ms var(--md-ease-emphasized);
+    transform var(--pb-btn-pseudo-duration, 240ms)
+      var(--pb-btn-pseudo-ease, var(--md-ease-emphasized));
   z-index: -1;
 }
 
@@ -248,8 +282,15 @@
 }
 
 .pb-btn:active::before {
+  --pb-btn-pseudo-duration: var(--md-dur-press);
+  --pb-btn-pseudo-ease: var(--md-ease-gravity);
   opacity: 0.22;
   transform: scale(1.06);
+}
+
+.pb-btn[data-press-release]::before {
+  --pb-btn-pseudo-duration: 220ms;
+  --pb-btn-pseudo-ease: var(--md-ease-gravity-snap);
 }
 
 .pb-btn:focus-visible::before {
@@ -279,10 +320,14 @@
 }
 
 .pb-btn-play:active {
+  --press-transform-duration: var(--md-dur-press);
+  --press-transform-ease: var(--md-ease-gravity);
   transform: scale(0.96);
 }
 
 .play-all-pill:active:not(:disabled) .play-all-pill-bg {
+  --play-all-pill-duration: var(--md-dur-press);
+  --play-all-pill-ease: var(--md-ease-gravity);
   transform: scale(0.96);
 }
 
@@ -470,7 +515,8 @@
   transform: scale(1);
   transform-origin: center;
   transition:
-    transform 280ms var(--md-ease-gravity-snap),
+    transform var(--play-all-pill-duration, 280ms)
+      var(--play-all-pill-ease, var(--md-ease-gravity-snap)),
     box-shadow var(--md-dur-short) var(--md-ease-emphasized),
     background-color var(--md-dur-short) linear;
 }
@@ -592,6 +638,7 @@
   .hover-pill-bg::after,
   .dock-hover-scale,
   .dock-hover-group-scale,
+  .card-press-scale,
   .pb-song-info-bg {
     transition: none;
   }
@@ -610,6 +657,9 @@
   .group:active .dock-hover-group-scale,
   .group\/logo:hover .dock-hover-group-scale,
   .group\/logo:active .dock-hover-group-scale {
+    scale: 1 !important;
+  }
+  .group:active .card-press-scale {
     scale: 1 !important;
   }
   .pb-btn:hover,
@@ -692,7 +742,8 @@ html.low-performance .play-all-pill-bg::after,
 html.low-performance .hover-pill-bg,
 html.low-performance .hover-pill-bg::after,
 html.low-performance .dock-hover-scale,
-html.low-performance .dock-hover-group-scale {
+html.low-performance .dock-hover-group-scale,
+html.low-performance .card-press-scale {
   transition: none;
 }
 
@@ -707,6 +758,10 @@ html.low-performance .group:hover .dock-hover-group-scale,
 html.low-performance .group:active .dock-hover-group-scale,
 html.low-performance .group\/logo:hover .dock-hover-group-scale,
 html.low-performance .group\/logo:active .dock-hover-group-scale {
+  scale: 1 !important;
+}
+
+html.low-performance .group:active .card-press-scale {
   scale: 1 !important;
 }
 

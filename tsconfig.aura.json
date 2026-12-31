@@ -8,17 +8,17 @@
       "@hooks/*": ["./src/hooks/*"],
       "@utils/*": ["./src/utils/*"],
       "@types/*": ["./src/types/*"],
-      "@edition-profile": ["./src/editions/aura/profile"],
+      "@edition-profile": ["./src/editions/aura/profile.ts"],
       "@edition-mini-menu": ["./src/editions/aura/miniMenu.ts"],
-      "@lyrics-wild": ["./src/editions/aura/lyricsWild"],
-      "@lyrics-apple": ["./src/editions/aura/lyricsApple"],
-      "@agent-settings": ["./src/editions/aura/agentSettings"],
-      "@agent-bridge": ["./src/editions/aura/agentBridge"],
-      "@automix-settings": ["./src/editions/aura/automixSettings"],
-      "@automix-runtime": ["./src/editions/aura/automixRuntime"],
-      "@automix-translations": ["./src/editions/aura/automixTranslations"]
+      "@lyrics-wild": ["./src/editions/aura/lyricsWild.tsx"],
+      "@lyrics-apple": ["./src/editions/aura/lyricsApple.tsx"],
+      "@agent-settings": ["./src/editions/aura/agentSettings.tsx"],
+      "@agent-bridge": ["./src/editions/aura/agentBridge.ts"],
+      "@automix-settings": ["./src/editions/aura/automixSettings.tsx"],
+      "@automix-runtime": ["./src/editions/aura/automixRuntime.ts"],
+      "@automix-translations": ["./src/editions/aura/automixTranslations.ts"]
     }
   },
-  "include": ["src"],
+  "include": ["src/aura", "src/editions/aura", "src/test/setup.ts", "src/vite-env.d.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

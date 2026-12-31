@@ -2316,7 +2316,7 @@ dependencies = [
 
 [[package]]
 name = "jlocal"
-version = "1.15.2"
+version = "1.16.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

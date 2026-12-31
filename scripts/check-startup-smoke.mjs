@@ -24,7 +24,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -66,13 +66,20 @@ function parseArgs(argv) {
   return args
 }
 
-function findChrome(explicit) {
+export function findChrome(explicit) {
   const candidates = [
     explicit,
     process.env.CHROME_BIN,
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     '/Applications/Chromium.app/Contents/MacOS/Chromium',
     '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
+      : '',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
   ].filter(Boolean)
   for (const p of candidates) {
     if (existsSync(p)) return p
@@ -172,7 +179,7 @@ function mimeFor(filePath) {
   )
 }
 
-function startStaticServer(distDir) {
+export function startStaticServer(distDir) {
   const server = createServer((req, res) => {
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1')
@@ -214,7 +221,7 @@ function startStaticServer(distDir) {
   })
 }
 
-class CdpClient {
+export class CdpClient {
   constructor(wsUrl) {
     this.ws = new WebSocket(wsUrl)
     this.nextId = 1
@@ -280,9 +287,9 @@ class CdpClient {
   }
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function waitForFile(filePath, timeoutMs) {
+export async function waitForFile(filePath, timeoutMs) {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
     if (existsSync(filePath) && readFileSync(filePath, 'utf8').trim()) return true
@@ -291,7 +298,7 @@ async function waitForFile(filePath, timeoutMs) {
   return false
 }
 
-function collectExceptions(cdp, sessionId) {
+export function collectExceptions(cdp, sessionId) {
   const list = []
   for (const msg of cdp.events) {
     if (msg.sessionId !== sessionId) continue
@@ -305,7 +312,7 @@ function collectExceptions(cdp, sessionId) {
   return [...new Set(list)]
 }
 
-async function evaluate(cdp, sessionId, expression) {
+export async function evaluate(cdp, sessionId, expression) {
   const res = await cdp.send(
     'Runtime.evaluate',
     { expression, returnByValue: true, awaitPromise: true },
@@ -579,7 +586,13 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(`❌ 启动冒烟脚本异常：${error?.stack || error}`)
-  process.exit(2)
-})
+const isDirectRun =
+  !!process.argv[1] &&
+  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error(`❌ 启动冒烟脚本异常：${error?.stack || error}`)
+    process.exit(2)
+  })
+}

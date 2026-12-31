@@ -57,7 +57,8 @@
     background-color var(--md-dur-short) linear,
     color var(--md-dur-short) linear,
     box-shadow var(--md-dur-short) var(--md-ease-emphasized),
-    transform 280ms var(--md-ease-gravity-snap);
+    transform var(--press-transform-duration, var(--md-dur-press-release))
+      var(--press-transform-ease, var(--md-ease-gravity-snap));
 }
 
 .sidebar-logo-button.m3-state {
@@ -67,7 +68,8 @@
     color var(--md-dur-short) linear,
     border-color var(--md-dur-short) linear,
     box-shadow var(--md-dur-short) var(--md-ease-emphasized),
-    transform 280ms var(--md-ease-gravity-snap);
+    transform var(--press-transform-duration, var(--md-dur-press-release))
+      var(--press-transform-ease, var(--md-ease-gravity-snap));
 }
 
 /* 导航文字与品牌文字固定在图标右侧，只做透明度淡出 / 延迟揭示。
@@ -110,13 +112,73 @@
 }
 
 .sidebar-nav-primary {
+  flex-shrink: 0;
   transition: margin-top var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+/* 主导航项固定 48px 行高；项间距由 wrapper 的 margin-top 统一管理，
+   方便「历史 / 隐藏」在收起时先淡出，再收掉自身占位，不留下空洞。 */
+.sidebar-nav-slot + .sidebar-nav-slot {
+  margin-top: 4px;
+}
+
+.sidebar-nav-slot--collapsible {
+  height: 3rem;
+  opacity: 1;
+  /* 展开态不裁切：让活动胶囊柔和投影、悬停底色与按压缩放能完整落到 4px 行间距里；
+     收起时才在下面的规则里切回 overflow: hidden，沿高度动画裁掉退场内容。 */
+  overflow: visible;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+  /* 展开：侧栏先撑开，二次导航项再展开占位并淡入，避免图标从裁切边缘硬弹出来 */
+  transition:
+    height 160ms var(--sidebar-motion-ease) 40ms,
+    margin-top 160ms var(--sidebar-motion-ease) 40ms,
+    transform 160ms var(--sidebar-motion-ease) 40ms,
+    opacity 140ms linear 90ms,
+    visibility 0s linear 0s;
+}
+
+.sidebar-shell[data-sidebar-collapsed='true'] .sidebar-nav-slot--collapsible {
+  height: 0;
+  margin-top: 0;
+  opacity: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  /* 收起：图标先快速淡出，再在侧栏宽度收拢的后半程收掉占位；到 200ms 与栏宽同时落定 */
+  transition:
+    opacity 70ms linear 0s,
+    transform 90ms var(--sidebar-motion-ease) 0s,
+    height 120ms var(--sidebar-motion-ease) 80ms,
+    margin-top 120ms var(--sidebar-motion-ease) 80ms,
+    visibility 0s linear 200ms;
 }
 
 [data-mac-traffic-zone] {
   transition:
     height var(--sidebar-motion-duration) var(--sidebar-motion-ease),
     margin-bottom var(--sidebar-motion-duration) var(--sidebar-motion-ease);
+}
+
+/* 点击导航项（含重复点击当前项）时让图标做一次短促落定回弹，与左侧选中胶囊变化同步；
+   用独立 transform 而不是 scale，和 hover 的 scale 相乘，互不覆盖。 */
+@keyframes sidebar-nav-icon-click {
+  0% {
+    transform: scale(0.9);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.sidebar-nav-icon-click {
+  animation: sidebar-nav-icon-click 300ms var(--md-ease-gravity-snap);
 }
 
 /* 减少动效：去掉位移与缩放过程，状态直接落位（必要信息仍通过布局变化表达） */
@@ -131,7 +193,15 @@
   .sidebar-logo-glass,
   .sidebar-logo-row,
   .sidebar-nav-primary,
+  .sidebar-nav-slot--collapsible,
   [data-mac-traffic-zone] {
     transition: none !important;
   }
+  .sidebar-nav-icon-click {
+    animation: none;
+  }
+}
+
+html.low-performance .sidebar-nav-icon-click {
+  animation: none;
 }

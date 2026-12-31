@@ -1,4 +1,5 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { EDITION_PROFILE } from '@edition-profile'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { toggleMiniLyricsPanel, toggleMiniQueuePanel } from '../../stores/miniPanels'
 import { useMiniLyricsStore } from '../../stores/miniLyricsStore'
@@ -10,6 +11,12 @@ import {
   resolveMiniPopupPlacement,
 } from '../../utils/miniPopupHost'
 import {
+  resolveMiniPopupCapabilities,
+  type MiniPopupAction,
+  type MiniPopupMenuOptions,
+  type MiniPopupPayload,
+} from '../../utils/miniPopupProtocol'
+import {
   addLikedSongWithToast,
   addSongToPlaylistByIdWithToast,
 } from '../../utils/miniPopupSharedActions'
@@ -17,16 +24,11 @@ import { anchorFromPoint } from '../../utils/anchor'
 import { openAddSongsDialog } from '../../utils/songActions'
 import { switchMiniPlaylist, selectMiniMusicFolder } from './actions'
 import { useAuraFallbackMenuStore } from './fallbackMenuStore'
-import type {
-  AuraMiniMenuOptions,
-  AuraMiniPopupAction,
-  AuraMiniPopupPayload,
-} from './popupProtocol'
 
-/** Aura (Beta) 独立的常驻右键弹窗宿主。 */
-const auraPopupHost = createMiniPopupHost<AuraMiniPopupPayload, AuraMiniPopupAction>()
+/** Aura (Beta) 独立的常驻右键弹窗宿主；协议/菜单数据源与共享弹窗视图统一。 */
+const auraPopupHost = createMiniPopupHost<MiniPopupPayload, MiniPopupAction>()
 
-function handleAuraPopupAction(action: AuraMiniPopupAction, options: AuraMiniMenuOptions): void {
+function handleAuraPopupAction(action: MiniPopupAction, options: MiniPopupMenuOptions): void {
   switch (action.type) {
     case 'toggle-lyrics':
       toggleMiniLyricsPanel()
@@ -71,6 +73,8 @@ function handleAuraPopupAction(action: AuraMiniPopupAction, options: AuraMiniMen
           .then(() => selectMiniMusicFolder())
       }, 60)
       break
+    default:
+      break
   }
 }
 
@@ -82,17 +86,21 @@ export async function hideAuraMiniPopup(): Promise<void> {
   await auraPopupHost.hide()
 }
 
-/** Aura Windows Mini 右键菜单：预创建隐藏弹窗 + 事件更新，二级菜单与动作全部归 Aura。 */
+/** Aura Windows Mini 右键菜单：预创建隐藏弹窗 + 事件更新；协议/菜单数据源由共享层提供。 */
 export async function showAuraMiniPopupSongMenu(
   song: Song | null,
-  options: AuraMiniMenuOptions
+  options: MiniPopupMenuOptions
 ): Promise<void> {
   const placement = await resolveMiniPopupPlacement(options.x, options.y)
-  const payload: AuraMiniPopupPayload = {
+  const payload: MiniPopupPayload = {
     song,
     liked: song ? useLibraryStore.getState().likedPaths.has(song.path) : false,
+    // 阶段1：Aura 使用统一菜单视图，旧标准/Pro 兼容字段固定关闭
+    canMinimize: false,
+    canBackToMain: false,
     lyricsOpen: useMiniLyricsStore.getState().open,
     queueOpen: useMiniQueueStore.getState().open,
+    capabilities: resolveMiniPopupCapabilities(EDITION_PROFILE.capabilities.mini),
     ...readMiniPopupSurfaceTokens(),
     ...placement,
   }

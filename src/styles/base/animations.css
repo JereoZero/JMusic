@@ -361,6 +361,12 @@ html.low-performance .overlay-dialog-in {
   opacity: 0 !important;
 }
 
+/* 沉浸封面作为转场目标被隐藏时，停掉默认的播放/暂停弹跳，避免隐藏期间空跑后落点再弹一下 */
+.motion-cover-hidden .lg-cover-pop-play,
+.motion-cover-hidden .lg-cover-pop-pause {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .detail-grid-stage,
   .detail-grid-stage.detail-grid-covered {
@@ -438,7 +444,7 @@ html.low-performance .detail-pane-enter {
   z-index: 96;
   overflow: hidden;
   pointer-events: none;
-  transform-origin: top left;
+  transform-origin: center;
   background-color: rgba(255, 255, 255, 0.05);
   box-shadow: 0 24px 52px -20px rgba(0, 0, 0, 0.85);
   contain: layout style paint;
@@ -634,6 +640,18 @@ html.low-performance .pb-lyric-line-swap {
     transform 280ms var(--md-ease-gravity-snap);
 }
 
+/* 歌曲行悬停操作按钮：.m3-state 的 transition 简写会覆盖 Tailwind 的
+   transition-opacity，这里为行内按钮显式补上 opacity 过渡，并保留其余状态过渡节奏。 */
+.song-item button.m3-state.song-row-action-fade {
+  transition:
+    background-color 200ms var(--md-ease-gravity),
+    color var(--md-dur-short) linear,
+    border-color var(--md-dur-short) linear,
+    box-shadow var(--md-dur-short) var(--md-ease-emphasized),
+    transform 280ms var(--md-ease-gravity-snap),
+    opacity 160ms var(--md-ease-gravity);
+}
+
 .song-selection-toolbar-wrap {
   display: grid;
   grid-template-rows: 1fr;
@@ -666,6 +684,10 @@ html.low-performance .song-select-check {
 html.low-performance .song-item.m3-state,
 html.low-performance .song-selection-toolbar-wrap,
 html.low-performance .song-selection-toolbar-inner {
+  transition: none;
+}
+
+html.low-performance .song-item button.m3-state.song-row-action-fade {
   transition: none;
 }
 
@@ -707,8 +729,359 @@ html.low-performance .song-selection-toolbar-inner {
 }
 
 html.low-performance .queue-list-swap,
-html.low-performance .queue-row-ghost {
+html.low-performance .queue-row-ghost,
+html.low-performance .queue-empty-state-in {
   animation: none;
+}
+
+/* 队列清空 / 仅保留当前后，空态与筛选无匹配态短淡入上移，避免瞬间替换 */
+@keyframes queue-empty-state-in {
+  from {
+    opacity: 0.55;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.queue-empty-state-in {
+  animation: queue-empty-state-in 180ms var(--md-ease-gravity) backwards;
+}
+
+/* 冷启动骨架屏 → 真实内容短交叉淡入：旧骨架浮层淡出，内容轻亮起，不改变首屏挂载时机 */
+@keyframes skeleton-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes skeleton-content-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.skeleton-crossfade-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+  animation: skeleton-overlay-out 160ms ease-out both;
+}
+
+.skeleton-crossfade-in {
+  animation: skeleton-content-in 160ms ease-out both;
+}
+
+html.low-performance .skeleton-crossfade-overlay,
+html.low-performance .skeleton-crossfade-in {
+  animation: none;
+}
+
+/* 清空搜索/筛选按钮：避免字符一出现就硬切挂载，退场保留 120ms 淡出 */
+@keyframes clear-control-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes clear-control-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.clear-control-pop {
+  animation: clear-control-in 150ms var(--md-ease-gravity) both;
+}
+
+.clear-control-pop[data-state='closing'] {
+  animation: clear-control-out 120ms ease-in both;
+  pointer-events: none;
+}
+
+/* 播放模式图标切换：模式变化时内层重挂并短促弹入淡入，避免图标硬切 */
+@keyframes play-mode-icon-in {
+  from {
+    opacity: 0;
+    scale: 0.72;
+    rotate: -8deg;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+.play-mode-icon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.play-mode-icon-layer {
+  display: inline-flex;
+  transform-origin: center;
+  animation: play-mode-icon-in 180ms var(--md-ease-gravity) both;
+}
+
+html.low-performance .clear-control-pop,
+html.low-performance .play-mode-icon-layer {
+  animation: none;
+}
+
+/* 歌曲列表 / 封面网格：移除项用原位浮层淡出上移，剩余项由 JS WAAPI FLIP 补间，不引入常驻过渡 */
+@keyframes song-row-remove-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+.song-row-remove-ghost-inner {
+  animation: song-row-remove-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+@keyframes grid-card-remove-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+}
+
+.grid-card-remove-ghost-inner {
+  animation: grid-card-remove-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+html.low-performance .song-row-remove-ghost-inner,
+html.low-performance .grid-card-remove-ghost-inner {
+  animation: none;
+}
+
+/* 文件拖入导入遮罩：拖入 150ms 淡入 + 中心卡片轻抬，离开/松手保留 120ms closing 淡出 */
+@keyframes drop-import-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drop-import-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes drop-import-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drop-import-card-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.drop-import-overlay {
+  animation: drop-import-overlay-in 150ms ease-out both;
+}
+
+.drop-import-overlay .drop-import-overlay-card {
+  animation: drop-import-card-in 160ms var(--md-ease-gravity) both;
+  transform-origin: center;
+}
+
+.drop-import-overlay[data-state='closing'] {
+  animation: drop-import-overlay-out 120ms ease-in both;
+}
+
+.drop-import-overlay[data-state='closing'] .drop-import-overlay-card {
+  animation: drop-import-card-out 120ms ease-in both;
+}
+
+html.low-performance .drop-import-overlay,
+html.low-performance .drop-import-overlay .drop-import-overlay-card {
+  animation: none;
+}
+
+/* Aura Mini ↔ 全屏歌词转场（封面连续 · 袖卡落点）：
+   - Mini → 歌词：Mini 先 70ms 轻压蓄力（aura-mini-launch）→ 窗口还原期间由模糊封面幕布撑住
+     （不露透明桌面、不闪黑）→ 袖卡从 Mini 方向锚点 240px 滑到歌词页真实封面的位置与大小
+     （含暂停时的倾斜/缩放；找不到落点才退回中央 min(420px, 100vmin)）→ 歌词就绪后幕布淡出、
+     袖卡与真实封面重合处淡出，不遮挡歌词。
+   - 歌词 → Mini：模糊封面幕布在歌词上 170ms 淡入压暗界面，袖卡先精确盖在真实封面上浮现 →
+     窗口缩回 Mini 时袖卡随 100vmin 自然收束到整张 Mini 封面 → 真实 Mini 300ms easeOutBack
+     从 1.045 弹性落位，袖卡同步淡出交接。
+   进入/退出的节奏由 AuraRoot 状态机驱动，CSS 只按 data-aura-stage-phase 切换过渡曲线；
+   全程只动 transform / opacity 与单个袖卡的几何，不对整屏做 filter 动画。 */
+@keyframes aura-mini-launch {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.04);
+  }
+}
+
+.aura-mini-launching [data-mini-player-root] {
+  animation: aura-mini-launch 70ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  transform-origin: center;
+  will-change: transform;
+}
+
+/* 蓄力阶段收起 hover 浮层，避免按钮随封面向外缩放时被拉出 M 形裁切边 */
+.aura-mini-launching [data-mini-hover-layer] {
+  opacity: 0 !important;
+  transition: opacity 60ms linear !important;
+}
+
+@keyframes aura-mini-settle {
+  from {
+    transform: scale(1.045);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.aura-mini-settling [data-mini-player-root] {
+  animation: aura-mini-settle 300ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transform-origin: center;
+  will-change: transform;
+}
+
+@keyframes aura-stage-wash-drift {
+  from {
+    transform: scale(1.16);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='expanding'] [data-aura-stage-wash-img],
+[data-aura-transition-stage][data-aura-stage-phase='lyrics-veil'] [data-aura-stage-wash-img] {
+  animation: aura-stage-wash-drift 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+[data-aura-transition-stage] [data-aura-stage-wash] {
+  will-change: opacity;
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='expanding'] [data-aura-stage-wash],
+[data-aura-transition-stage][data-aura-stage-phase='shrinking'] [data-aura-stage-wash] {
+  transition: none;
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='lyrics-veil'] [data-aura-stage-wash] {
+  transition: opacity 170ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='lyrics-reveal'] [data-aura-stage-wash] {
+  transition: opacity 240ms cubic-bezier(0, 0, 0.58, 1);
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='mini-reveal'] [data-aura-stage-wash] {
+  transition: opacity 160ms ease-out;
+}
+
+[data-aura-transition-stage] [data-aura-stage-sleeve] {
+  will-change: left, top, width, height, opacity, transform;
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='expanding'] [data-aura-stage-sleeve] {
+  transition:
+    left 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 440ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out,
+    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='lyrics-reveal'] [data-aura-stage-sleeve] {
+  transition:
+    opacity 180ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='lyrics-veil'] [data-aura-stage-sleeve] {
+  transition:
+    opacity 170ms ease-out,
+    transform 190ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='shrinking'] [data-aura-stage-sleeve] {
+  transition: none;
+}
+
+[data-aura-transition-stage][data-aura-stage-phase='mini-reveal'] [data-aura-stage-sleeve] {
+  transition:
+    opacity 160ms ease-out,
+    transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (max-width: 260px), (max-height: 260px) {
+  [data-aura-transition-stage][data-aura-stage-phase='shrinking'] [data-aura-stage-sleeve] {
+    left: 50% !important;
+    top: 50% !important;
+    width: 100vmin !important;
+    height: 100vmin !important;
+    border-radius: 18px !important;
+    transform: translate(-50%, -50%) rotate(0deg) scale(1) !important;
+  }
+}
+
+html.low-performance .aura-mini-launching [data-mini-player-root],
+html.low-performance .aura-mini-settling [data-mini-player-root],
+html.low-performance [data-aura-stage-wash-img] {
+  animation: none !important;
 }
 
 /* macOS 原生 Mini：NSWindow alpha 由 Rust/Swift 独立驱动，主窗内容只做轻量缩放与位移，
@@ -758,13 +1131,32 @@ html.low-performance .queue-row-ghost {
   .song-select-check,
   .queue-list-swap,
   .queue-row-ghost,
+  .queue-empty-state-in,
+  .skeleton-crossfade-overlay,
+  .skeleton-crossfade-in,
+  .clear-control-pop,
+  .play-mode-icon-layer,
+  .song-row-remove-ghost-inner,
+  .grid-card-remove-ghost-inner,
+  .drop-import-overlay,
+  .drop-import-overlay-card,
   .overlay-dialog-scrim-in,
-  .overlay-dialog-in {
+  .overlay-dialog-in,
+  .aura-mini-launching [data-mini-player-root],
+  .aura-mini-settling [data-mini-player-root],
+  [data-aura-stage-wash-img] {
     animation: none !important;
   }
   .song-item.m3-state,
   .song-selection-toolbar-wrap,
   .song-selection-toolbar-inner {
+    transition: none !important;
+  }
+  .song-item button.m3-state.song-row-action-fade {
+    transition: none !important;
+  }
+  [data-aura-transition-stage] [data-aura-stage-wash],
+  [data-aura-transition-stage] [data-aura-stage-sleeve] {
     transition: none !important;
   }
 }

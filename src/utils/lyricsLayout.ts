@@ -86,6 +86,81 @@ export function estimateLyricUnits(text: string): number {
   return Math.max(units, 1)
 }
 
+const classicTextUnitsCache = new Map<string, number>()
+let classicMeasureCtx: CanvasRenderingContext2D | null | undefined
+
+/** 画布测宽不可用（如 jsdom）时回退到估算，真实 WebView 用同一字体精确量宽 */
+function getClassicMeasureCtx(): CanvasRenderingContext2D | null {
+  if (classicMeasureCtx) return classicMeasureCtx
+  if (
+    typeof document === 'undefined' ||
+    typeof navigator === 'undefined' ||
+    /jsdom/i.test(navigator.userAgent)
+  ) {
+    return null
+  }
+  try {
+    classicMeasureCtx = document.createElement('canvas').getContext('2d')
+  } catch {
+    classicMeasureCtx = null
+  }
+  return classicMeasureCtx ?? null
+}
+
+/** 按实际渲染字体测量整行英文/中文宽度（含 0.01em 字距），避免估算低估宽字母与粗体导致胶囊溢出 */
+function measureClassicP4TextUnits(
+  text: string,
+  isCurrent: boolean,
+  fontFamily: string
+): number | null {
+  if (!fontFamily) return null
+  const weight = isCurrent ? 680 : 500
+  const key = `${weight}|${fontFamily}|${text}`
+  const cached = classicTextUnitsCache.get(key)
+  if (cached !== undefined) return cached
+  const ctx = getClassicMeasureCtx()
+  if (!ctx) return null
+  ctx.font = `${weight} 100px ${fontFamily}`
+  const units = ctx.measureText(text).width / 100 + [...text].length * 0.01
+  if (!Number.isFinite(units) || units <= 0) return null
+  if (classicTextUnitsCache.size > 4000) classicTextUnitsCache.clear()
+  classicTextUnitsCache.set(key, units)
+  return units
+}
+
+/**
+ * 歌词一 P4 行字号：按设计稿 1600×1000 的「普通句 35px / 当前句 43px」随面板宽度等比缩放，
+ * 再乘用户字号倍率；单句优先缩小到一行内显示（设计稿是 nowrap 单行），
+ * 只有极长句才允许降级换行，避免真实歌词里常见的长英文句把胶囊撑成两三行的大色块。
+ */
+export function computeClassicP4Line(
+  text: string,
+  isCurrent: boolean,
+  viewportWidth: number,
+  lyricFontSize: number,
+  fontFamily: string
+) {
+  const paneWidth = viewportWidth > 0 ? viewportWidth : 848
+  const fontScale = Math.max(0.6, lyricFontSize / 24)
+  const desiredIdle = Math.min(36, Math.max(19, paneWidth * 0.0413)) * fontScale
+  const desiredCurrent = Math.min(44, Math.max(24, paneWidth * 0.0507)) * fontScale
+  const listWidth = paneWidth * 0.888 // 列表左右 5.6% 留白
+  const available = Math.max(160, isCurrent ? listWidth - 58 : listWidth - 8)
+  const measuredUnits = measureClassicP4TextUnits(text, isCurrent, fontFamily)
+  const units = measuredUnits ?? estimateLyricUnits(text)
+  // 画布实测已包含真实字体宽度与字距；估算路径保留原有安全系数
+  const widthFactor = measuredUnits !== null ? 1 : isCurrent ? 1.04 : 1.01
+  const fit = available / (Math.max(units, 1) * widthFactor)
+  const desired = isCurrent ? desiredCurrent : desiredIdle
+  if (fit < desired * 0.62) {
+    return {
+      fontSize: Math.max(15, Math.round(Math.min(desired * 0.7, Math.max(18, fit * 1.08)))),
+      wrap: true,
+    }
+  }
+  return { fontSize: Math.max(12, Math.floor(Math.min(desired, fit))), wrap: false }
+}
+
 /**
  * 样式3（Windows 适配版）当前歌词的基础字号：
  * 按歌词字数 + 可用视口宽高做一次简单估算；短句 / 长句尽可能占满宽度（受高度上限约束），

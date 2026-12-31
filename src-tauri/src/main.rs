@@ -7,23 +7,30 @@ mod album_identity;
 mod app_log;
 mod artist_avatar;
 mod audio_decoder;
+#[cfg(not(feature = "aura-beta"))]
 mod autostart;
 mod branding;
 mod commands;
 mod constants;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod converter;
 mod cover_cache_dir;
 mod cover_store;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod data_protection;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod database;
 mod dsd_decoder;
 #[cfg(feature = "pro-formats")]
 mod ffmpeg_decoder;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod folder_watch;
 mod format_switches;
 #[cfg(target_os = "macos")]
 mod hover_probe;
+#[cfg(not(feature = "aura-beta"))]
 mod library_backup;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod library_data;
 mod lyrics;
 #[cfg(target_os = "macos")]
@@ -32,22 +39,29 @@ mod media_controls;
 mod metadata;
 mod mp3_scan;
 mod mp4_edit;
+#[cfg(not(feature = "aura-beta"))]
 mod native_glass;
+#[cfg(not(feature = "aura-beta"))]
 mod native_material;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod native_mini;
 mod ogg_opus;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod path_validator;
 mod paths;
 mod player;
 mod replay_gain;
 mod scanner;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod secondary_folders;
 mod startup_isolation;
 mod startup_scan;
 #[cfg(test)]
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod test_support;
 mod text_decode;
 mod thumbnail;
+#[cfg_attr(feature = "aura-beta", allow(dead_code))]
 mod tray;
 mod wav_rf64;
 mod window_health;
@@ -82,6 +96,8 @@ fn set_dark_window_appearance(window: &tauri::WebviewWindow) {
 
 /// 启动首屏模式：macOS 普通版与 Pro 版每次冷启动都先进入 Mini；
 /// Windows 由独立的 startup-mini.html 启动入口接管，不经过这里自动切 Mini。
+/// Aura 独立入口始终从 Mini 启动，不使用该主界面启动模式查询。
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 fn get_startup_interface_mode() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -243,8 +259,10 @@ fn main() {
 
             // 窗口标题按编译版本设置：Pro 配置不再覆盖 app.windows，否则会替换掉
             // Windows 平台配置中的 create=false 与 startup-mini.html 启动入口。
+            // 开发/测试构建标题追加“测试版 · worktree”，避免与正式安装版及其他分支混淆。
             if let Some(window) = app_handle.get_webview_window("main") {
-                if let Err(error) = window.set_title(crate::branding::APP_DISPLAY_NAME) {
+                let window_title = crate::branding::window_title(startup_channel);
+                if let Err(error) = window.set_title(&window_title) {
                     warn!("Failed to set main window title: {error}");
                 }
             }
@@ -273,10 +291,8 @@ fn main() {
                     .ok()
                     .flatten()
                     .filter(|v| !v.trim().is_empty());
-                let gapless = match db.get_setting("gapless").await {
-                    Ok(Some(value)) => value != "false" && value != "0",
-                    _ => true,
-                };
+                // 无缝播放固定开启，忽略历史持久化的关闭状态
+                let gapless = true;
                 let gain_mode = match db.get_setting("replay_gain_mode").await {
                     Ok(Some(value)) => replay_gain::ReplayGainMode::parse(&value),
                     _ => replay_gain::ReplayGainMode::Off,
@@ -469,7 +485,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            // 启动首屏模式（macOS 冷启动先进入 Mini）
+            // 启动首屏模式（macOS 冷启动先进入 Mini；Aura 独立入口不使用）
+            #[cfg(not(feature = "aura-beta"))]
             get_startup_interface_mode,
             // 歌曲相关
             commands::get_songs,
@@ -481,18 +498,27 @@ fn main() {
             commands::get_song_cover_xlarge,
             commands::get_song_covers_batch,
             commands::get_song_covers_batch_at_size,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_cover_cache_stats,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_artist_avatar,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_artist_covers,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_artist_cover,
             commands::get_liked_paths,
             commands::get_liked_songs,
             commands::toggle_like,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_liked_songs,
             commands::scan_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::refresh_songs_metadata,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_audio_format_capabilities,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_pro_format_switches,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_pro_format_switch,
             // 播放控制
             commands::play_song,
@@ -505,51 +531,81 @@ fn main() {
             commands::hide_song,
             commands::unhide_song,
             commands::get_hidden_paths,
+            #[cfg(not(feature = "aura-beta"))]
             commands::hide_songs_batch,
+            #[cfg(not(feature = "aura-beta"))]
             commands::unhide_songs_batch,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_hidden_songs,
             // 设置管理
             commands::set_setting,
             // 格式工具（外部 um / ffmpeg）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_converter_status,
+            #[cfg(not(feature = "aura-beta"))]
             commands::convert_encrypted_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::convert_unsupported_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::select_executable,
-            // 日志管理
+            // 日志管理（Aura 只上报前端日志，不提供日志查看/导出/诊断页）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_logs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_logs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_logs_as_text,
             commands::log_frontend,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_log_file_path,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_persistent_logs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_diagnostics_report,
             // 播放历史
             commands::add_play_history,
             commands::get_play_history,
             commands::get_play_counts,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_play_last_played,
             commands::cancel_scan,
+            #[cfg(not(feature = "aura-beta"))]
             commands::clear_play_history,
             // 歌单
             commands::get_playlists,
             commands::get_playlist_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_playlist_song_paths,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_playlists_for_song,
             commands::create_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::rename_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_playlist_cover,
+            #[cfg(not(feature = "aura-beta"))]
             commands::delete_playlist,
             commands::add_songs_to_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::remove_song_from_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::remove_songs_from_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::reorder_playlist_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::reorder_playlists,
+            #[cfg(not(feature = "aura-beta"))]
             commands::duplicate_playlist,
+            #[cfg(not(feature = "aura-beta"))]
             commands::export_playlist_m3u,
+            #[cfg(not(feature = "aura-beta"))]
             commands::import_playlist_m3u,
             // 歌曲文件工具（访达定位 / 属性 / 拖入导入）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_song_file_info,
+            #[cfg(not(feature = "aura-beta"))]
             commands::reveal_song_in_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::import_dropped_paths,
             // 歌词
             commands::get_lyrics,
@@ -557,27 +613,43 @@ fn main() {
             commands::sync_lyric_offsets,
             // 文件夹选择
             commands::select_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::select_folders,
             // 符号链接管理
             commands::get_primary_music_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::add_secondary_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::remove_secondary_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_secondary_folders,
             // 外部文件关联播放
             commands::play_external_file,
             commands::take_pending_open_files,
             // 曲库工具（备份/恢复、缺失歌曲重定位、文件夹监听）
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_data_protection_status,
+            #[cfg(not(feature = "aura-beta"))]
             commands::backup_database_now,
+            #[cfg(not(feature = "aura-beta"))]
             commands::open_data_backup_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::export_library_backup,
+            #[cfg(not(feature = "aura-beta"))]
             commands::import_library_backup,
+            #[cfg(not(feature = "aura-beta"))]
             commands::pick_library_backup_file,
+            #[cfg(not(feature = "aura-beta"))]
             commands::restore_library_backup_from_file,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_missing_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::pick_relocation_folder,
+            #[cfg(not(feature = "aura-beta"))]
             commands::relocate_missing_songs,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_folder_watch_enabled,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_folder_watch_enabled,
             // 播放选项（Gapless / ReplayGain / 输出设备）
             commands::get_playback_settings,
@@ -594,15 +666,20 @@ fn main() {
             commands::cancel_automix_prewarm,
             #[cfg(feature = "pro-formats")]
             commands::get_automix_prewarm_status,
+            #[cfg(not(feature = "aura-beta"))]
             commands::list_output_devices,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_output_device,
             commands::prepare_next_song,
             // 系统媒体控制 / 托盘 / 自启
             commands::update_media_controls,
             commands::clear_media_controls,
             commands::set_now_playing_title,
+            #[cfg(not(feature = "aura-beta"))]
             commands::get_system_settings,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_close_to_tray,
+            #[cfg(not(feature = "aura-beta"))]
             commands::set_autostart,
             commands::trigger_startup_scan,
             // 窗口状态自检（修复 macOS resizeIncrements 损坏导致的无法缩放）
@@ -618,18 +695,27 @@ fn main() {
             // macOS 窗口拖动（绕过异步 IPC 丢失 currentEvent 的 tao 路径）
             #[cfg(target_os = "macos")]
             window_health::start_mac_window_drag,
-            // macOS 原生材质（开发者模式隐藏功能，非 macOS 空操作）
+            // macOS 原生材质 / 玻璃覆盖层（标准版与 Pro 主界面使用，Aura 不挂载对应同步组件）
+            #[cfg(not(feature = "aura-beta"))]
             native_material::set_native_material,
-            // macOS 原生按钮玻璃高光/描边覆盖层（非 macOS 空操作）
+            #[cfg(not(feature = "aura-beta"))]
             native_glass::native_glass_update,
+            #[cfg(not(feature = "aura-beta"))]
             native_glass::native_glass_hide,
-            // macOS SwiftUI 原生 Mini 播放器（阶段 2；非 macOS / 加载失败安全空操作）
+            // macOS SwiftUI 原生 Mini 播放器（标准版与 Pro 使用；Aura 使用自绘 Mini，不调用这些命令）
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_status,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_show,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_update,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_progress,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_hide,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_reveal_main,
+            #[cfg(not(feature = "aura-beta"))]
             native_mini::native_mini_minimize,
             // 前端同步当前界面模式，供托盘 / Dock「显示界面」按模式恢复
             tray::set_interface_mode,
@@ -647,9 +733,9 @@ fn main() {
     };
     app.run(|app_handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {
-            // S9-17：退出前结算当前播放会话并等待历史/计数落盘。
+            // 退出前先淡出/停止音频再结算播放会话，避免音频流被进程退出瞬间截断产生爆音（S9-17）。
             if let Some(player) = app_handle.try_state::<player::AudioPlayer>() {
-                tauri::async_runtime::block_on(player.settle_on_exit());
+                tauri::async_runtime::block_on(player.shutdown_for_exit());
             }
         }
         #[cfg(target_os = "macos")]

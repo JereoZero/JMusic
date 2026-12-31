@@ -550,10 +550,12 @@ mod platform {
     }
 }
 
+#[cfg_attr(feature = "aura-beta", allow(unused_imports))]
 pub use platform::{
     hide, init, minimize, minimize_sync, present_sync, progress, reveal_main, show, status, update,
 };
 
+#[cfg(not(feature = "aura-beta"))]
 fn snapshot_summary(snapshot: &serde_json::Value) -> String {
     let field = |key: &str| {
         snapshot
@@ -574,16 +576,19 @@ fn snapshot_summary(snapshot: &serde_json::Value) -> String {
     )
 }
 
+#[cfg(not(feature = "aura-beta"))]
 fn last_update_summary() -> &'static std::sync::Mutex<String> {
     static LAST: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
     LAST.get_or_init(|| std::sync::Mutex::new(String::new()))
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub fn native_mini_status() -> NativeMiniStatus {
     status()
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn native_mini_show(app: AppHandle, snapshot: serde_json::Value) -> Result<bool, String> {
     let summary = snapshot_summary(&snapshot);
@@ -601,6 +606,7 @@ pub async fn native_mini_show(app: AppHandle, snapshot: serde_json::Value) -> Re
     result
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn native_mini_update(
     app: AppHandle,
@@ -631,6 +637,7 @@ pub async fn native_mini_update(
     result
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn native_mini_progress(
     app: AppHandle,
@@ -644,6 +651,7 @@ pub async fn native_mini_progress(
     result
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn native_mini_hide(app: AppHandle) -> Result<bool, String> {
     let result = hide(app).await;
@@ -660,6 +668,7 @@ pub async fn native_mini_hide(app: AppHandle) -> Result<bool, String> {
     result
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn native_mini_reveal_main(app: AppHandle) -> Result<bool, String> {
     let result = reveal_main(app).await;
@@ -671,6 +680,7 @@ pub async fn native_mini_reveal_main(app: AppHandle) -> Result<bool, String> {
     result
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[tauri::command]
 pub async fn native_mini_minimize(app: AppHandle) -> Result<bool, String> {
     let result = minimize(app).await;

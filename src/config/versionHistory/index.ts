@@ -1,5 +1,6 @@
 import type { VersionEntry } from './types'
 import { BRIEF_VERSION_HISTORY } from './brief'
+import { VERSION_HISTORY_V1_16, VERSION_HISTORY_EN_V1_16 } from './v1_16'
 import { VERSION_HISTORY_V1_15, VERSION_HISTORY_EN_V1_15 } from './v1_15'
 import { VERSION_HISTORY_V1_14, VERSION_HISTORY_EN_V1_14 } from './v1_14'
 import { VERSION_HISTORY_V1_13, VERSION_HISTORY_EN_V1_13 } from './v1_13'
@@ -21,6 +22,7 @@ export { BRIEF_VERSION_HISTORY }
 // typecheck/lint/clippy/fmt、Rust/Swift/Cargo、构建打包、验收、提交/tag/push、
 // 版本号推进等内部验证与协作流程信息（这些只用于双方沟通，不进入设置页版本历史）。
 export const VERSION_HISTORY: VersionEntry[] = [
+  ...VERSION_HISTORY_V1_16,
   ...VERSION_HISTORY_V1_15,
   ...VERSION_HISTORY_V1_14,
   ...VERSION_HISTORY_V1_13,
@@ -35,6 +37,7 @@ export const VERSION_HISTORY: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN: VersionEntry[] = [
+  ...VERSION_HISTORY_EN_V1_16,
   ...VERSION_HISTORY_EN_V1_15,
   ...VERSION_HISTORY_EN_V1_14,
   ...VERSION_HISTORY_EN_V1_13,

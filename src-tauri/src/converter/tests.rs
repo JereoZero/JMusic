@@ -753,9 +753,24 @@ async fn unsupported_same_stem_different_sources_isolated_and_second_run_skips()
         .await
         .unwrap();
 
-    // 同 stem、不同源扩展名（大小写不同），位于同一源目录；wvc 在标准版/Pro 版均不支持
+    // 本用例需要两个同 stem 的不支持格式源文件；用格式开关锁保证 Pro 测试下 mka 保持默认关闭。
+    let _format_guard = crate::format_switches::test_support::lock_with(|switches| {
+        *switches = Default::default();
+    });
+
+    // 同 stem、不同源扩展名，位于同一源目录。
+    // macOS 默认 APFS 不区分大小写，same.wvc / same.WVC 会指向同一文件；
+    // 此时改用默认关闭的 mka 作为第二源，仍覆盖同 stem 不同源的身份隔离。
     fs::write(music.join("same.wvc"), b"wvc-source").unwrap();
-    fs::write(music.join("same.WVC"), b"wvc-source-upper").unwrap();
+    fs::write(music.join(".case-probe"), b"x").unwrap();
+    let case_sensitive = !music.join(".CASE-PROBE").exists();
+    fs::remove_file(music.join(".case-probe")).unwrap();
+    let second_source = if case_sensitive {
+        "same.WVC"
+    } else {
+        "same.MKA"
+    };
+    fs::write(music.join(second_source), b"second-source").unwrap();
 
     let summary = convert_targets(&db, ConvertKind::Unsupported, |_| {})
         .await
@@ -771,7 +786,7 @@ async fn unsupported_same_stem_different_sources_isolated_and_second_run_skips()
         .map(|p| fs::read_to_string(p).unwrap())
         .collect();
     assert!(contents.contains(&"fLaC-same.wvc".to_string()));
-    assert!(contents.contains(&"fLaC-same.WVC".to_string()));
+    assert!(contents.contains(&format!("fLaC-{second_source}")));
     // 两个输出必须落在不同身份子目录，互不串用
     assert_ne!(
         outputs[0].parent(),

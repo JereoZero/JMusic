@@ -21,10 +21,12 @@ const SONG: Song = {
 
 const PAYLOAD: MiniPopupPayload = {
   song: SONG,
+  liked: false,
   canMinimize: true,
   canBackToMain: true,
   lyricsOpen: false,
   queueOpen: false,
+  capabilities: { exitTarget: 'main', showSettings: false },
   primaryColor: '#4c8dff',
   surfaceColor: '#17171b',
   surfaceRaised: '#1e1e23',

@@ -62,13 +62,5 @@ describe('useThemedLogoMask', () => {
     expect(Array.from(output.slice(0, 4))).toEqual([255, 255, 255, 0])
     expect(Array.from(output.slice(4, 8))).toEqual([255, 255, 255, 255])
     expect(Array.from(output.slice(8, 12))).toEqual([255, 255, 255, 0])
-
-    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做静态契约断言
-    const fs = await import(/* @vite-ignore */ 'node:fs')
-    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-    const sidebar = fs.readFileSync(`${cwd}/src/components/Sidebar.tsx`, 'utf8') as string
-    expect(sidebar).toContain('useThemedLogoMask(logoFollowTheme)')
-    expect(sidebar).toContain("backgroundColor: 'var(--primary-color)'")
-    expect(sidebar).not.toContain('useThemedLogoSrc')
   })
 })

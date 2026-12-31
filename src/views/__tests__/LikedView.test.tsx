@@ -1,11 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../test/utils'
+import { act, render, screen, fireEvent } from '../../test/utils'
 import LikedView from '../LikedView'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import { usePlayerSettingsStore } from '../../stores/playQueueStore'
 import type { Song } from '../../types'
 
+vi.mock('../../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api')>()
+  const { withMockCoverApi } = await import('../../test/coverMocks')
+  return withMockCoverApi(actual)
+})
 vi.mock('../../hooks/useSongCover', () => ({
   useSongCover: () => ({ cover: null, isLoading: false }),
   prefetchCovers: vi.fn(),
@@ -119,6 +124,8 @@ describe('LikedView 播放全部', () => {
       zh: '「我喜欢」',
       en: 'Liked Songs',
     })
-    useLibraryStore.setState({ refreshSongPaths: original })
+    act(() => {
+      useLibraryStore.setState({ refreshSongPaths: original })
+    })
   })
 })

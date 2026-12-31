@@ -18,16 +18,20 @@ describe('播放队列项增删与筛选切换动效契约', () => {
     expect(css).toMatch(
       /\.queue-row-ghost\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?pointer-events:\s*none;[\s\S]*?animation:\s*queue-row-remove-out 150ms cubic-bezier\(0\.4, 0, 1, 1\) both;/
     )
+    expect(css).toMatch(/@keyframes queue-empty-state-in\s*\{/)
+    expect(css).toMatch(
+      /\.queue-empty-state-in\s*\{[\s\S]*?animation:\s*queue-empty-state-in 180ms var\(--md-ease-gravity\) backwards;/
+    )
   })
 
   it('减少动态效果与低性能模式关闭队列过渡', async () => {
     const css = await readProjectFile('src/styles/base/animations.css')
     const reduced = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduced).toMatch(
-      /\.queue-list-swap,\s*\.queue-row-ghost,[\s\S]*?animation:\s*none !important;/
+      /\.queue-list-swap,[\s\S]*?\.queue-row-ghost,[\s\S]*?\.queue-empty-state-in,[\s\S]*?animation:\s*none !important;/
     )
     expect(css).toMatch(
-      /html\.low-performance \.queue-list-swap,\s*html\.low-performance \.queue-row-ghost\s*\{[\s\S]*?animation:\s*none;/
+      /html\.low-performance \.queue-list-swap,[\s\S]*?html\.low-performance \.queue-row-ghost,[\s\S]*?html\.low-performance \.queue-empty-state-in\s*\{[\s\S]*?animation:\s*none;/
     )
   })
 
@@ -38,6 +42,11 @@ describe('播放队列项增删与筛选切换动效契约', () => {
     expect(source).toMatch(/row\.animate\(\[from, to\],/)
     expect(source).toMatch(/animation\.addEventListener\('finish', \(\) => animation\.cancel\(\)/)
     expect(source).toMatch(/spawnQueueRowGhost\(row\)/)
+    expect(source).toMatch(/const spawnQueueRowGhosts = useCallback/)
+    expect(source).toMatch(/spawnQueueRowGhosts\(\(index\) => index > current\)/)
+    expect(source).toMatch(/spawnQueueRowGhosts\(\(index\) => index !== current\)/)
+    expect(source).toMatch(/spawnQueueRowGhosts\(\(\) => true\)/)
+    expect(source).toMatch(/queue-empty-state-in/)
     expect(source).toMatch(/key=\{normalizedFilter\}/)
   })
 })

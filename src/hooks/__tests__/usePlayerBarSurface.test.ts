@@ -128,7 +128,7 @@ describe('usePlayerBarSurface', () => {
 describe('usePlayerBarSurfaceVars', () => {
   afterEach(() => {
     act(() => {
-      useBackgroundStore.setState({ mode: 'gradient-1', glass: false })
+      useBackgroundStore.setState({ mode: 'gradient', glass: false })
     })
   })
 
@@ -154,7 +154,7 @@ describe('usePlayerBarSurfaceVars', () => {
     const prevColors = useCoverStore.getState().colors
     act(() => {
       useCoverStore.setState({ colors: { ...prevColors, playerBar: '#102030' } })
-      useBackgroundStore.setState({ mode: 'gradient-2', glass: false })
+      useBackgroundStore.setState({ mode: 'gradient', glass: false })
     })
     try {
       const { result } = renderHook(() => usePlayerBarSurfaceVars())

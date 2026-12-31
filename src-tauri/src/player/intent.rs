@@ -36,6 +36,7 @@ pub(super) struct PlayIntent {
 impl PlayIntent {
     /// 新的主动播放请求：领取新代数，标记在途，并清除上一轮遗留的暂停意图
     /// （用户明确选择播放，覆盖此前的暂停意图）。
+    #[allow(deprecated)] // Rust 1.101 将 fetch_update 更名为 try_update；保留旧名以兼容当前 1.94 构建
     pub(super) fn begin_play(&self) -> u64 {
         let previous = self
             .packed
@@ -62,6 +63,7 @@ impl PlayIntent {
 
     /// 仅在无在途 play 时清除遗留暂停意图。输出设备切换用：在途 play 的暂停意图
     /// 属于新曲，不能被切设备流程误清（S6-07）。
+    #[cfg_attr(feature = "aura-beta", allow(dead_code))]
     pub(super) fn clear_pause_if_idle(&self) {
         let mut current = self.packed.load(Ordering::Acquire);
         loop {
@@ -89,6 +91,7 @@ impl PlayIntent {
     }
 
     /// stop / 终态操作：作废所有在途 play 并清除暂停意图与在途标记。
+    #[allow(deprecated)] // 同上：等待工具链升级到支持 try_update 后再切换
     pub(super) fn supersede(&self) {
         let _ = self
             .packed

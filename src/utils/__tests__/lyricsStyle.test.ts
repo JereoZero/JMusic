@@ -24,11 +24,12 @@ describe('放大歌词界面风格偏好', () => {
     expect(defaultImmersiveLyricsStyle('other')).toBe('classic')
   })
 
-  it('标准版只接受 1 / 6，旧版保存的其他样式读取回退样式 1', () => {
+  it('标准版接受 1 / 6 与 12 黑胶测试档，旧 11 光场持久化迁移到样式 1，其他旧样式回退样式 1', () => {
     if (IS_PRO_EDITION) return
     expect(IMMERSIVE_STYLE_RANGE_LABEL).toBe('1、6')
     expect(IMMERSIVE_STYLE_OPTIONS).toEqual([
       { value: 'classic', label: '1' },
+      { value: 'vinyl', label: '12' },
       { value: 'apple-css', label: '6' },
     ])
 
@@ -39,6 +40,13 @@ describe('放大歌词界面风格偏好', () => {
     writeImmersiveLyricsStyle('apple-css')
     expect(readImmersiveLyricsStyle()).toBe('apple-css')
     expect(localStorage.getItem(IMMERSIVE_LYRICS_STYLE_KEY)).toBe('apple-css')
+
+    writeImmersiveLyricsStyle('vinyl')
+    expect(readImmersiveLyricsStyle()).toBe('vinyl')
+    expect(localStorage.getItem(IMMERSIVE_LYRICS_STYLE_KEY)).toBe('vinyl')
+
+    localStorage.setItem(IMMERSIVE_LYRICS_STYLE_KEY, 'lightfield')
+    expect(readImmersiveLyricsStyle()).toBe('classic')
 
     for (const legacy of ['windows', 'flat-fx', 'wild', 'apple-token'] as const) {
       localStorage.setItem(IMMERSIVE_LYRICS_STYLE_KEY, legacy)
@@ -90,6 +98,7 @@ describe('放大歌词界面风格偏好', () => {
     expect(getImmersiveLyricsStyleNumber('apple-token')).toBe(7)
     expect(getImmersiveLyricsStyleNumber('apple-token-71')).toBe(7)
     expect(getImmersiveLyricsStyleNumber('apple-token-72')).toBe(7)
+    expect(getImmersiveLyricsStyleNumber('vinyl')).toBe(12)
     expect(getImmersiveLyricsStyleByNumber(1)).toBe('classic')
     expect(getImmersiveLyricsStyleByNumber(2)).toBe('flat-fx')
     expect(getImmersiveLyricsStyleByNumber(3)).toBe('windows')
@@ -98,11 +107,12 @@ describe('放大歌词界面风格偏好', () => {
     expect(getImmersiveLyricsStyleByNumber(7)).toBe(
       IS_PRO_EDITION ? 'apple-token-71' : 'apple-token'
     )
+    expect(getImmersiveLyricsStyleByNumber(12)).toBe('vinyl')
   })
 
-  it('菜单选项与 Agent 白名单符合版本边界', () => {
+  it('菜单选项与 Agent 白名单符合版本边界（11 已转正为 1，12 黑胶保持测试档）', () => {
     expect(IMMERSIVE_STYLE_OPTIONS.map((option) => option.label)).toEqual(
-      IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7-1', '7-2'] : ['1', '6']
+      IS_PRO_EDITION ? ['1', '2', '3', '4', '6', '7-1', '7-2', '12'] : ['1', '12', '6']
     )
     expect(isSupportedImmersiveLyricsStyleNumber(1)).toBe(true)
     expect(isSupportedImmersiveLyricsStyleNumber(5)).toBe(false)
@@ -111,11 +121,15 @@ describe('放大歌词界面风格偏好', () => {
     expect(isSupportedImmersiveLyricsStyleNumber(3)).toBe(IS_PRO_EDITION)
     expect(isSupportedImmersiveLyricsStyleNumber(4)).toBe(IS_PRO_EDITION)
     expect(isSupportedImmersiveLyricsStyleNumber(7)).toBe(IS_PRO_EDITION)
+    expect(isSupportedImmersiveLyricsStyleNumber(11)).toBe(false)
+    expect(isSupportedImmersiveLyricsStyleNumber(12)).toBe(true)
   })
 
-  it('isImmersiveLyricsStyle 按构建校验：标准版仅 1 / 6，Pro 开放全部档位', () => {
+  it('isImmersiveLyricsStyle 按构建校验：标准版接受 1 / 6 / 12，旧 11 值不再合法，Pro 开放全部档位', () => {
     expect(isImmersiveLyricsStyle('classic')).toBe(true)
     expect(isImmersiveLyricsStyle('apple-css')).toBe(true)
+    expect(isImmersiveLyricsStyle('lightfield')).toBe(false)
+    expect(isImmersiveLyricsStyle('vinyl')).toBe(true)
     expect(isImmersiveLyricsStyle('windows')).toBe(IS_PRO_EDITION)
     expect(isImmersiveLyricsStyle('flat-fx')).toBe(IS_PRO_EDITION)
     expect(isImmersiveLyricsStyle('wild')).toBe(IS_PRO_EDITION)

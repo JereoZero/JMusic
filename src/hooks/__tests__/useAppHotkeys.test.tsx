@@ -41,9 +41,11 @@ describe('useAppHotkeys 模态确认框隔离', () => {
   })
 
   afterEach(() => {
-    usePlayerStore.setState({ togglePlay: originalTogglePlay })
-    useDialogStore.setState({ open: false, options: null, resolver: null })
-    useOverlayStore.setState({ blockers: {} })
+    act(() => {
+      usePlayerStore.setState({ togglePlay: originalTogglePlay })
+      useDialogStore.setState({ open: false, options: null, resolver: null })
+      useOverlayStore.setState({ blockers: {} })
+    })
   })
 
   it('确认框打开期间抑制 Cmd+K / 空格播放 / Cmd+,，关闭后恢复', () => {
@@ -110,8 +112,10 @@ describe('useAppHotkeys 非确认框浮层与设置页隔离（S1-04）', () => 
   })
 
   afterEach(() => {
-    usePlayerStore.setState({ togglePlay: originalTogglePlay })
-    useOverlayStore.setState({ blockers: {} })
+    act(() => {
+      usePlayerStore.setState({ togglePlay: originalTogglePlay })
+      useOverlayStore.setState({ blockers: {} })
+    })
   })
 
   const firePalette = () =>

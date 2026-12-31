@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 import { rewriteHtmlEntryForAura } from './src/aura/htmlEntry.ts'
+import { editionAliasEntries, resolveAppEdition } from './src/config/editionAliases.ts'
 
 function auraHtmlEntryPlugin(enabled: boolean): Plugin {
   return {
@@ -21,8 +22,7 @@ function auraHtmlEntryPlugin(enabled: boolean): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
-  const edition =
-    env.VITE_APP_EDITION === 'pro' ? 'pro' : env.VITE_APP_EDITION === 'aura' ? 'aura' : 'standard'
+  const edition = resolveAppEdition(env.VITE_APP_EDITION)
 
   return {
     plugins: [react(), auraHtmlEntryPlugin(edition === 'aura')],
@@ -30,38 +30,12 @@ export default defineConfig(({ mode }) => {
       __APP_EDITION__: JSON.stringify(edition),
     },
     resolve: {
-      alias: {
-        '@edition-profile': path.resolve(import.meta.dirname, `src/editions/${edition}/profile.ts`),
-        '@edition-mini-menu': path.resolve(
-          import.meta.dirname,
-          `src/editions/${edition}/miniMenu.ts`
-        ),
-        '@lyrics-wild': path.resolve(import.meta.dirname, `src/editions/${edition}/lyricsWild.tsx`),
-        '@lyrics-apple': path.resolve(
-          import.meta.dirname,
-          `src/editions/${edition}/lyricsApple.tsx`
-        ),
-        '@agent-settings': path.resolve(
-          import.meta.dirname,
-          `src/editions/${edition}/agentSettings.tsx`
-        ),
-        '@agent-bridge': path.resolve(
-          import.meta.dirname,
-          `src/editions/${edition}/agentBridge.ts`
-        ),
-        '@automix-settings': path.resolve(
-          import.meta.dirname,
-          `src/editions/${edition}/automixSettings.tsx`
-        ),
-        '@automix-runtime': path.resolve(
-          import.meta.dirname,
-          `src/editions/${edition}/automixRuntime.ts`
-        ),
-        '@automix-translations': path.resolve(
-          import.meta.dirname,
-          `src/editions/${edition}/automixTranslations.ts`
-        ),
-      },
+      alias: Object.fromEntries(
+        editionAliasEntries(edition).map(([alias, relativePath]) => [
+          alias,
+          path.resolve(import.meta.dirname, relativePath),
+        ])
+      ),
     },
     clearScreen: false,
     server: {
@@ -74,6 +48,9 @@ export default defineConfig(({ mode }) => {
     envPrefix: ['VITE_', 'TAURI_'],
     build: {
       target: 'es2021',
+      // 标准版、Pro 与 Aura 的前端产物分开，避免交替构建时互相覆盖
+      outDir: edition === 'pro' ? 'dist-pro' : edition === 'aura' ? 'dist-aura' : 'dist',
+      emptyOutDir: true,
       minify: !process.env.TAURI_DEBUG,
       sourcemap: !!process.env.TAURI_DEBUG,
       rollupOptions: {

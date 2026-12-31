@@ -8,6 +8,8 @@
 use kira::sound::streaming::Decoder as KiraDecoder;
 use serde::{Deserialize, Serialize};
 
+use super::automix_key::{estimate_key_from_mono, TrackKey};
+use super::automix_structure::{analyze_track_structure, TrackStructure};
 use crate::audio_decoder::AudioDecoder;
 
 /// 包络采样率（帧/秒）。
@@ -242,6 +244,12 @@ pub struct TrackAnalysis {
     /// 乐句小节数（2/4/8），由分析阶段按拍点特征自相似估计；旧缓存缺失时默认 4。
     #[serde(default = "default_phrase_bars")]
     pub phrase_bars: u8,
+    /// 调性估计；缺失或低置信度时调用方视为未知调性（不参与和声评分）。
+    #[serde(default)]
+    pub key: Option<TrackKey>,
+    /// 前 45 秒结构摘要（逐秒能量/人声活动度、段落与 cue）；旧缓存缺失时为 None。
+    #[serde(default)]
+    pub structure: Option<TrackStructure>,
 }
 
 impl TrackAnalysis {
@@ -1090,6 +1098,10 @@ fn shift_track_analysis(local: TrackAnalysis, segment_start_secs: f64) -> TrackA
         downbeat_index,
         downbeat_confidence: local.downbeat_confidence,
         phrase_bars: local.phrase_bars() as u8,
+        key: local.key,
+        structure: local
+            .structure
+            .map(|structure| structure.shifted(segment_start_secs)),
     }
 }
 
@@ -1136,7 +1148,7 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
         0
     };
     let segment_start_secs = actual_frames as f64 / rate;
-    let bands = decode_envelope_bands(&mut decoder, TAIL_ANALYSIS_SECS)?;
+    let bands = decode_envelope_bands(&mut decoder, TAIL_ANALYSIS_SECS, false)?;
     if let Some(local) =
         analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
     {
@@ -1169,7 +1181,7 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
         return Ok(None);
     }
     let span_secs = (span_frames as f64 / rate).min(TAIL_ANALYSIS_SECS);
-    let bands = decode_envelope_bands(&mut decoder, span_secs)?;
+    let bands = decode_envelope_bands(&mut decoder, span_secs, false)?;
     let Some(local) = analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
     else {
         return Ok(None);
@@ -1178,18 +1190,28 @@ pub fn analyze_tail_beat(path: &str) -> Result<Option<BeatGrid>, String> {
 }
 
 fn analyze_decoder(decoder: &mut AudioDecoder) -> Result<TrackAnalysis, String> {
-    let bands = decode_envelope_bands(decoder, ANALYSIS_MAX_SECS)?;
-    analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
-        .ok_or_else(|| "音频分析置信度不足".to_string())
+    let bands = decode_envelope_bands(decoder, ANALYSIS_MAX_SECS, true)?;
+    let mut analysis = analyze_multiband_envelope(&bands.full, &bands.low, &bands.high, bands.rate)
+        .ok_or_else(|| "音频分析置信度不足".to_string())?;
+    analysis.key = estimate_key_from_mono(&bands.pitch_samples, bands.pitch_rate);
+    analysis.structure = analyze_track_structure(&bands.full, &bands.vocal, bands.rate, &analysis);
+    Ok(analysis)
 }
 
-/// 解码得到的分频段 RMS 包络。
+/// 解码得到的分频段 RMS 包络；`analyze_decoder` 额外捕获降采样单声道给调性分析，
+/// 以及 1–4 kHz 人声频段包络给结构/人声活动度分析。
 pub(crate) struct DecodedEnvelopeBands {
     pub full: Vec<f32>,
     pub low: Vec<f32>,
     pub high: Vec<f32>,
+    pub vocal: Vec<f32>,
     pub rate: f64,
+    pub pitch_samples: Vec<f32>,
+    pub pitch_rate: f64,
 }
+
+/// 降采样单声道目标采样率：调性分析看 65–1000Hz 基频与泛音，约 11–12 kHz 已足够且省内存。
+const PITCH_SAMPLE_RATE_TARGET: f64 = 11_025.0;
 
 /// 低频段截止频率：突出底鼓/贝斯起音，避免持续旋律把节拍能量淹没。
 const LOW_BAND_CUTOFF_HZ: f64 = 180.0;
@@ -1202,6 +1224,7 @@ const HIGH_BAND_WEIGHT: f64 = 0.25;
 fn decode_envelope_bands(
     decoder: &mut AudioDecoder,
     max_secs: f64,
+    capture_pitch: bool,
 ) -> Result<DecodedEnvelopeBands, String> {
     let sample_rate = decoder.sample_rate();
     if sample_rate == 0 {
@@ -1214,6 +1237,22 @@ fn decode_envelope_bands(
     let mut full: Vec<f32> = Vec::with_capacity(cap);
     let mut low: Vec<f32> = Vec::with_capacity(cap);
     let mut high: Vec<f32> = Vec::with_capacity(cap);
+    let mut vocal: Vec<f32> = Vec::with_capacity(if capture_pitch { cap } else { 0 });
+    let mut vocal_filter = if capture_pitch {
+        VocalBandFilter::new(rate)
+    } else {
+        None
+    };
+    let mut vocal_acc = 0.0f64;
+    let pitch_decimation = ((rate / PITCH_SAMPLE_RATE_TARGET).round() as usize).max(1);
+    let pitch_capacity = if capture_pitch {
+        ((max_secs * rate / pitch_decimation as f64) as usize).saturating_add(1)
+    } else {
+        0
+    };
+    let mut pitch_samples: Vec<f32> = Vec::with_capacity(pitch_capacity);
+    let mut pitch_acc = 0.0f64;
+    let mut pitch_count = 0usize;
     let alpha = 1.0 - (-2.0 * std::f64::consts::PI * LOW_BAND_CUTOFF_HZ / rate).exp();
     let mut low_state = 0.0f64;
     let mut full_acc = 0.0f64;
@@ -1248,12 +1287,33 @@ fn decode_envelope_bands(
             full_acc += mono * mono;
             low_acc += low_state * low_state;
             high_acc += high_sample * high_sample;
+            if let Some(filter) = vocal_filter.as_mut() {
+                let filtered = filter.process(mono);
+                vocal_acc += filtered * filtered;
+            }
+            if capture_pitch {
+                pitch_acc += mono;
+                pitch_count += 1;
+                if pitch_count >= pitch_decimation {
+                    pitch_samples.push((pitch_acc / pitch_count as f64) as f32);
+                    pitch_acc = 0.0;
+                    pitch_count = 0;
+                }
+            }
             count += 1;
             total += 1;
             if count >= hop_frames {
                 full.push((full_acc / count as f64).sqrt() as f32);
                 low.push((low_acc / count as f64).sqrt() as f32);
                 high.push((high_acc / count as f64).sqrt() as f32);
+                if capture_pitch {
+                    vocal.push(if vocal_filter.is_some() {
+                        (vocal_acc / count as f64).sqrt() as f32
+                    } else {
+                        0.0
+                    });
+                    vocal_acc = 0.0;
+                }
                 full_acc = 0.0;
                 low_acc = 0.0;
                 high_acc = 0.0;
@@ -1268,14 +1328,32 @@ fn decode_envelope_bands(
         full.push((full_acc / count as f64).sqrt() as f32);
         low.push((low_acc / count as f64).sqrt() as f32);
         high.push((high_acc / count as f64).sqrt() as f32);
+        if capture_pitch {
+            vocal.push(if vocal_filter.is_some() {
+                (vocal_acc / count as f64).sqrt() as f32
+            } else {
+                0.0
+            });
+        }
+    }
+    if capture_pitch && pitch_count > pitch_decimation / 2 {
+        pitch_samples.push((pitch_acc / pitch_count as f64) as f32);
     }
     // 解码时按整数 hop_frames 采样，实际包络帧率是 采样率 / hop_frames。
     let envelope_rate = rate / hop_frames as f64;
+    let pitch_rate = if capture_pitch {
+        rate / pitch_decimation as f64
+    } else {
+        0.0
+    };
     Ok(DecodedEnvelopeBands {
         full,
         low,
         high,
+        vocal,
         rate: envelope_rate,
+        pitch_samples,
+        pitch_rate,
     })
 }
 
@@ -1786,14 +1864,8 @@ fn analyze_bands(
     // 置信度保留先验之前的周期相关强度，避免先验收窄后把可靠曲目误压到阈值以下。
     let best_confidence = raw_score_bpm(best_bpm);
 
-    // 折叠到规范区间。
-    let mut bpm = best_bpm;
-    while bpm < CANONICAL_MIN_BPM {
-        bpm *= 2.0;
-    }
-    while bpm >= CANONICAL_MAX_BPM {
-        bpm *= 0.5;
-    }
+    // 折叠到规范区间 [80, 160)。
+    let bpm = canonicalize_bpm(best_bpm);
     let period_frames = rate * 60.0 / bpm;
     if period_frames <= 1.0 {
         return None;
@@ -1894,15 +1966,34 @@ fn analyze_bands(
         downbeat_index: meter.downbeat_index,
         downbeat_confidence: meter.downbeat_confidence,
         phrase_bars,
+        key: None,
+        structure: None,
     })
 }
 
-/// 两首曲目在 ±6% 内匹配速度时的 B 播放倍率；超出范围返回 None。
-/// 同时允许八度等价表示（如 80 与 160 这类被规范区间边界分到两端的同一速度）：
-/// 只返回 ±6% 内的实际播放倍率，绝不会把 B 降成半速/升成双倍速。
-#[allow(dead_code)]
-pub fn match_tempo_rate(a_bpm: f64, b_bpm: f64) -> Option<f64> {
-    tempo_relative_mismatch(a_bpm, b_bpm)
+/// 规范区间边界容差（BPM）：估计值在 80/160 边界 ±0.25 BPM 内统一落到 80.0。
+/// 160 BPM 附近的曲目因 0.05 BPM 细搜误差可能在 159.9 与 160.0 之间摆动；
+/// 若不做边界收口，同一速度族会在曲首/曲尾网格间被误判成 2:1 节拍别名，
+/// 导致 `select_wait_grid` 放弃局部曲尾网格，影响律动漂移修正与日志可读性。
+const CANONICAL_BOUNDARY_SNAP_BPM: f64 = 0.25;
+
+/// 把估计 BPM 折叠到 `[80, 160)` 规范区间，并在边界 ±0.25 BPM 内统一吸附到 80.0。
+fn canonicalize_bpm(mut bpm: f64) -> f64 {
+    if !bpm.is_finite() || bpm <= 0.0 {
+        return bpm;
+    }
+    while bpm < CANONICAL_MIN_BPM {
+        bpm *= 2.0;
+    }
+    while bpm >= CANONICAL_MAX_BPM {
+        bpm *= 0.5;
+    }
+    if (bpm - CANONICAL_MIN_BPM).abs() <= CANONICAL_BOUNDARY_SNAP_BPM
+        || (bpm - CANONICAL_MAX_BPM).abs() <= CANONICAL_BOUNDARY_SNAP_BPM
+    {
+        return CANONICAL_MIN_BPM;
+    }
+    bpm
 }
 
 /// 连续拍点叠合期间允许的最大相位漂移（拍）：从对齐入场开始，到过渡结束时两轨拍点
@@ -2403,6 +2494,118 @@ mod tests {
                 result.confidence
             );
         }
+    }
+
+    #[test]
+    fn canonical_bpm_snaps_both_sides_of_octave_boundaries() {
+        // 160 BPM 附近因 0.05 BPM 细搜误差可能落在 159.9~160.2 或 80.0~80.2；
+        // 统一吸附到 80.0，保证同一速度族不会在曲首/曲尾网格间被误判为 2:1 别名。
+        let approx = |actual: f64, expected: f64| (actual - expected).abs() < 1e-9;
+        for bpm in [159.75, 159.9, 159.95, 160.0, 160.1, 160.2] {
+            assert!(
+                approx(canonicalize_bpm(bpm), 80.0),
+                "upper boundary {bpm} -> {}",
+                canonicalize_bpm(bpm)
+            );
+        }
+        assert!(approx(canonicalize_bpm(80.2), 80.0), "lower boundary");
+        assert!(
+            approx(canonicalize_bpm(79.9), 80.0),
+            "folded lower boundary"
+        );
+        // 远离边界的值保持原有速度族与精度。
+        assert!(approx(canonicalize_bpm(168.0), 84.0), "168 folds to 84");
+        assert!(approx(canonicalize_bpm(174.0), 87.0), "174 folds to 87");
+        assert!(approx(canonicalize_bpm(128.05), 128.05), "interior");
+        assert!(approx(canonicalize_bpm(159.5), 159.5), "far from boundary");
+        assert_eq!(canonicalize_bpm(0.0), 0.0);
+        assert!(canonicalize_bpm(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn fast_tempos_fold_into_canonical_range_without_losing_beat() {
+        // 160/168/174/180 BPM（快步舞曲、DnB 等）按倍速折叠到 80/84/87/90；
+        // 折叠后仍保持可靠拍点置信度与相位，供制作人模式/相位漂移门控比较。
+        for (source_bpm, expected) in [(160.0, 80.0), (168.0, 84.0), (174.0, 87.0), (180.0, 90.0)] {
+            let env = click_track(source_bpm, 0.1, 30.0, ENVELOPE_HZ);
+            let result = analyze_envelope(&env, ENVELOPE_HZ).expect("analyzed");
+            let octave_equivalent = (result.bpm - expected).abs() < 0.6;
+            assert!(
+                octave_equivalent,
+                "source {source_bpm}, expected canonical {expected}, got {} conf {}",
+                result.bpm, result.confidence
+            );
+            assert!(
+                result.is_reliable(),
+                "source {source_bpm}: conf {}",
+                result.confidence
+            );
+        }
+    }
+
+    #[test]
+    fn drifting_tempo_is_tracked_by_head_window_and_local_tail_window() {
+        // 45 秒内从 116 线性漂到 124 BPM（约 +6.9%）：整段分析应落在平均速度附近，
+        // 曲尾 16 秒局部窗口应独立贴近尾段速度，证明局部拍点网格能跟随速度漂移。
+        let rate = ENVELOPE_HZ;
+        let secs = 45.0;
+        let n = (secs * rate) as usize;
+        let mut env = vec![0.02f32; n];
+        let mut t = 0.15;
+        while t < secs {
+            let bpm = 116.0 + 8.0 * (t / secs);
+            let idx = (t * rate).round() as usize;
+            if idx < n {
+                env[idx] = 1.0;
+                if idx + 1 < n {
+                    env[idx + 1] = 0.4;
+                }
+            }
+            t += 60.0 / bpm;
+        }
+        let head = analyze_envelope(&env, rate).expect("head analyzable");
+        assert!(
+            (head.bpm - 120.0).abs() < 1.6,
+            "head bpm {} (conf {})",
+            head.bpm,
+            head.confidence
+        );
+        let tail_start = (secs * rate) as usize - (TAIL_ANALYSIS_SECS * rate) as usize;
+        let tail = analyze_envelope(&env[tail_start..], rate).expect("tail analyzable");
+        assert!(
+            (tail.bpm - 122.6).abs() < 1.2,
+            "local tail bpm {} (conf {})",
+            tail.bpm,
+            tail.confidence
+        );
+        assert!(
+            (tail.bpm - head.bpm).abs() > 1.0,
+            "tail grid should differ from whole-window average: head {} tail {}",
+            head.bpm,
+            tail.bpm
+        );
+    }
+
+    #[test]
+    fn broadband_noise_envelope_is_not_reliable_beat() {
+        // 确定性伪随机噪声包络（模拟无稳定鼓点的段落）：允许返回候选，但不得达到可靠拍点门限。
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut env = Vec::with_capacity(3000);
+        for _ in 0..3000 {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let unit = ((state >> 33) as f32) / ((1u64 << 31) as f32);
+            env.push(0.02 + 0.7 * unit * unit);
+        }
+        if let Some(result) = analyze_envelope(&env, ENVELOPE_HZ) {
+            assert!(
+                !result.is_reliable(),
+                "noise must not be reliable: bpm {} conf {}",
+                result.bpm,
+                result.confidence
+            );
+        }
+        // 持续无起音的长音/氛围铺底没有周期自相关，直接拒绝。
+        assert!(analyze_envelope(&vec![0.4f32; 3000], ENVELOPE_HZ).is_none());
     }
 
     #[test]
@@ -2909,6 +3112,8 @@ mod tests {
             strong_entry: 0.1,
             downbeat_index: 0,
             downbeat_confidence: 0.4,
+            key: None,
+            structure: None,
         };
         // 段起点 10.6s + 局部首拍 0.25s = 全局 10.85s；全局拍号 21，强拍序号应换算为 1 mod 4。
         let grid = tail_grid_from_local(&local, 10.6).expect("tail grid");
@@ -2939,6 +3144,8 @@ mod tests {
             strong_entry: 0.1,
             downbeat_index: 0,
             downbeat_confidence: 0.0,
+            key: None,
+            structure: None,
         };
         let grid = tail_grid_from_local(&local, 10.0).expect("tail grid");
         assert!((grid.beat_phase - 0.25).abs() < 1e-9);
@@ -2967,6 +3174,8 @@ mod tests {
             strong_entry: 0.3,
             downbeat_index: 0,
             downbeat_confidence: 0.0,
+            key: None,
+            structure: None,
         };
         let grid = analysis.beat_grid();
         assert!((grid.time_to_next_beat(0.25)).abs() < 1e-6);

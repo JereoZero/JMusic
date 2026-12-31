@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { pickPlayAllStartSong } from '../playAll'
 import type { Song } from '../../types'

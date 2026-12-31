@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '../../../test/utils'
 import AuraMiniPopupView from '../AuraMiniPopupView'
-import type { AuraMiniPopupPayload } from '../popupProtocol'
+import type { MiniPopupPayload } from '../../../utils/miniPopupProtocol'
 import type { PlaylistSummary } from '../../../types'
 
 class MockResizeObserver {
@@ -30,7 +30,7 @@ const tauriMocks = vi.hoisted(() => {
       return vi.fn()
     }),
     getPlaylists: vi.fn(),
-    emitUpdate: (payload: AuraMiniPopupPayload) => {
+    emitUpdate: (payload: MiniPopupPayload) => {
       const handler = listeners.get('mini-popup-update')
       if (!handler) throw new Error('mini-popup-update listener not registered')
       handler({ payload })
@@ -86,11 +86,14 @@ const PLAYLISTS: PlaylistSummary[] = Array.from({ length: 12 }, (_, i) => ({
   cover_path: null,
 }))
 
-const PAYLOAD: AuraMiniPopupPayload = {
+const PAYLOAD: MiniPopupPayload = {
   song: SONG,
   liked: false,
+  canMinimize: false,
+  canBackToMain: false,
   lyricsOpen: false,
   queueOpen: false,
+  capabilities: { exitTarget: 'lyrics', showSettings: true },
   primaryColor: '#4c8dff',
   surfaceColor: '#17171b',
   surfaceRaised: '#1e1e23',
@@ -100,13 +103,15 @@ const PAYLOAD: AuraMiniPopupPayload = {
   workArea: { x: 0, y: 0, width: 1920, height: 1080 },
 }
 
-async function renderAndOpen(payload: AuraMiniPopupPayload = PAYLOAD) {
+async function renderAndOpen(payload: MiniPopupPayload = PAYLOAD) {
   const view = render(<AuraMiniPopupView />)
   await waitFor(() => {
     expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-ready')
   })
-  act(() => {
+  await act(async () => {
     tauriMocks.emitUpdate(payload)
+    // 打开弹窗后会异步刷新歌单并串行执行窗口 fit，等这些 Promise 在 act 内落定
+    await new Promise((resolve) => setTimeout(resolve, 0))
   })
   return view
 }
@@ -153,17 +158,16 @@ describe('AuraMiniPopupView（Aura Windows mini 右键弹窗）', () => {
       ...[...PLAYLISTS].map((playlist) => playlist.name),
     ])
 
-    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
-    await waitFor(() => {
-      expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
-        type: 'switch-playlist',
-        kind: 'liked',
-      })
-      expect(tauriMocks.win.hide).toHaveBeenCalled()
-    })
     await act(async () => {
-      await Promise.resolve()
+      fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
+      // 动作发出后会隐藏弹窗并重置二级菜单，等这条跨 Promise 链在 act 内落定
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
+    expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
+      type: 'switch-playlist',
+      kind: 'liked',
+    })
+    expect(tauriMocks.win.hide).toHaveBeenCalled()
     expect(tauriMocks.win.show).toHaveBeenCalledTimes(1)
     expect(tauriMocks.win.setSize).toHaveBeenCalled()
     expect(tauriMocks.win.setPosition).toHaveBeenCalled()
@@ -174,11 +178,13 @@ describe('AuraMiniPopupView（Aura Windows mini 右键弹窗）', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }))
     expect(await screen.findByRole('menu', { name: '设置' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: '选择文件夹' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
-    await waitFor(() => {
-      expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
-        type: 'select-folder',
-      })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
+      // 动作发出后会隐藏弹窗并重置二级菜单，等这条跨 Promise 链在 act 内落定
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
+      type: 'select-folder',
     })
   })
 })

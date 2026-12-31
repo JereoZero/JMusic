@@ -14,7 +14,7 @@ describe('English translation dictionary', () => {
     expect(translateUiText('12 首')).toBe('12 songs')
     expect(translateUiText('已将 3 首添加到歌单「通勤」')).toBe('Added 3 songs to playlist "通勤"')
     expect(translateUiText('查看歌手「梁博」')).toBe('View artist 梁博')
-    expect(translateUiText('主题：模糊 · 模糊 1')).toBe('Theme: Blur · Blur 1')
+    expect(translateUiText('主题：模糊 · 模糊')).toBe('Theme: Blur · Blur')
     expect(translateUiText('切换歌词样式（开发中）')).toBe('Switch lyric style (In development)')
     expect(translateUiText('Agent 控制')).toBe('Agent control')
     expect(translateUiText('Agent 控制（调试中）')).toBe('Agent control (Beta)')

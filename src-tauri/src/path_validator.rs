@@ -276,8 +276,20 @@ pub fn filter_paths_in_music_folder(
         return Vec::new();
     };
 
+    if paths.len() < 8 {
+        return paths
+            .iter()
+            .filter(|p| is_path_under_canonical_base(p, &base, secondary_targets))
+            .cloned()
+            .collect();
+    }
+
+    // canonicalize 在 Windows 上要走文件系统句柄查询，批量封面请求一次几十条
+    // 路径串行校验会形成明显延迟；每条路径仍独立做完整 canonicalize 校验，
+    // 不改变安全语义，只把互相独立的系统调用并行化（保留输入顺序）。
+    use rayon::prelude::*;
     paths
-        .iter()
+        .par_iter()
         .filter(|p| is_path_under_canonical_base(p, &base, secondary_targets))
         .cloned()
         .collect()
@@ -976,6 +988,40 @@ mod tests {
             targets.is_empty(),
             "expected no secondary targets without symlinks"
         );
+    }
+
+    #[test]
+    fn filter_paths_parallel_batch_preserves_order_and_rejects_outside() {
+        let dir = tempdir().unwrap();
+        let music = dir.path().join("music");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&music).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let mut inputs: Vec<String> = (0..12)
+            .map(|i| {
+                let path = music.join(format!("song-{i}.mp3"));
+                fs::write(&path, b"x").unwrap();
+                path.to_string_lossy().to_string()
+            })
+            .collect();
+        let outside_path = outside.join("forbidden.mp3");
+        fs::write(&outside_path, b"x").unwrap();
+        inputs.insert(5, outside_path.to_string_lossy().to_string());
+
+        let music_str = music.canonicalize().unwrap().to_string_lossy().to_string();
+        let filtered = filter_paths_in_music_folder(&inputs, &music_str, &[]);
+
+        let expected: Vec<String> = inputs
+            .iter()
+            .filter(|p| Path::new(p).starts_with(&music))
+            .cloned()
+            .collect();
+        assert_eq!(
+            filtered, expected,
+            "批量并行校验必须保持输入顺序并排除越界路径"
+        );
+        assert_eq!(filtered.len(), 12);
     }
 
     // ===== 二级文件夹符号链接白名单（Unix only，Windows symlink 需要权限）=====

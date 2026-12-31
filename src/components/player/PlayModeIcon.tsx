@@ -1,4 +1,5 @@
-import { Flame, Repeat1, Shuffle } from 'lucide-react'
+import { Repeat1, Shuffle, Flame } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { PlayMode } from '../../types'
 
 interface PlayModeIconProps {
@@ -39,10 +40,13 @@ function ListBulletIcon({ size }: { size: number }) {
  * - loop：循环箭头 + 1 单曲循环
  * - shuffle：随机交叉箭头
  * - hot：火苗（随机热播，独立图标避免与随机交叉箭头叠在一起显乱）
+ *
+ * 模式切换时按 mode 重挂内层图标，用短促弹入淡入替代瞬时替换。
  */
 export default function PlayModeIcon({ mode, size = 16, strokeWidth }: PlayModeIconProps) {
+  let icon: ReactNode
   if (mode === 'hot') {
-    return (
+    icon = (
       <Flame
         size={size}
         strokeWidth={strokeWidth ?? 2.2}
@@ -51,16 +55,23 @@ export default function PlayModeIcon({ mode, size = 16, strokeWidth }: PlayModeI
         aria-hidden="true"
       />
     )
-  }
-  if (mode === 'shuffle') {
-    return (
+  } else if (mode === 'shuffle') {
+    icon = (
       <Shuffle size={size} strokeWidth={strokeWidth} data-mode-icon="shuffle" aria-hidden="true" />
     )
-  }
-  if (mode === 'loop') {
-    return (
+  } else if (mode === 'loop') {
+    icon = (
       <Repeat1 size={size} strokeWidth={strokeWidth} data-mode-icon="loop" aria-hidden="true" />
     )
+  } else {
+    icon = <ListBulletIcon size={size} />
   }
-  return <ListBulletIcon size={size} />
+
+  return (
+    <span className="play-mode-icon-frame" aria-hidden="true">
+      <span key={mode} className="play-mode-icon-layer">
+        {icon}
+      </span>
+    </span>
+  )
 }

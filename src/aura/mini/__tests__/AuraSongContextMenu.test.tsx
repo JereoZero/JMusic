@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '../../../test/utils'
+import { render, screen, fireEvent, act, waitFor } from '../../../test/utils'
 import AuraSongContextMenu from '../AuraSongContextMenu'
 import { usePlaylistStore } from '../../../stores/playlistStore'
 import { useAuraFallbackMenuStore } from '../fallbackMenuStore'
@@ -49,7 +49,7 @@ describe('AuraSongContextMenu', () => {
       fetchPlaylists: vi.fn(async () => {}),
     })
     useLibraryStore.setState({ likedPaths: new Set(), hiddenPaths: new Set() })
-    useAuraFallbackMenuStore.setState({ menu: null, propertiesSong: null })
+    useAuraFallbackMenuStore.setState({ menu: null })
     miniMenuActionsMock.switchMiniPlaylist.mockClear()
     miniMenuActionsMock.selectMiniMusicFolder.mockClear()
     toastMock.mockClear()
@@ -102,5 +102,60 @@ describe('AuraSongContextMenu', () => {
     })
     fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
     expect(miniMenuActionsMock.selectMiniMusicFolder).toHaveBeenCalledTimes(1)
+  })
+
+  it('菜单关闭时保留旧内容进入退场态，随后卸载', async () => {
+    useAuraFallbackMenuStore.setState({
+      menu: {
+        songs: [SONGS[0]],
+        x: 10,
+        y: 10,
+        onShowMiniQueue: vi.fn(),
+        onToggleMiniLyrics: vi.fn(),
+      },
+    })
+    render(<AuraSongContextMenu />)
+    const menu = screen.getByRole('menu', { name: 'mini 播放器操作' })
+    expect(menu).toHaveAttribute('data-state', 'open')
+
+    act(() => {
+      useAuraFallbackMenuStore.getState().close()
+    })
+
+    expect(screen.getByRole('menu', { name: 'mini 播放器操作' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
+    await waitFor(() => {
+      expect(screen.queryByRole('menu', { name: 'mini 播放器操作' })).toBeNull()
+    })
+  })
+
+  it('加入歌单 → 新建歌单：旧菜单退场后才打开新建表单浮层', async () => {
+    useAuraFallbackMenuStore.setState({
+      menu: {
+        songs: [SONGS[0]],
+        x: 10,
+        y: 10,
+        onShowMiniQueue: vi.fn(),
+        onToggleMiniLyrics: vi.fn(),
+      },
+    })
+    render(<AuraSongContextMenu />)
+    fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '新建歌单…' }))
+
+    expect(screen.getByRole('menu', { name: 'mini 播放器操作' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
+    expect(usePlaylistDialogStore.getState().dialog).toBeNull()
+    await waitFor(() => {
+      expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+        kind: 'add',
+        paths: ['/music/song-0.mp3'],
+        startCreating: true,
+      })
+    })
   })
 })

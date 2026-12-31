@@ -1,104 +1,109 @@
 /** Pro 版 AutoMix 设置卡片与操作日志的英文翻译。 */
 export const AUTOMIX_EN_TEXT: Record<string, string> = {
   'AutoMix 自动混音': 'AutoMix',
-  '切歌时让当前歌曲与下一首重叠过渡。选择过渡家族与细分档位，或关闭恢复普通换歌。':
-    'Overlap the current song with the next one on track change. Pick a transition family and variant, or turn it off for normal transitions.',
+  '切歌时让当前歌曲与下一首重叠或淡出过渡。档位名直接写时长、手法和关键频率；适合风格放在说明里，方便测试时快速对比。':
+    'Overlap or fade between the current song and the next on track change. Option names state the duration, method, and key frequencies; suitable styles are listed in the description for quick test comparison.',
   过渡家族: 'Transition family',
-  '不同家族使用不同的过渡手法；任意音乐均可使用，下方标注更适合的类型':
-    'Each family uses a different mixing technique. Every track can use any option; the recommended styles are shown below.',
+  '按手法分组：淡出/叠合、拍点/乐句、低通扫频、直切/扫切':
+    'Grouped by method: fade/blend, beat/phrase, low-pass sweep, cut/sweep cut',
   'AutoMix 过渡家族': 'AutoMix transition family',
   细分档位: 'Variant',
-  '同一家族下的时长与力度细分；所有档位共用安全兜底，自动处理静音与节拍异常':
-    'Fine-tunes length and intensity within the family. Every variant shares the same safety fallbacks for silence and unreliable beats.',
+  '同一手法下的时长与频率细分；所有档位共用安全兜底，异常时自动收紧或回退':
+    'Variants by duration and frequency within the method. Every variant shares safety fallbacks and tightens or falls back when analysis is unreliable.',
   'AutoMix 细分档位': 'AutoMix transition variant',
-  柔滑: 'Smooth',
-  节拍: 'Beat',
-  滤波: 'Filter',
-  切点: 'Cut',
-  '1-1 标准': '1-1 Standard',
-  '1-2 短叠': '1-2 Short blend',
-  '1-3 自然': '1-3 Natural',
-  '1-4 长融': '1-4 Long blend',
-  '2-1 贴拍': '2-1 Beat match',
-  '2-2 快接': '2-2 Quick beat',
-  '2-3 乐句长混': '2-3 Phrase blend',
-  '2-4 乐句快接': '2-4 Phrase quick',
-  '3-1 标准': '3-1 Standard',
-  '3-2 快切': '3-2 Quick cut',
-  '3-3 轻量长扫': '3-3 Light long sweep',
-  '4-1 直切': '4-1 Beat cut',
-  '4-2 短扫切': '4-2 Short sweep cut',
-  '约 2.4 秒平滑收束：当前歌曲先在全频下自然淡出到静音，下一首再从可听起点干声进入；两轨不重叠，保留原曲尾音与结束感。':
-    'A 2.4-second smooth wind-down: the current song fades out at full spectrum to silence first, then the next starts dry from its first audible point; no overlap, preserving the outgoing track’s tail and sense of ending.',
-  '更适合：抒情慢歌、流行人声、通用兜底': 'Best for: ballads, pop vocals, universal fallback',
-  '约 2.4 秒收束': '~2.4s wind-down',
-  先收束后进入: 'Wind down, then enter',
-  不重叠: 'No overlap',
-  '约 1.4 秒快速收束：当前歌曲更快淡出到静音后，下一首从可听起点干声进入；不重叠，适合常见流行结构与短前奏。':
-    'A 1.4-second quick wind-down: the current song fades out faster to silence, then the next starts dry from its first audible point; no overlap, suited to common pop structures and short intros.',
-  '更适合：流行热歌、说唱、摇滚、短前奏': 'Best for: pop hits, hip-hop, rock, short intros',
-  '约 1.4 秒收束': '~1.4s wind-down',
-  快速交接: 'Quick handoff',
-  '约 0.7 秒轻微收束：尽量保留当前歌曲尾音、混响与终止式，下一首从可听起点干声进入；两轨不重叠。':
-    'A 0.7-second light wind-down: keeps as much of the outgoing track’s tail, reverb and cadence as possible, then starts the next dry from its first audible point; no overlap.',
-  '更适合：古典、钢琴/吉他、现场、慢歌': 'Best for: classical, piano/guitar, live tracks, ballads',
-  '约 0.7 秒收束': '~0.7s wind-down',
-  保留尾音: 'Tail preserved',
-  '拍点/乐句对齐的约 12 秒等功率长融：当前曲在曲尾目标点附近的小节/拍点开始淡出，下一首从乐句/拍点进入，不改变速度与音高；曲速差导致拍点相位漂移超限时按安全窗口收紧，仍不足则降级强拍快接，保持连续不静默。':
-    'A beat/phrase-aligned 12-second equal-power long blend: the outgoing track starts fading on a bar/beat near its target tail point and the next enters on its phrase/beat, without changing tempo or pitch. If tempo mismatch exceeds the safe beat-phase window, the overlap tightens or falls back to a quick beat blend while staying continuous.',
-  '更适合：节奏接近的流行、电子、氛围、长时间混音':
-    'Best for: similarly paced pop, electronic, ambient, long mixes',
-  '拍点/乐句对齐': 'Beat/phrase aligned',
-  '约 12 秒重叠': '~12s overlap',
-  '分析两首歌的拍点，在当前歌曲拍点把下一首对齐切入并约 8 秒重叠，不改变速度与音高；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲拍点不可靠时回退标准柔滑。':
-    'Analyzes the beats of both songs, enters the next track on a beat of the current song for an 8-second overlap without changing tempo or pitch; aligns to the next track’s beat when reliable, otherwise starts from its first audible point; falls back to standard smooth when the current beat is unreliable.',
-  '更适合：节奏稳定的流行、R&B、舞曲': 'Best for: steady-tempo pop, R&B, dance',
-  拍点对齐: 'Beat aligned',
-  不变速: 'No tempo change',
-  '在当前歌曲拍点把下一首对齐切入，约 3 秒内完成交接，不改变速度与音高；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲找不到可靠拍点时回退短叠。':
-    'Cuts in on the current beat with a 3-second handoff without changing tempo or pitch; the next track enters on its own beat when reliable, otherwise from its first audible point. Falls back to a short blend when the current track has no reliable beat.',
-  '更适合：流行、说唱、摇滚、强节奏热歌': 'Best for: pop, hip-hop, rock, strong-rhythm hits',
-  '约 3 秒重叠': '~3s overlap',
-  '分析两首歌的速度与四小节乐句边界：当前歌曲在曲尾最后一个乐句边界开始淡出，下一首从自身乐句起点进入，约 8 秒重叠、不变速；乐句分析置信不足时回退标准柔滑。':
-    'Analyzes tempo and 4-bar phrase boundaries of both songs: the current track starts fading at its last phrase boundary near the end, and the next enters on its own phrase start, overlapping for 8 seconds without changing tempo; falls back to standard smooth when phrase confidence is low.',
-  '更适合：流行、摇滚、电子、结构清晰的歌曲':
-    'Best for: pop, rock, electronic, clearly structured tracks',
-  乐句对齐: 'Phrase aligned',
-  '在当前歌曲曲尾强拍切入，下一首对齐自身强拍进入，约 3 秒重叠、不变速；小节强拍置信不足时回退短叠。':
-    'Cuts in on a bar downbeat near the end and enters the next song on its own downbeat with a 3-second overlap and no tempo change; falls back to a short blend when downbeat confidence is low.',
-  '更适合：流行、说唱、摇滚、快节奏热歌': 'Best for: pop, hip-hop, rock, uptempo hits',
-  小节对齐: 'Bar aligned',
-  '当前歌曲尾段先用低通滤波收紧，在低通中淡出旧曲后再从下一首强起拍处用干声进入，避免旧曲突然恢复全频。':
-    'Tightens the outgoing song with a low-pass sweep, fades it out while still filtered, then starts the next song dry on its strong onset so the old track never jumps back to full spectrum.',
-  '更适合：电音、舞曲、高能量、摇滚': 'Best for: electronic, dance, high-energy, rock',
+  '淡出/叠合': 'Fade/Blend',
+  '拍点/乐句': 'Beat/Phrase',
   低通扫频: 'Low-pass sweep',
-  低通淡出: 'Filtered fade-out',
-  强起拍切入: 'Strong onset entry',
-  '约 2.4 秒快速低通扫频并在低通中淡出旧曲，再从下一首强起拍处用干声进入，减轻切换存在感，同时保留清晰的段落边界。':
-    'A 2.4-second fast low-pass sweep that fades the old song out while filtered, then starts the next dry on its strong onset, softening the switch while keeping a clear section boundary.',
-  '更适合：流行、说唱、摇滚、快歌': 'Best for: pop, hip-hop, rock, uptempo tracks',
-  '约 2.4 秒交接': '~2.4s handoff',
-  快速低通扫频: 'Fast low-pass sweep',
-  '约 12 秒轻量低通长扫：以更浅的截止频率与更低的共振缓慢收紧旧歌，在低通中淡出后再从下一首强起拍处用干声进入。':
-    'A 12-second light low-pass long sweep: gently tightens the outgoing track with a higher cutoff floor and lower resonance, fades it out while filtered, then starts the next song dry on its strong onset.',
-  '更适合：抒情慢歌、氛围、流行、摇滚': 'Best for: ballads, ambient, pop, rock',
-  '约 12 秒长扫': '~12s long sweep',
-  轻量共振: 'Light resonance',
-  '在当前歌曲拍点用约 0.3 秒极短交叉直接切到下一首；下一首有可靠节拍时对齐其拍点，否则从首个可听点进入；当前曲找不到可靠拍点时自动回退短叠。':
-    'Cuts directly to the next song on the current beat with a 0.3-second micro-crossfade; the next track enters on its own beat when reliable, otherwise from its first audible point. Falls back to a short blend when the current track has no reliable beat.',
-  '更适合：说唱、流行、摇滚、EDM Drop': 'Best for: hip-hop, pop, rock, EDM drops',
-  '约 0.3 秒交叉': '~0.3s crossfade',
-  拍点直切: 'On-beat cut',
+  '直切/扫切': 'Cut/Sweep cut',
+  '1-1 2.4s淡出': '1-1 2.4s fade',
+  '1-2 1.4s淡出': '1-2 1.4s fade',
+  '1-3 0.7s淡出': '1-3 0.7s fade',
+  '1-4 12s叠合': '1-4 12s blend',
+  '2-1 8s拍点叠合': '2-1 8s beat blend',
+  '2-2 3s拍点叠合': '2-2 3s beat blend',
+  '2-3 8s乐句叠合': '2-3 8s phrase blend',
+  '2-4 3s强拍叠合': '2-4 3s downbeat blend',
+  '3-1 7.4s扫频→520Hz': '3-1 7.4s sweep→520Hz',
+  '3-2 2.4s扫频→700Hz': '3-2 2.4s sweep→700Hz',
+  '3-3 12s扫频→560Hz': '3-3 12s sweep→560Hz',
+  '4-1 0.3s直切': '4-1 0.3s cut',
+  '4-2 1.5s扫切→720Hz': '4-2 1.5s sweep cut→720Hz',
+  '顺序淡出，不重叠：旧曲全频 2.4s 淡出到静音，下一首从 0s 原速进入；不变速、不改音高。':
+    'Sequential fade, no overlap: the outgoing song fades out at full spectrum over 2.4s to silence, then the next starts at 0s at original speed; no tempo or pitch change.',
+  '适合风格：抒情慢歌、流行人声、通用兜底': 'Best for: ballads, pop vocals, universal fallback',
+  '2.4s 全频淡出': '2.4s full-band fade',
+  '0s 重叠': '0s overlap',
+  不变速: 'No tempo change',
+  '顺序淡出，不重叠：旧曲全频 1.4s 淡出到静音，下一首从 0s 原速进入；不变速、不改音高。':
+    'Sequential fade, no overlap: the outgoing song fades out at full spectrum over 1.4s to silence, then the next starts at 0s at original speed; no tempo or pitch change.',
+  '适合风格：流行热歌、说唱、摇滚、短前奏': 'Best for: pop hits, hip-hop, rock, short intros',
+  '1.4s 全频淡出': '1.4s full-band fade',
+  '顺序淡出，不重叠：旧曲全频 0.7s 淡出到静音，尽量保留尾音与混响；下一首从 0s 原速进入，不变速。':
+    'Sequential fade, no overlap: the outgoing song fades out at full spectrum over 0.7s to silence while preserving tail and reverb as much as possible; then the next starts at 0s at original speed; no tempo change.',
+  '适合风格：古典、钢琴/吉他、现场、慢歌':
+    'Best for: classical, piano/guitar, live tracks, ballads',
+  '0.7s 全频淡出': '0.7s full-band fade',
+  '12s 等功率叠合，拍点/乐句对齐；可锁调时 B 按 ±6% 内倍率对齐 A 拍速（变速不改音高），不足 3s 降级 2-2。':
+    '12s equal-power blend aligned to beats/phrases; when tempo lock applies, B aligns to A’s beat rate within ±6% (tempo change without pitch change); falls back to 2-2 below 3s.',
+  '适合风格：节奏接近的流行、电子、氛围、长时间混音':
+    'Best for: similarly paced pop, electronic, ambient, long mixes',
+  '12s 等功率叠合': '12s equal-power blend',
+  '锁调 ±6%': 'Tempo lock ±6%',
+  '不足3s降级 2-2': 'Fallback to 2-2 under 3s',
+  '目标 8s 等功率叠合，不变速：A 拍点切出，B 对齐拍点进入；A 无可靠拍点回退 1-1 2.4s淡出。':
+    'Target 8s equal-power blend, no tempo change: A exits on a beat and B enters on its beat; if A has no reliable beat, falls back to 1-1 2.4s fade.',
+  '适合风格：节奏稳定的流行、R&B、舞曲': 'Best for: steady-tempo pop, R&B, dance',
+  '目标 8s 重叠': 'Target 8s overlap',
+  拍点对齐: 'Beat aligned',
+  '目标 3s 等功率叠合，不变速：A 拍点切出，B 对齐拍点进入；A 无可靠拍点回退 1-2 1.4s淡出。':
+    'Target 3s equal-power blend, no tempo change: A exits on a beat and B enters on its beat; if A has no reliable beat, falls back to 1-2 1.4s fade.',
+  '适合风格：流行、说唱、摇滚、强节奏热歌': 'Best for: pop, hip-hop, rock, strong-rhythm hits',
+  '目标 3s 重叠': 'Target 3s overlap',
+  '目标 8s 等功率叠合，不变速：A 在曲尾最后四小节乐句边界起淡出，B 从乐句起点进入；不可靠回退 1-1 2.4s淡出。':
+    'Target 8s equal-power blend, no tempo change: A starts fading at its last 4-bar phrase boundary and B enters at its phrase start; if unreliable, falls back to 1-1 2.4s fade.',
+  '适合风格：流行、摇滚、电子、结构清晰的歌曲':
+    'Best for: pop, rock, electronic, clearly structured tracks',
+  '4小节乐句对齐': '4-bar phrase aligned',
+  '目标 3s 等功率叠合，不变速：A 在曲尾强拍切出，B 对齐自身强拍进入；不可靠回退 1-2 1.4s淡出。':
+    'Target 3s equal-power blend, no tempo change: A exits on a downbeat near the end and B enters on its own downbeat; if unreliable, falls back to 1-2 1.4s fade.',
+  '适合风格：流行、说唱、摇滚、快节奏热歌': 'Best for: pop, hip-hop, rock, uptempo hits',
+  小节强拍对齐: 'Bar downbeat aligned',
+  '总约 7.4s：旧曲 20kHz→520Hz 扫频约 6s，再低通淡出约 1.4s（共振 0.08→0.32）；末段约 0.5s 与 B 强起拍短重叠淡入。':
+    'Total ~7.4s: the outgoing song sweeps from 20kHz down to 520Hz for ~6s, then fades out while filtered for ~1.4s (resonance 0.08→0.32); the last ~0.5s overlaps and fades in B on its strong onset.',
+  '适合风格：电音、舞曲、高能量、摇滚': 'Best for: electronic, dance, high-energy, rock',
+  '7.4s = 6s扫频 + 1.4s淡出': '7.4s = 6s sweep + 1.4s fade-out',
+  '低通终点 520Hz': 'Low-pass end 520Hz',
+  '末段0.5s短重叠': '0.5s tail overlap',
+  '总约 2.4s：旧曲 20kHz→700Hz 扫频约 1.6s，再低通淡出约 0.8s（共振 0.08→0.36）；末段约 0.4s 与 B 强起拍短重叠。':
+    'Total ~2.4s: the outgoing song sweeps from 20kHz down to 700Hz for ~1.6s, then fades out while filtered for ~0.8s (resonance 0.08→0.36); the last ~0.4s overlaps with B on its strong onset.',
+  '适合风格：流行、说唱、摇滚、快歌': 'Best for: pop, hip-hop, rock, uptempo tracks',
+  '2.4s = 1.6s扫频 + 0.8s淡出': '2.4s = 1.6s sweep + 0.8s fade-out',
+  '低通终点 700Hz': 'Low-pass end 700Hz',
+  '末段0.4s短重叠': '0.4s tail overlap',
+  '总 12s：旧曲 20kHz→560Hz 浅扫频约 9.6s（共振 0.06→0.30），再低通淡出约 2.4s；末段约 0.5s 与 B 强起拍短重叠。':
+    'Total 12s: the outgoing song does a shallow sweep from 20kHz down to 560Hz for ~9.6s (resonance 0.06→0.30), then fades out while filtered for ~2.4s; the last ~0.5s overlaps with B on its strong onset.',
+  '适合风格：抒情慢歌、氛围、流行、摇滚': 'Best for: ballads, ambient, pop, rock',
+  '12s = 9.6s扫频 + 2.4s淡出': '12s = 9.6s sweep + 2.4s fade-out',
+  '低通终点 560Hz': 'Low-pass end 560Hz',
+  '拍点处 0.3s 极短等功率交叉切入 B；B 对齐拍点；A 无可靠拍点回退 1-2 1.4s淡出。':
+    'A 0.3s micro equal-power crossfade cuts in B on the beat; B aligns to its beat; if A has no reliable beat, falls back to 1-2 1.4s fade.',
+  '适合风格：说唱、流行、摇滚、EDM Drop': 'Best for: hip-hop, pop, rock, EDM drops',
+  '0.3s 交叉': '0.3s crossfade',
   最少重叠: 'Minimal overlap',
-  '在曲尾拍点前约 1.5 秒做短低通扫频并在低通中淡出旧曲，正好在拍点处以干声切入下一首；下一首有可靠节拍时对齐其拍点；当前曲拍点不可靠时回退曲尾短扫。':
-    'Runs a short low-pass sweep about 1.5 seconds before a beat near the end, fades the old song out while filtered, then starts the next song dry right on the beat; aligns to the next song’s beat when reliable; falls back to a tail filter sweep when the current beat is unreliable.',
-  '更适合：电音、舞曲、说唱、Drop 前切换':
+  '拍点前总约 1.5s：旧曲 20kHz→720Hz 扫频约 1.2s（共振 0.08→0.32），再 0.3s 淡出；拍点处 B 以 0s 重叠干声切入。':
+    'Total ~1.5s before the beat: the outgoing song sweeps from 20kHz down to 720Hz for ~1.2s (resonance 0.08→0.32), then fades out over 0.3s; B enters dry at 0s overlap right on the beat.',
+  '适合风格：电音、舞曲、说唱、Drop 前切换':
     'Best for: electronic, dance, hip-hop, pre-drop switches',
-  '约 1.5 秒短扫': '~1.5s short sweep',
-  拍点切入: 'On-beat entry',
+  '1.5s = 1.2s扫频 + 0.3s淡出': '1.5s = 1.2s sweep + 0.3s fade-out',
+  '低通终点 720Hz': 'Low-pass end 720Hz',
   'AutoMix 设置已保存': 'AutoMix settings saved',
   '保存 AutoMix 设置失败': 'Failed to save AutoMix settings',
   '保存 AutoMix 设置': 'Save AutoMix settings',
   '修改 AutoMix 设置': 'Change AutoMix setting',
   'AutoMix 过渡切歌': 'AutoMix transition',
+  '制作人模式（beta）': 'Producer mode (beta)',
+  修改制作人模式: 'Change producer mode',
+  制作人模式已开启: 'Producer mode enabled',
+  制作人模式已关闭: 'Producer mode disabled',
+  切换制作人模式失败: 'Failed to toggle producer mode',
 }

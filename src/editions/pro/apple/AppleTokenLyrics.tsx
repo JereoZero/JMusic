@@ -14,11 +14,11 @@ import ProgressBar from '../../../components/player/ProgressBar'
 import LyricsCoverArt from '../../../components/player/lyrics/LyricsCoverArt'
 import Tooltip from '../../../components/Tooltip'
 import PlayModeIcon from '../../../components/player/PlayModeIcon'
-import AppleSkipIcon from './AppleSkipIcon'
-import AppleBackdrop from './AppleBackdrop'
-import { useApplePlayBounce } from './applePlayBounce'
-import { useAppleSkipRoll } from './appleSkipRoll'
-import { handleAppleControlClickCapture } from './applePressFeedback'
+import AppleSkipIcon from '../../../components/player/lyrics/apple/AppleSkipIcon'
+import AppleBackdrop from '../../../components/player/lyrics/apple/AppleBackdrop'
+import { useApplePlayBounce } from '../../../components/player/lyrics/apple/applePlayBounce'
+import { useAppleSkipRoll } from '../../../components/player/lyrics/apple/appleSkipRoll'
+import { handleAppleControlClickCapture } from '../../../components/player/lyrics/apple/applePressFeedback'
 import { usePlayerStore } from '../../../stores/playerStore'
 import { cn } from '../../../utils/cn'
 import type { PlayMode } from '../../../types'
@@ -31,7 +31,7 @@ import {
   computeAppleRowDepth,
   getAppleSpringParams,
   type AppleSpringParams,
-} from './appleCssMotion'
+} from '../../../components/player/lyrics/apple/appleCssMotion'
 
 interface RowMetric {
   top: number
@@ -561,6 +561,7 @@ export default function AppleTokenLyrics({
             <button
               type="button"
               data-no-drag
+              data-lyrics-cover-target
               onClick={handlePlayPause}
               aria-label={isPlaying ? '暂停播放' : '继续播放'}
               className="lyrics-apple-cover"

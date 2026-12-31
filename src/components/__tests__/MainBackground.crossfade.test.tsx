@@ -27,7 +27,7 @@ describe('MainBackground blur 切歌交叉淡入', () => {
   beforeEach(() => {
     preblurMocks.cache.clear()
     preblurMocks.resolvers.clear()
-    useBackgroundStore.setState({ mode: 'blur-2', glass: false })
+    useBackgroundStore.setState({ mode: 'blur', glass: false })
     useCoverStore.setState({
       cover: 'QUFB',
       xlargeCover: null,

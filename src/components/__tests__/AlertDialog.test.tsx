@@ -9,7 +9,9 @@ describe('AlertDialog Enter 确认边界', () => {
   })
 
   afterEach(() => {
-    useDialogStore.setState({ open: false, options: null, resolver: null, restoreFocus: null })
+    act(() => {
+      useDialogStore.setState({ open: false, options: null, resolver: null, restoreFocus: null })
+    })
   })
 
   it('焦点在对话框外输入框时 Enter 不会误确认', async () => {

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import { readSource } from '../../test/readSource'
 
 interface NodeFs {
-  readFileSync(path: string, encoding: string): string
   readdirSync(
     path: string,
     options: { withFileTypes: true }
@@ -83,13 +83,16 @@ function collectD1Sources(fs: NodeFs, cwd: string): string[] {
 }
 
 async function readSources(collect: (fs: NodeFs, cwd: string) => string[]): Promise<SourceFile[]> {
-  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做静态契约断言
+  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，目录巡检只用 readdir，文件读取统一走 readSource
   const fs = (await import(/* @vite-ignore */ 'node:fs')) as NodeFs
   const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-  return collect(fs, cwd).map((path) => ({
-    path,
-    content: fs.readFileSync(`${cwd}/${path}`, 'utf8'),
-  }))
+  const paths = collect(fs, cwd)
+  return Promise.all(
+    paths.map(async (path) => ({
+      path,
+      content: await readSource(path),
+    }))
+  )
 }
 
 function findTokenViolations(sources: SourceFile[], tokens: readonly ForbiddenToken[]): string[] {

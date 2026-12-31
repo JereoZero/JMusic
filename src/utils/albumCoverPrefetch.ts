@@ -1,4 +1,4 @@
-import { prefetchCovers } from '../hooks/useSongCover'
+import { prefetchCovers } from './songCoverCache'
 import { albumKeyOfSong } from './albums'
 import type { Artist } from './artists'
 import { resolveAlbumCoverPath, type AlbumCoverTarget } from './albumCoverCache'
@@ -17,6 +17,8 @@ export function prefetchAlbumCovers(
     size?: 'small' | 'large' | 'rail' | 'xlarge'
     background?: boolean
     fallback?: boolean
+    /** 冷启动首屏预载：按批量接口单次上限合批，避免 xlarge 被滚动窗口小批拆成多轮串行等待 */
+    bulk?: boolean
   }
 ): Promise<void> {
   const seen = new Set<string>()

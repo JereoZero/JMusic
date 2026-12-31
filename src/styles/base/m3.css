@@ -11,7 +11,8 @@
     color var(--md-dur-short) linear,
     border-color var(--md-dur-short) linear,
     box-shadow var(--md-dur-short) var(--md-ease-emphasized),
-    transform 280ms var(--md-ease-gravity-snap);
+    transform var(--press-transform-duration, var(--md-dur-press-release))
+      var(--press-transform-ease, var(--md-ease-gravity-snap));
 }
 
 .m3-state::before {
@@ -26,7 +27,7 @@
   transform-origin: center;
   transition:
     opacity var(--md-dur-short) linear,
-    transform 240ms var(--md-ease-emphasized);
+    transform var(--state-bg-duration, 240ms) var(--state-bg-ease, var(--md-ease-emphasized));
   z-index: -1;
 }
 
@@ -40,8 +41,15 @@
 }
 
 .m3-state:active::before {
+  --state-bg-duration: var(--md-dur-press);
+  --state-bg-ease: var(--md-ease-gravity);
   opacity: var(--state-press);
   transform: scale(var(--state-bg-press-scale, 1));
+}
+
+.m3-state[data-press-release]::before {
+  --state-bg-duration: var(--md-dur-press-release);
+  --state-bg-ease: var(--md-ease-gravity-snap);
 }
 
 /* 普通圆形 / 胶囊按钮的状态层统一按底栏上一首 / 下一首的节奏缩放（0.9 → 1.16 → 1.06）。
@@ -111,8 +119,8 @@ button.m3-state:is(
   border-radius: inherit;
 }
 
-/* 侧栏导航项：比通用 .m3-state 更强一点的悬停反馈（图标轻微放大 + 柔和光环），
-   收起 / 展开过程中按钮尺寸和内容都使用同一组过渡参数。 */
+/* 侧栏导航项：悬停反馈由整行胶囊状态层承担（展开态是柔和底色，收起态是 48px 圆钮本身），
+   图标只做小幅 1.035 回应；不再给图标额外套圆形光环，避免和胶囊边缘叠成两层形状。 */
 .sidebar-nav-item:hover::before {
   opacity: 0.14;
 }
@@ -125,32 +133,41 @@ button.m3-state:is(
   scale: 1;
   transition:
     scale 560ms var(--md-ease-gravity),
-    color 200ms linear,
-    box-shadow 260ms var(--md-ease-emphasized);
+    color 180ms linear;
 }
 
 .sidebar-nav-item:hover .sidebar-nav-icon {
-  scale: 1.06;
+  scale: 1.035;
   transition-duration: 260ms;
-  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
 }
 
 .sidebar-nav-item:active .sidebar-nav-icon {
   scale: 0.95;
-  transition-duration: 100ms;
+  transition-duration: var(--md-dur-press);
 }
 
-/* 轻量按压反馈：只改 transform（合成器层），配合 .m3-state 的 280ms 回弹过渡；
+/* 轻量按压反馈：按下用 90ms 快速压实，松开回到 280ms 带回弹的释放曲线；
    用于图标按钮 / 菜单项 / 小胶囊按钮等没有单独按压态的基础操作。 */
 .gravity-press:not(.m3-state),
 .gravity-press-soft:not(.m3-state) {
-  transition: transform 280ms var(--md-ease-gravity-snap);
+  transition: transform var(--press-transform-duration, var(--md-dur-press-release))
+    var(--press-transform-ease, var(--md-ease-gravity-snap));
+}
+.gravity-press:active:not(:disabled),
+.gravity-press-soft:active:not(:disabled) {
+  --press-transform-duration: var(--md-dur-press);
+  --press-transform-ease: var(--md-ease-gravity);
 }
 .gravity-press:active:not(:disabled) {
   transform: scale(0.93);
 }
 .gravity-press-soft:active:not(:disabled) {
   transform: scale(0.97);
+}
+.gravity-press[data-press-release]:not(:disabled),
+.gravity-press-soft[data-press-release]:not(:disabled) {
+  --press-transform-duration: var(--md-dur-press-release);
+  --press-transform-ease: var(--md-ease-gravity-snap);
 }
 
 /* 二级菜单点击选中的短促弹性反馈：配合选中项滚动定位，让点击有明确“落定”动感。

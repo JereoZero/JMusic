@@ -65,6 +65,8 @@ export interface TooltipProps {
   className?: string
   /** 禁用悬停提示（仍保留包裹结构，便于子元素在收起/展开间连续过渡） */
   disabled?: boolean
+  /** 鼠标悬停后显示提示的延迟（ms）；默认沿用全局 350ms，个别区域可单独指定 */
+  showDelayMs?: number
 }
 
 /**
@@ -85,6 +87,7 @@ export default function Tooltip({
   align = 'center',
   className,
   disabled = false,
+  showDelayMs = HOVER_HINT_SHOW_DELAY_MS,
 }: TooltipProps) {
   const anchorRef = useRef<HTMLSpanElement>(null)
   const tipRef = useRef<HTMLSpanElement>(null)
@@ -148,15 +151,19 @@ export default function Tooltip({
     setOpen(true)
   }, [side, align, hide])
 
-  // 鼠标进入 / 移动：延迟 350ms 再显示；聚焦立即显示（focus 路径直接调用 reveal）。
-  // 已有关闭定时器或已打开时不重置：指针在按钮内移动不会把 350ms 倒计时无限续命。
+  // 鼠标进入 / 移动：默认延迟 350ms 再显示，调用方可按场景覆盖延迟；聚焦立即显示。
+  // 已有关闭定时器或已打开时不重置：指针在按钮内移动不会把倒计时无限续命。
   const scheduleHoverShow = useCallback(() => {
     if (disabled || open || showTimerRef.current !== null) return
+    if (showDelayMs <= 0) {
+      reveal()
+      return
+    }
     showTimerRef.current = setTimeout(() => {
       showTimerRef.current = null
       reveal()
-    }, HOVER_HINT_SHOW_DELAY_MS)
-  }, [disabled, open, reveal])
+    }, showDelayMs)
+  }, [disabled, open, reveal, showDelayMs])
 
   const handleMouseEnter = useCallback(() => {
     isHoveringRef.current = true

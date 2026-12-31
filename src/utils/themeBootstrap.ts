@@ -21,6 +21,7 @@ import {
 } from './mainBackground'
 import { writePrimaryColorToRoot, writeThemeShellToRoot } from './themeRootWriter'
 import { readStorageString } from './storage'
+import { IS_PRO_EDITION } from '../config/edition'
 
 /**
  * 主题 / 背景持久化的首帧引导与共享裁决纯函数。
@@ -109,7 +110,9 @@ export function readStoredThemeState(): PersistedThemeState {
 // ---------------------------------------------------------------------------
 
 export const MAIN_BACKGROUND_STORAGE_KEY = 'main-background-storage'
-export const MAIN_BACKGROUND_STORAGE_VERSION = 4
+/** v5：背景主题内部 id 收敛为 gradient / blur，旧 v4 存档在读取时显式迁移 */
+export const MAIN_BACKGROUND_STORAGE_VERSION = 5
+const LEGACY_MAIN_BACKGROUND_STORAGE_VERSION = 4
 export const DEFAULT_MAIN_BACKGROUND_GLASS = false
 export const DEFAULT_LOGO_FOLLOW_THEME = true
 
@@ -118,17 +121,35 @@ interface SavedBackground {
   glass?: unknown
 }
 
-/** 当前档位校验：未知值回退默认渐变 1 */
+/**
+ * v4 旧值 → 保留后的基础主题：
+ * - 渐变 1 / 渐变 2 → 渐变（原第一档视觉）
+ * - 模糊 1（blur-2）/ 模糊 2（blur-1）→ 模糊（原界面「模糊 1」视觉）
+ * - liquid-glass：Pro 保留；标准 / Aura 不在有效选项内，回退默认「渐变」
+ */
+const LEGACY_BACKGROUND_MODE_MAP: Record<string, MainBackgroundMode> = {
+  'gradient-1': 'gradient',
+  'gradient-2': 'gradient',
+  'blur-1': 'blur',
+  'blur-2': 'blur',
+  'liquid-glass': 'liquid-glass',
+}
+
+/** 当前背景主题校验：有效值保留，旧 id 迁移，未知值回退默认「渐变」 */
 export function resolveValidatedBackgroundMode(mode: unknown): MainBackgroundMode {
-  return isMainBackgroundMode(mode) ? mode : DEFAULT_MAIN_BACKGROUND_MODE
+  if (isMainBackgroundMode(mode)) return mode
+  const mapped = typeof mode === 'string' ? LEGACY_BACKGROUND_MODE_MAP[mode] : undefined
+  if (mapped && isMainBackgroundMode(mapped)) return mapped
+  return DEFAULT_MAIN_BACKGROUND_MODE
 }
 
 /**
  * 裁决持久化玻璃开关：
- * - 显式布尔值直接采用
- * - 缺失时回退到传入的 fallback（store 内为当前值，首帧为默认值）
+ * - 仅 Pro 版保留「液态玻璃质感」；标准 / Aura 无论旧存档如何均强制关闭
+ * - Pro 版显式布尔值直接采用，缺失时回退到传入的 fallback（store 内为当前值，首帧为默认值）
  */
 export function resolvePersistedBackgroundGlass(saved: unknown, fallbackGlass: boolean): boolean {
+  if (!IS_PRO_EDITION) return false
   const s = (saved ?? {}) as SavedBackground
   return typeof s.glass === 'boolean' ? s.glass : fallbackGlass
 }
@@ -152,7 +173,12 @@ export function readStoredBackgroundShell(): PersistedBackgroundShell {
   } catch {
     return fallback
   }
-  if (parsed.version !== MAIN_BACKGROUND_STORAGE_VERSION) return fallback
+  if (
+    parsed.version !== MAIN_BACKGROUND_STORAGE_VERSION &&
+    parsed.version !== LEGACY_MAIN_BACKGROUND_STORAGE_VERSION
+  ) {
+    return fallback
+  }
   const saved = (parsed.state ?? parsed) as SavedBackground
   const mode = resolveValidatedBackgroundMode(saved.mode)
   const glass = resolvePersistedBackgroundGlass(saved, DEFAULT_MAIN_BACKGROUND_GLASS)

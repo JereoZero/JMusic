@@ -24,7 +24,7 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 
 ## 📸 Screenshots
 
-> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.15.2** release.
+> Captured from the macOS build **v1.5.1** and kept for layout reference; some UI details may differ from the current **v1.16.2** release.
 
 <div align="center">
   <p><b>🎵 Main Views</b></p>
@@ -176,6 +176,17 @@ Local release builds are collected in the git-ignored `out/` directory at the re
 - 🩺 **Diagnostics** — persistent log file, crash and frontend error capture, one-click "Export Diagnostics", and "Copy error info" on the error screen
 - 🔒 **Privacy First** — library data, playlists, play counts and caches stay on your machine; no account is required
 
+## ⚡ Performance & Responsiveness
+
+From the v1.12 / v1.13 performance baseline to v1.15.4, optimization work has focused on library scanning, first-screen covers, view switching and lyric sidecar lookup — the places that previously made you wait. Most loading and browsing paths are roughly 1.5–2.5× faster, with first-screen covers showing the biggest gain. Based on same-method Windows development-machine benchmarks:
+
+- **Covers appear sooner**: when first entering Local, Albums, History and similar views, first-screen covers are ready in about 0.05–0.12 s instead of 0.33–0.44 s — roughly 70%–86% less waiting, and far less of the empty-card-then-cover-pop-in feeling.
+- **Snappier view switching, fewer hitches**: hot-switching top-level views drops paint P95 from about 113–115 ms to 53–70 ms, estimated dropped frames from about 18–22 to 4–6 per round, and the longest frame gap from about 56–61 ms to 33–39 ms.
+- **Faster large-library loads and drags**: on a 141-track FLAC library, initial import scan goes from 12.22 s to 8.16 s; first-screen content readiness from 2.10 s to 1.55 s and first drag start from 14.58 s to 10.40 s; with an existing library and empty cache, the first screen goes from 9.94–10.67 s to 3.91–3.97 s and first drag from 7.55–8.19 s to 2.59–2.69 s.
+- **Efficiency, not brute force**: incremental scans skip unchanged files, sidecar lyric lookup uses a directory index, each unique cover is decoded once, only new or changed covers are prewarmed, and parallelism and caches are bounded; in the same UI benchmark, peak main-process memory dropped from about 174 MB to 149–163 MB.
+
+> These are same-method development-machine measurements and rough estimates; actual speed varies with library size, disk, cache state and hardware.
+
 ## 🖥️ System Track Switching & Media Controls (Windows / macOS)
 
 JlocalMusic integrates with system-level media controls on both Windows and macOS. No extra setup is needed — playback appears in the system media panel automatically:
@@ -275,17 +286,24 @@ Tauri installers must be built on their target OS. The current GitHub Actions wo
 npm run dev           # Frontend development
 npm run typecheck     # Type checking (standard edition)
 npm run typecheck:pro # Type checking (Pro edition)
+npm run typecheck:all # Type checking (standard / Pro / Aura)
 npm test              # Run the Vitest suite once
 npm run test:watch    # Run tests in watch mode
 npm run test:pro      # Run the Vitest suite in Pro mode
+npm run test:aura     # Run the Vitest suite in Aura mode
+npm run test:all      # Run standard / Pro / Aura test suites in sequence
 npm run lint          # Linting
 npm run format:check  # Prettier check
 npm run check         # Standard: typecheck + lint + format:check + tests
 npm run check:pro     # Pro: typecheck + tests (run after check, or use check:both)
-npm run check:both    # Both editions; shared lint/format checks run once
+npm run check:aura    # Aura: typecheck + tests
+npm run check:both    # Standard + Pro; shared lint/format checks run once
+npm run check:frontend # Full frontend checks for standard / Pro / Aura
+npm run check:arch    # Runtime circular-dependency check for production frontend code
 npm run check:rust    # Rust fmt / clippy / tests
+npm run check:rust:all # Rust fmt / clippy / tests for standard / Pro / Aura
 npm run gen:types     # Regenerate TypeScript types from Rust
-npm run check:all     # Frontend + workflow + Rust checks
+npm run check:all     # All three frontend editions + architecture + workflow + Rust checks
 ```
 
 ## 🛠️ Built With
@@ -325,6 +343,61 @@ This project uses the following open source libraries:
 - [chardetng](https://docs.rs/chardetng/) - Encoding Detection (MIT/APACHE-2.0)
 
 ## 📝 Version History
+
+### v1.16.2 (2026-12-31)
+
+- Main sidebar: the rail stays single-level; collapsed shows Liked, Playlists, Local and Artists, expanded shows Liked, Playlists, Local, Albums, Artists, History and Hidden; right-clicking empty space collapses or expands it, collapsed tooltips are repositioned, and nav pills are no longer clipped.
+- Navigation and press feedback: sidebar nav, album cards and playlist cards get press-and-release rebound; Albums and Artists become separate entries, clicking an artist in album detail opens a standalone artist view with back navigation, and clicking the active Albums entry returns to the grid root.
+- View switching: top-level view changes drop the full-page enter animation and opacity fade, keeping headings and list text fixed; album detail keeps its entrance motion.
+- Covers and avatars: cache and loading logic is consolidated into standalone services to reduce duplicate loads and flicker.
+
+### v1.16.1 (2026-12-30)
+
+- Windows mini liquid glass: reworked the refraction material and improved glass button edge clarity with a directional top-left rim highlight; the mode icon is now pure white, the like button follows the accent color with a new like animation, and hover/press feedback is filled in.
+- Windows mini lyrics & scrims: removed the large-radius black shadow behind lyric text and added multi-level scrim test HUD controls; a temporary Mini Scrim Test card is available under Settings → General.
+
+### v1.16.0 (2026-12-30)
+
+- Lyrics: the standard full-screen lyrics menu is streamlined to 1 (Light Field), 12 (Vinyl, test tier) and 6 (Apple style); Pro keeps its existing styles and adds 12 (Vinyl, test tier), which Agent can also switch to.
+- Lyrics & cover motion: continuous cover transitions now connect the standard lyrics page with full-screen lyrics and Aura mini with full-screen lyrics, and the blurry large-cover flight on the standard lyrics page is fixed; song-row hover actions fade in and out, and playlist pickers wait for context menus to exit before opening to avoid a brief overlay flash.
+- Library & covers: sidebar, album detail and playlist covers reuse cached fallback images, and cover warmup/fallback skips songs with unsupported placeholder formats so first loads show fewer missing covers.
+- Settings: keyboard shortcuts move to About & Help → Usage Guide with a trimmed list of 8 common shortcuts; the two first-use prompts now sit side by side, the "Copy for AI to fix" button stands out more, controls align to the right, and Advanced on Playback plus Advanced maintenance on General become buttons.
+- Test builds use the window title "测<编号>-<序号>" to tell multiple test instances apart (release builds keep the normal title).
+
+### v1.15.8 (2026-12-30)
+
+- Settings redesign: the sidebar now splits into General / Interface / Playback, with Debug and About & Help pinned at the bottom and all items sharing the same width; explanations for language, shortcuts and more move to hover tooltips with tighter copy; Advanced maintenance sits at the bottom of General, AutoMix is pinned to the top of Playback, ReplayGain moves under Advanced, and gapless playback is always on.
+- Interface & themes: background themes return to the long-card layout; Liquid Glass Texture is marked Pre-Alpha while the other four themes are Beta; AutoMix is marked Pre-Alpha.
+- Pro AutoMix: upgraded beat/key-locked transitions with structure analysis and candidate scoring, restoring original speed when a transition ends; presets now use plain duration and frequency names; a Producer Mode (Beta) switch is added to the lyrics context menu.
+- Toast shape: standard / Pro bottom-right toasts are slimmer, with the same content and position.
+
+### v1.15.7 (2026-12-30)
+
+- Lyrics Style 1 P4: refined the light-field left info and controls layout; long titles truncate in the side column while the top pill keeps the full title, and long lyric lines and multi-artist metadata no longer overflow; previous/next restore the classic double-triangle icon.
+- Lyrics Style 6: resolved the conflict between album-cover hover and play/pause scaling so pressing no longer shrinks it, with smoother pause settle and resume bounce; the blurred background now uses a pre-blurred PNG with a subtle grain layer to reduce banding in dark areas.
+
+### v1.15.6 (2026-12-30)
+
+- Settings "Software update": a dedicated software update card now sits below About, showing the current version, a primary "Copy for AI to update" button and a secondary "Check for updates" action; failed checks show an actionable hint instead of a technical error.
+- About: the GitHub repository URL is shown with a "Copy repository URL" button so you can paste it into your browser yourself.
+
+### v1.15.5 (2026-12-30)
+
+- Lists & queue: removing songs, deleting cover-grid cards and clearing the queue now keep a departing ghost with remaining items shifting into place and an empty-state fade-in, so removals no longer snap.
+- Overlays: the drag-and-drop import overlay gains enter/exit transitions; the lyrics font menu, queue more menu, theme color picker overlay and Aura fallback context menu share unified exit transitions.
+
+### v1.15.4 (2026-12-30)
+
+- Overall performance: from the v1.12/v1.13 baseline to this release, most loading and browsing paths are roughly 1.5–2.5× faster, first-screen covers roughly 3–7× faster, and view-switch dropped frames down by about 70%; on a 141-track library the initial scan drops from about 12.2 s to 8.2 s, and with an existing library and empty cache the first screen drops from about 10 s to around 4 s and first drag from about 7.5–8.2 s to 2.6–2.7 s. The gains come from less repeated scanning and lookup, shared cover decoding and bounded parallelism, without raising peak memory.
+- Library & covers: incremental scans reuse directory enumeration metadata to avoid extra work on unchanged files; cold start and the first screens of albums, artists and playlists prewarm and wait for covers to be ready, reading thumbnails in parallel batches for fewer missing or low-resolution covers and shorter waits; sidecar lyric lookup now uses a directory index to reduce library loading overhead.
+- Aura (Beta): further trimmed main-window-only backend capabilities for a leaner standalone footprint, with unused native Swift components removed from the macOS bundle; fixed the New Playlist popover being clipped at the bottom in compact Mini windows.
+- Playback & exit: fixed a click/pop or stutter at the end of music when quitting; active and queued tracks now fade out smoothly with the audio buffer flushed before exit.
+
+### v1.15.3 (2026-12-30)
+
+- Lyrics: full-screen Style 1's P4 light-field background now derives a warm/accent two-color light field from album cover colors and crossfades backgrounds and text transitions in sync when switching tracks.
+- Interface motion: loading skeletons crossfade briefly into content; clear-search, queue-filter clear, UI-scale and play-mode icons gain micro-state feedback.
+- Mini: keeps the Windows bottom-right-only resize hot zone and restores macOS native Mini's dedicated hover scrim and lyrics shading.
 
 ### v1.15.2 (2026-12-29)
 

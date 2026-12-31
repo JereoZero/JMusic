@@ -2,8 +2,13 @@ import { useLayoutEffect, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, ChevronUp, Minus, Plus, RotateCcw } from 'lucide-react'
+import { toast } from 'sonner'
 import Tooltip from '../Tooltip'
+import { useOverlayPresence } from '../../hooks/useOverlayPresence'
 import LyricsFullscreenIcon from './lyrics/LyricsFullscreenIcon'
+import { IS_PRO_EDITION } from '../../config/edition'
+import { PRIMARY_COLOR_CSS_VAR } from '../../config/themes'
+import { usePlayerStore } from '../../stores/playerStore'
 import { cn } from '../../utils/cn'
 import {
   formatLyricOffset,
@@ -97,21 +102,24 @@ export default function LyricsFontMenu({
   onChangeFontSize,
 }: LyricsFontMenuProps) {
   const [offsetStepMs, setOffsetStepMs] = useState<LyricOffsetStepMs>(readOffsetStepMs)
+  const producerMode = usePlayerStore((s) => s.producerMode)
+  const [producerPending, setProducerPending] = useState(false)
+  const { value: visibleMenu, leaving } = useOverlayPresence(menu)
 
   // 打开后按真实渲染尺寸把菜单夹回视口内，避免 Pro 多歌词样式换行或窄窗口时被底边裁切。
   useLayoutEffect(() => {
-    if (!menu) return
+    if (!visibleMenu) return
     const element = menuRef.current
     if (!element) return
     const margin = 8
     const rect = element.getBoundingClientRect()
-    const x = Math.max(margin, Math.min(menu.x, window.innerWidth - rect.width - margin))
-    const y = Math.max(margin, Math.min(menu.y, window.innerHeight - rect.height - margin))
+    const x = Math.max(margin, Math.min(visibleMenu.x, window.innerWidth - rect.width - margin))
+    const y = Math.max(margin, Math.min(visibleMenu.y, window.innerHeight - rect.height - margin))
     element.style.left = `${x}px`
     element.style.top = `${y}px`
-  }, [menu, menuRef, isImmersive, immersiveStyle])
+  }, [visibleMenu, menuRef, isImmersive, immersiveStyle])
 
-  if (!menu) return null
+  if (!visibleMenu) return null
 
   const stepAriaLabel = OFFSET_STEP_ARIA_LABELS[offsetStepMs]
   const chooseOffsetStep = (step: LyricOffsetStepMs) => {
@@ -123,20 +131,36 @@ export default function LyricsFontMenu({
     }
   }
 
+  const handleToggleProducerMode = async () => {
+    if (producerPending) return
+    const next = !usePlayerStore.getState().producerMode
+    setProducerPending(true)
+    try {
+      await usePlayerStore.getState().setProducerMode(next)
+      toast.success(next ? '制作人模式已开启' : '制作人模式已关闭')
+    } catch (error) {
+      console.error('[切换制作人模式]', error)
+      toast.error('切换制作人模式失败')
+    } finally {
+      setProducerPending(false)
+    }
+  }
+
   return createPortal(
     <div
       ref={menuRef}
       role="dialog"
       aria-label="歌词字号与偏移调整"
       data-no-drag
+      data-state={leaving ? 'closing' : 'open'}
       className={cn(
         'theme-overlay lyrics-font-menu fixed z-[130] w-[228px] max-w-[calc(100vw-16px)] p-2 select-none animate-menu-in',
         'rounded-[16px] border border-[color:var(--hairline)]',
         'shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_18px_44px_-18px_rgba(0,0,0,0.78)]'
       )}
       style={{
-        left: menu.x,
-        top: menu.y,
+        left: visibleMenu.x,
+        top: visibleMenu.y,
         ...styleVars,
         ...(useFlatBg ? { backgroundColor: playerBarSurface } : {}),
       }}
@@ -337,6 +361,34 @@ export default function LyricsFontMenu({
             })}
           </div>
         </div>
+
+        {IS_PRO_EDITION && (
+          <div className="mt-1.5 flex h-8 items-center justify-between gap-2 border-t border-white/[0.08] pl-1 pt-1.5">
+            <span className="min-w-0 truncate text-[11px] font-medium text-white/70">
+              制作人模式（beta）
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={producerMode}
+              aria-label="制作人模式（beta）"
+              onClick={() => void handleToggleProducerMode()}
+              disabled={producerPending}
+              className={cn(
+                'relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50',
+                !producerMode && 'bg-white/20'
+              )}
+              style={producerMode ? { backgroundColor: PRIMARY_COLOR_CSS_VAR } : undefined}
+            >
+              <span
+                className={cn(
+                  'absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(0.34,1.32,0.64,1)]',
+                  producerMode && 'translate-x-4'
+                )}
+              />
+            </button>
+          </div>
+        )}
       </div>
     </div>,
     document.body

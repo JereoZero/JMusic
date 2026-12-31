@@ -1,12 +1,14 @@
 import { create } from 'zustand'
 import { useOperationLogStore } from './operationLogStore'
 import { persist } from 'zustand/middleware'
+import { IS_PRO_EDITION } from '../config/edition'
 import { DEFAULT_MAIN_BACKGROUND_MODE, type MainBackgroundMode } from '../utils/mainBackground'
 import {
   MAIN_BACKGROUND_STORAGE_KEY,
   MAIN_BACKGROUND_STORAGE_VERSION,
   DEFAULT_MAIN_BACKGROUND_GLASS,
   DEFAULT_LOGO_FOLLOW_THEME,
+  resolvePersistedBackgroundGlass,
   resolveValidatedBackgroundMode,
 } from '../utils/themeBootstrap'
 
@@ -27,19 +29,18 @@ export const HIDDEN_FEATURE_OPTIONS: ReadonlyArray<{
   /** 仅 macOS 有意义的隐藏功能在 Windows 设置页不显示 */
   macOSOnly?: boolean
 }> = [
-  { id: 'plane-1', label: '平面 1 主题', description: '专辑底色纯色平面，默认隐藏' },
-  { id: 'plane-2', label: '平面 2 主题', description: '比平面 1 略亮，右上压暗，默认隐藏' },
+  { id: 'plane-1', label: '平面 1 主题', description: '纯色平面，默认隐藏' },
+  { id: 'plane-2', label: '平面 2 主题', description: '略亮，右上压暗，默认隐藏' },
   {
     id: 'native-material',
     label: 'macOS 原生材质',
-    description: 'Mac 液态玻璃主题在 macOS 使用系统原生毛玻璃材质；关闭后该主题回退 CSS 背景',
+    description: '使用原生毛玻璃，关闭回退 CSS 背景',
     macOSOnly: true,
   },
   {
     id: 'native-mini',
     label: 'macOS 原生 Mini 播放器（SwiftUI）',
-    description:
-      'macOS 的 Mini 模式使用 SwiftUI 原生窗口；关闭后回退现有 React Mini。Windows 端不可用。',
+    description: '使用原生 SwiftUI 窗口，关闭回退 React Mini',
   },
 ]
 
@@ -54,7 +55,7 @@ export const DEFAULT_HIDDEN_FEATURES: Record<HiddenFeatureId, boolean> = {
 
 interface BackgroundState {
   mode: MainBackgroundMode
-  /** 液态玻璃质感：独立于 6 档主题，控制按钮 / 侧栏 / 底栏 / 卡片是否使用半透明玻璃高光 */
+  /** 液态玻璃质感（仅 Pro 版）：控制按钮 / 侧栏 / 底栏 / 卡片是否使用半透明玻璃高光 */
   glass: boolean
   /** Logo 跟随主题色：默认开启；开启后仅把 Logo 的非白色主色区域替换为当前主题色 */
   logoFollowTheme: boolean
@@ -99,6 +100,8 @@ export const useBackgroundStore = create<BackgroundState>()(
         }
       },
       setGlass: (glass) => {
+        // 标准版 / Aura 不再提供液态玻璃质感开关，也不允许旧状态重新激活
+        if (!IS_PRO_EDITION) return
         const previous = get().glass
         set({ glass })
         if (previous !== glass) {
@@ -143,6 +146,32 @@ export const useBackgroundStore = create<BackgroundState>()(
         logoFollowTheme: state.logoFollowTheme,
         hiddenFeatures: state.hiddenFeatures,
       }),
+      // v4 → v5：把 gradient-1/2、blur-1/2 与旧版 liquid-glass 迁到保留后的主题
+      migrate: (persisted, version) => {
+        if (version < 4) {
+          return {
+            mode: DEFAULT_MAIN_BACKGROUND_MODE,
+            glass: DEFAULT_MAIN_BACKGROUND_GLASS,
+            logoFollowTheme: DEFAULT_LOGO_FOLLOW_THEME,
+            hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
+          }
+        }
+        const saved = (persisted ?? {}) as {
+          mode?: unknown
+          glass?: unknown
+          logoFollowTheme?: unknown
+          hiddenFeatures?: Partial<Record<HiddenFeatureId, boolean>>
+        }
+        return {
+          mode: resolveValidatedBackgroundMode(saved.mode),
+          glass: resolvePersistedBackgroundGlass(saved, DEFAULT_MAIN_BACKGROUND_GLASS),
+          logoFollowTheme:
+            typeof saved.logoFollowTheme === 'boolean'
+              ? saved.logoFollowTheme
+              : DEFAULT_LOGO_FOLLOW_THEME,
+          hiddenFeatures: normalizeHiddenFeatures(saved.hiddenFeatures, DEFAULT_HIDDEN_FEATURES),
+        }
+      },
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as {
           mode?: unknown
@@ -153,7 +182,7 @@ export const useBackgroundStore = create<BackgroundState>()(
         return {
           ...current,
           mode: resolveValidatedBackgroundMode(saved.mode),
-          glass: typeof saved.glass === 'boolean' ? saved.glass : current.glass,
+          glass: resolvePersistedBackgroundGlass(saved, current.glass),
           logoFollowTheme:
             typeof saved.logoFollowTheme === 'boolean'
               ? saved.logoFollowTheme

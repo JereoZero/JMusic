@@ -57,6 +57,9 @@
   --md-dur-medium: 300ms;
   --md-dur-long: 500ms;
   --md-dur-gravity: 420ms;
+  /* 点击按压：按下快速压实，松开用带回弹的释放曲线回落（悬停离开仍走各控件原有慢回落） */
+  --md-dur-press: 90ms;
+  --md-dur-press-release: 280ms;
 
   /* 主题色 tonal 角色（随 --primary-color 动态变化） */
   --primary-container: color-mix(in srgb, var(--primary-color) 16%, transparent);

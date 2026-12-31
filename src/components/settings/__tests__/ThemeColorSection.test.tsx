@@ -1,6 +1,6 @@
 import { colord } from 'colord'
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
-import { act, render, screen, fireEvent, within } from '../../../test/utils'
+import { act, render, screen, fireEvent, waitFor, within } from '../../../test/utils'
 import ThemeColorSection from '../ThemeColorSection'
 import { useThemeStore, getPrimaryColor } from '../../../stores/themeStore'
 import { ensureReadableAccent } from '../../../config/themes'
@@ -29,7 +29,10 @@ describe('ThemeColorSection', () => {
     const logoSwitch = screen.getByRole('switch', { name: 'Logo 跟随主题变色' })
     expect(logoSwitch).toBeInTheDocument()
     expect(logoSwitch).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByText(/默认开启/)).toBeInTheDocument()
+    // 行内说明已收成悬停提示，不再常驻左侧
+    expect(
+      screen.getByRole('tooltip', { name: /只让 Logo 主色区域跟随主题色/ })
+    ).toBeInTheDocument()
     expect(screen.queryByText(/默认关闭/)).toBeNull()
 
     expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
@@ -223,7 +226,7 @@ describe('ThemeColorSection 取色浮层 Esc 分层栈（#224）', () => {
     })
   })
 
-  it('按 Esc 关闭自定义色板浮层并把焦点还给入口按钮', () => {
+  it('按 Esc 关闭自定义色板浮层并把焦点还给入口按钮', async () => {
     render(<ThemeColorSection />)
     const trigger = screen.getByRole('button', { name: '自定义主题色' })
     expect(hasBlockingOverlay()).toBe(false)
@@ -233,12 +236,18 @@ describe('ThemeColorSection 取色浮层 Esc 分层栈（#224）', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' })
 
-    expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '自定义主题色取色' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
     expect(hasBlockingOverlay()).toBe(false)
     expect(trigger).toHaveFocus()
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '自定义主题色取色' })).toBeNull()
+    })
   })
 
-  it('后登记的高层先消费 Esc，顶层关闭后再次 Esc 才关闭取色浮层', () => {
+  it('后登记的高层先消费 Esc，顶层关闭后再次 Esc 才关闭取色浮层', async () => {
     render(<ThemeColorSection />)
     const trigger = screen.getByRole('button', { name: '自由选色主题色' })
     fireEvent.click(trigger)
@@ -255,7 +264,13 @@ describe('ThemeColorSection 取色浮层 Esc 分层栈（#224）', () => {
     }
 
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: '自由选色主题色取色' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '自由选色主题色取色' })).toHaveAttribute(
+      'data-state',
+      'closing'
+    )
     expect(trigger).toHaveFocus()
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '自由选色主题色取色' })).toBeNull()
+    })
   })
 })

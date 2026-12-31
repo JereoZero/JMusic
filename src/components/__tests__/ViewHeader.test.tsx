@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, act, fireEvent } from '../../test/utils'
+import { render, act, fireEvent, waitFor } from '../../test/utils'
 import ViewHeader from '../ViewHeader'
 import { useCoverStore } from '../../stores/coverStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
@@ -43,7 +43,7 @@ describe('ViewHeader', () => {
   it('渐变 / 模糊主题下不再写死平面内联色，由主题壳层 CSS 变量接管', () => {
     const prevColors = useCoverStore.getState().colors
     act(() => {
-      useBackgroundStore.setState({ mode: 'blur-2', glass: false })
+      useBackgroundStore.setState({ mode: 'blur', glass: false })
       useCoverStore.setState({ colors: { ...prevColors, playerBar: '#18120f' } })
     })
     try {
@@ -120,5 +120,23 @@ describe('ViewHeader', () => {
     const hiddenInput = getByLabelText('搜索歌曲')
     expect(hiddenInput).not.toHaveAttribute('id')
     expect(hiddenInput).not.toHaveAttribute('data-search-input')
+  })
+
+  it('清空搜索按钮挂载时淡入，清空后保留 closing 态再卸载', async () => {
+    const { getByLabelText, queryByLabelText, rerender } = render(
+      <ViewHeader title="歌曲" searchValue="晴天" onSearchChange={vi.fn()} />
+    )
+    const clear = getByLabelText('清空搜索')
+    expect(clear).toHaveClass('clear-control-pop')
+    expect(clear).toHaveAttribute('data-state', 'open')
+
+    rerender(<ViewHeader title="歌曲" searchValue="" onSearchChange={vi.fn()} />)
+    expect(getByLabelText('清空搜索')).toHaveAttribute('data-state', 'closing')
+    await waitFor(
+      () => {
+        expect(queryByLabelText('清空搜索')).not.toBeInTheDocument()
+      },
+      { timeout: 500 }
+    )
   })
 })

@@ -13,10 +13,12 @@ import NativeGlassOverlaySync from './components/NativeGlassOverlaySync'
 import MacFullscreenExitHint from './components/MacFullscreenExitHint'
 import MainBackground from './components/MainBackground'
 import ContextMenuHoverHint from './components/ContextMenuHoverHint'
+import DropImportOverlay from './components/DropImportOverlay'
 import LikedView from './views/LikedView'
 import {
   LocalView,
   AlbumsView,
+  ArtistsView,
   PlaylistsView,
   HiddenView,
   HistoryView,
@@ -35,6 +37,8 @@ import { useLibraryStore } from './stores/libraryStore'
 import { useUiStore } from './stores/uiStore'
 import { useBackgroundStore } from './stores/backgroundStore'
 import { getMainBackgroundKind } from './utils/mainBackground'
+import { APP_TOAST_STYLE } from './utils/appToastStyle'
+import { IS_PRO_EDITION } from './config/edition'
 import { NATIVE_MATERIAL_ROOT_SCRIM, shouldUseNativeMaterial } from './utils/nativeMaterial'
 import { isMacOS } from './utils/platform'
 import { useTheme } from './hooks/useTheme'
@@ -46,6 +50,7 @@ import { useFileDropImport } from './hooks/useFileDropImport'
 import { useAppLifecycle } from './hooks/useAppLifecycle'
 import { useStartupWarmup } from './hooks/useStartupWarmup'
 import { useViewNavigation } from './hooks/useViewNavigation'
+import { usePressReleaseFeedback } from './hooks/usePressReleaseFeedback'
 import { useMiniShell } from './hooks/useMiniShell'
 import { useMiniToastGuard } from './hooks/useMiniToastGuard'
 import { useAppHotkeys } from './hooks/useAppHotkeys'
@@ -78,6 +83,9 @@ function AppContent() {
 
   // 启用全局窗口拖动（macOS titleBarStyle=Overlay 模式）
   useDragRegion()
+
+  // 主界面按钮统一在松开时切到短促回弹过渡（悬停离开仍保留慢回落）
+  usePressReleaseFeedback()
 
   // 空白处右键：显示轻量提示，替代空操作 / WebView 原生右键菜单
   useBlankAreaContextHint()
@@ -145,10 +153,12 @@ function AppContent() {
   const { mainBgColor, sidebarBgColor, playerBarBgColor } = useShellBackgroundColors()
   // 边缘（侧栏 / 底栏）也跟着专辑变色，但亮度比内容区更低一档，避免和内容抢视线
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
-  // 主题设置是整屏主题：渐变 / 模糊 / 液态玻璃档位下侧栏、底栏、歌词界面一起透出整屏背景；玻璃质感由独立开关控制
+  // 主题设置是整屏主题：渐变 / 模糊（Pro 另有 Mac 液态玻璃）下侧栏、底栏、歌词界面一起透出整屏背景；
+  // 玻璃质感仅 Pro 独立开关控制，标准版 / Aura 的旧存档在 store 归一化时强制关闭
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const backgroundKind = getMainBackgroundKind(backgroundMode)
-  const glassEnabled = useBackgroundStore((s) => s.glass)
+  const glass = useBackgroundStore((s) => s.glass)
+  const glassEnabled = IS_PRO_EDITION && glass
   const nativeMaterialEnabled = useBackgroundStore((s) => s.hiddenFeatures['native-material'])
   // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊 / 液态玻璃主题让整屏背景穿透
   const isThemeBackground = backgroundKind !== 'plane'
@@ -237,7 +247,9 @@ function AppContent() {
         case 'local':
           return <LocalView />
         case 'albums':
-          return <AlbumsView />
+          return <AlbumsView mode="albums" />
+        case 'artists':
+          return <ArtistsView />
         case 'playlists':
           return <PlaylistsView />
         case 'hidden':
@@ -260,11 +272,16 @@ function AppContent() {
     <>
       <AlbumSurfaceThemeSync />
       <ThemeShellSync />
-      <NativeMaterialSync
-        enabled={nativeMaterialActive && (!showMiniLayer || nativeMiniModeActive)}
-        onFailure={handleNativeMaterialFailure}
-      />
-      <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell && !isMiniActive} />
+      {/* 标准版 / Aura 彻底移除液态玻璃主题与旧版质感开关，也不请求 macOS 原生材质 / 玻璃覆盖层 */}
+      {IS_PRO_EDITION && (
+        <>
+          <NativeMaterialSync
+            enabled={nativeMaterialActive && (!showMiniLayer || nativeMiniModeActive)}
+            onFailure={handleNativeMaterialFailure}
+          />
+          <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell && !isMiniActive} />
+        </>
+      )}
       <MacFullscreenExitHint />
       <ContextMenuHoverHint />
       <div
@@ -391,16 +408,8 @@ function AppContent() {
           <GlobalCommandPalette open={showCommandPalette} onClose={handleCloseCommandPalette} />
         </Suspense>
 
-        {osDragActive && (
-          <div className="pointer-events-none fixed inset-3 z-[200] flex items-center justify-center rounded-[24px] border-2 border-dashed border-white/50 bg-[var(--scrim)]">
-            <div className="theme-overlay rounded-[20px] border border-[color:var(--hairline)] bg-[var(--surface-2)] px-6 py-4 text-center shadow-[0_18px_48px_-16px_rgba(0,0,0,0.85)]">
-              <p className="text-[15px] font-semibold text-white">松开导入到曲库</p>
-              <p className="mt-1 text-[12px] text-zinc-400">
-                歌曲不在主目录时会自动把所在文件夹添加为副文件夹
-              </p>
-            </div>
-          </div>
-        )}
+        {/* 拖入遮罩：出入场由 DropImportOverlay 内部的 presence 驱动，避免松手瞬间硬切 */}
+        <DropImportOverlay active={osDragActive} />
 
         <Toaster
           position="bottom-right"
@@ -408,16 +417,7 @@ function AppContent() {
           mobileOffset={{ bottom: 96, right: 24 }}
           style={toasterStyle}
           toastOptions={{
-            style: {
-              // 右键空白区 / 操作提示：保留一点专辑主题色倾向，但整体压暗一大档
-              background: 'color-mix(in srgb, var(--theme-surface-2, #17171b) 34%, #050506)',
-              color: '#fff',
-              border: '1px solid rgba(255, 255, 255, 0.18)',
-              borderRadius: '16px',
-              fontSize: '13px',
-              boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px -14px rgba(0, 0, 0, 0.65)',
-            },
+            style: APP_TOAST_STYLE,
           }}
         />
       </div>

@@ -1,9 +1,12 @@
 import { toast } from 'sonner'
+import { EDITION_PROFILE } from '@edition-profile'
+import { useLibraryStore } from '../stores/libraryStore'
 import { toggleMiniLyricsPanel, toggleMiniQueuePanel } from '../stores/miniPanels'
 import { useMiniLyricsStore } from '../stores/miniLyricsStore'
 import { useMiniQueueStore } from '../stores/miniQueueStore'
 import type { Song } from '../types'
 import {
+  resolveMiniPopupCapabilities,
   type MiniPopupAction,
   type MiniPopupMenuOptions,
   type MiniPopupPayload,
@@ -16,7 +19,7 @@ import {
 } from './miniPopupHost'
 import { addLikedSongWithToast, addSongToPlaylistByIdWithToast } from './miniPopupSharedActions'
 
-/** 标准版 / Pro 常驻右键弹窗宿主；Aura 使用独立的 src/aura/mini/popup.ts 实例。 */
+/** 标准版 / Pro 常驻右键弹窗宿主；Aura 使用独立的 src/aura/mini/popup.ts 实例（协议与菜单数据源已统一）。 */
 const popupHost = createMiniPopupHost<MiniPopupPayload, MiniPopupAction>()
 
 async function createPlaylistAndAdd(path: string, name: string): Promise<void> {
@@ -82,10 +85,12 @@ export async function showMiniPopupSongMenu(
   const placement = await resolveMiniPopupPlacement(options.x, options.y)
   const payload: MiniPopupPayload = {
     song,
+    liked: song ? useLibraryStore.getState().likedPaths.has(song.path) : false,
     canMinimize: Boolean(options.onMinimize),
     canBackToMain: Boolean(options.onBackToMain),
     lyricsOpen: useMiniLyricsStore.getState().open,
     queueOpen: useMiniQueueStore.getState().open,
+    capabilities: resolveMiniPopupCapabilities(EDITION_PROFILE.capabilities.mini),
     ...readMiniPopupSurfaceTokens(),
     ...placement,
   }

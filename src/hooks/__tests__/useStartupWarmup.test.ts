@@ -5,6 +5,7 @@ import type { Song } from '../../types'
 // 视图 / 弹层 chunk 以桩件替换，避免预热测试拉入完整视图依赖
 vi.mock('../../views/LocalView', () => ({ default: () => null }))
 vi.mock('../../views/AlbumsView', () => ({ default: () => null }))
+vi.mock('../../views/ArtistsView', () => ({ default: () => null }))
 vi.mock('../../views/PlaylistsView', () => ({ default: () => null }))
 vi.mock('../../views/HiddenView', () => ({ default: () => null }))
 vi.mock('../../views/HistoryView', () => ({ default: () => null }))
@@ -46,6 +47,19 @@ vi.mock('../../hooks/useSongCover', () => ({
     }
   },
 }))
+vi.mock('../../utils/songCoverCache', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/songCoverCache')>()
+  return {
+    ...actual,
+    prefetchCovers: prefetchCoversMock,
+    subscribeCoverCacheInvalidation: (listener: (paths: readonly string[] | null) => void) => {
+      coverInvalidationMock.listener = listener
+      return () => {
+        if (coverInvalidationMock.listener === listener) coverInvalidationMock.listener = null
+      }
+    },
+  }
+})
 vi.mock('../../utils/lyricsCache', () => ({ loadLyricSource: loadLyricSourceMock }))
 vi.mock('../../utils/lyricsParser', () => ({
   parseLrc: parseLrcMock,
@@ -59,6 +73,7 @@ import { buildCoverWarmupTargets, useStartupWarmup } from '../useStartupWarmup'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
 import * as librarySelectors from '../../utils/librarySelectors'
+import { artistKeyOfName } from '../../utils/artists'
 import { IDLE_COMMON_PREFETCH_LOADERS, WARMUP_TIMING } from '../../app/viewLoaders'
 
 const ORIGINAL_COMMON_LOADERS = [...IDLE_COMMON_PREFETCH_LOADERS]
@@ -194,6 +209,57 @@ describe('useStartupWarmup', () => {
     ).toBe(true)
     expect(calls.every(([, options]) => options?.fallback === true)).toBe(true)
     unmount()
+  })
+
+  it('不支持格式占位不进入预热目标，可播但标签失败的歌曲仍保留', () => {
+    const placeholderVisible: Song = {
+      ...S1,
+      id: 'p-visible',
+      artist: '无法播放',
+      album: '不支持的格式',
+      path: '/a/p-visible.mflac',
+    }
+    const placeholderHidden: Song = {
+      ...S1,
+      id: 'p-hidden',
+      artist: '无法播放',
+      album: '不支持的格式',
+      path: '/a/p-hidden.mflac',
+    }
+    const taglessVisible: Song = {
+      ...S1,
+      id: 'u-visible',
+      artist: 'Unknown Artist',
+      album: 'Unknown Album',
+      path: '/a/u-visible.mp3',
+    }
+    const taglessHidden: Song = {
+      ...S1,
+      id: 'u-hidden',
+      artist: 'Unknown Artist',
+      album: 'Unknown Album Hidden',
+      path: '/a/u-hidden.mp3',
+    }
+    const hiddenPaths = new Set([placeholderHidden.path, taglessHidden.path])
+    const built = buildCoverWarmupTargets(
+      [S1, placeholderVisible, placeholderHidden, taglessVisible, taglessHidden],
+      hiddenPaths,
+      new Map()
+    )
+    const allTargetPaths = [
+      built.localPreviewTargets,
+      built.localAllTargets,
+      built.albumTargets,
+      built.artistTargets,
+      built.gridAllTargets,
+      built.gridPreviewTargets,
+    ]
+      .flat()
+      .map((target) => target.path)
+    expect(allTargetPaths).not.toContain(placeholderVisible.path)
+    expect(allTargetPaths).not.toContain(placeholderHidden.path)
+    expect(built.localAllTargets.map((target) => target.path)).toContain(taglessVisible.path)
+    expect(built.localAllTargets.map((target) => target.path)).toContain(taglessHidden.path)
   })
 
   it('歌手自定义头像封面纳入预热目标，忽略不属于该歌手或与默认封面相同的路径', () => {
@@ -535,6 +601,34 @@ describe('useStartupWarmup', () => {
     )
     expect(warmedPaths).toContain(S1.path)
     expect(warmedPaths).not.toContain(S2.path)
+    unmount()
+  })
+
+  it('歌手自定义封面晚于首轮预热到达时，补预热自定义 raw 路径与兜底专辑封面', async () => {
+    useLibraryStore.setState({ artistCovers: {} })
+    vi.useFakeTimers()
+    const { unmount } = renderHook(() => useStartupWarmup())
+    await flushMicrotasks()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WARMUP_TIMING.coverStartDelay + 100)
+    })
+    prefetchCoversMock.mockClear()
+
+    await act(async () => {
+      useLibraryStore.setState({ artistCovers: { [artistKeyOfName(S1.artist)]: S2.path } })
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const calls = prefetchCoversMock.mock.calls as Array<
+      [string[], { size?: string; fallback?: boolean; background?: boolean } | undefined]
+    >
+    const lateXlarge = calls.filter(
+      ([, options]) =>
+        options?.size === 'xlarge' && options?.background === true && options?.fallback === true
+    )
+    const latePaths = lateXlarge.flatMap(([paths]) => paths)
+    expect(latePaths).toContain(S1.path)
+    expect(latePaths).toContain(S2.path)
+    useLibraryStore.setState({ artistCovers: {} })
     unmount()
   })
 })

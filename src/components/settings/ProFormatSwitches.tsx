@@ -153,7 +153,7 @@ export default function ProFormatSwitches({
     <div data-pro-format-switches className="space-y-2">
       <div className="flex items-center justify-between gap-3">
         <p className="text-[11px] font-medium text-zinc-400">Pro 扩展格式</p>
-        <p className="text-[10px] text-zinc-500">仅 Pro 版生效；切换后自动刷新曲库与隐藏列表</p>
+        <p className="text-[10px] text-zinc-500">仅 Pro 版生效</p>
       </div>
       {PRO_FORMAT_SWITCH_OPTIONS.map((option) => {
         const enabled = switches?.[option.id] ?? false

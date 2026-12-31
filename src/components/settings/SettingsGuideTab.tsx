@@ -1,46 +1,86 @@
-import { BookOpen, Sparkles } from 'lucide-react'
-import { SettingCard } from './index'
+import { useState } from 'react'
+import { BookOpen, Keyboard } from 'lucide-react'
 import { GUIDE_SECTIONS } from '../../config/settingsGuide'
-import { MOD_KEY_LABEL } from '../../utils/platform'
+import { cn } from '../../utils/cn'
+import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
+import {
+  s1ButtonSecondaryClass,
+  s1SegmentButtonClass,
+  s1SegmentedClass,
+} from './settingsContentClasses'
 
-const sectionTitleClass =
-  'text-[16px] font-semibold text-white mb-4 flex items-center gap-2 tracking-[-0.01em]'
+export default function SettingsGuideTab({
+  primaryColor,
+  onShowShortcuts,
+}: {
+  primaryColor: string
+  onShowShortcuts?: () => void
+}) {
+  const [activeTitle, setActiveTitle] = useState(GUIDE_SECTIONS[0]?.title ?? '基础使用')
+  const section = GUIDE_SECTIONS.find((item) => item.title === activeTitle) ?? GUIDE_SECTIONS[0]
 
-export default function SettingsGuideTab({ primaryColor }: { primaryColor: string }) {
+  if (!section) return null
+
   return (
-    <div data-testid="settings-guide" className="space-y-6">
-      {GUIDE_SECTIONS.map((section, index) => (
-        <SettingCard key={section.title}>
-          <div className="p-6">
-            <h3 className={sectionTitleClass}>
-              {index === 0 ? (
-                <BookOpen size={20} style={{ color: primaryColor }} />
-              ) : (
-                <Sparkles size={20} style={{ color: primaryColor }} />
-              )}
-              {section.title}
-            </h3>
-            <ul className="space-y-3.5">
-              {section.items.map((item) => (
-                <li key={item.title} className="flex gap-3">
-                  <span
-                    className="mt-[7px] h-1.5 w-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: primaryColor }}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-medium text-zinc-200">{item.title}</p>
-                    <p className="text-[12px] text-zinc-500 leading-relaxed mt-0.5">{item.desc}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </SettingCard>
-      ))}
+    <SettingsPanel>
+      <div data-testid="settings-guide">
+        <SettingsCardHeader icon={BookOpen} title="使用指南" hint="基础使用与特色功能" />
+        <div
+          role="tablist"
+          aria-label="使用指南分类"
+          className={cn(s1SegmentedClass, 'mt-1 w-fit')}
+        >
+          {GUIDE_SECTIONS.map((item) => {
+            const active = item.title === section.title
+            return (
+              <button
+                key={item.title}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTitle(item.title)}
+                className={cn(
+                  s1SegmentButtonClass,
+                  active ? 'font-semibold' : 'text-zinc-400 hover:text-white'
+                )}
+                style={active ? { backgroundColor: primaryColor, color: '#fff' } : undefined}
+              >
+                {item.title}
+              </button>
+            )
+          })}
+        </div>
 
-      <p className="px-1 text-[12px] text-zinc-600">
-        {`完整的键盘快捷键：按 ${MOD_KEY_LABEL} / 打开快捷键帮助。`}
-      </p>
-    </div>
+        <ul className="mt-5 space-y-4">
+          {section.items.map((item) => (
+            <li key={item.title} className="flex gap-3">
+              <span
+                className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: primaryColor }}
+              />
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-zinc-200">{item.title}</p>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-500">{item.desc}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-4 border-t border-white/[0.07] pt-4">
+          <SettingsRows>
+            <SettingsInfoRow title="键盘快捷键">
+              <button
+                type="button"
+                onClick={() => onShowShortcuts?.()}
+                className={s1ButtonSecondaryClass}
+              >
+                <Keyboard size={15} />
+                查看快捷键
+              </button>
+            </SettingsInfoRow>
+          </SettingsRows>
+        </div>
+      </div>
+    </SettingsPanel>
   )
 }

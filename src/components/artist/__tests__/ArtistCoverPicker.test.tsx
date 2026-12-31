@@ -4,16 +4,23 @@ import ArtistCoverPicker from '../ArtistCoverPicker'
 import { buildArtistAlbumCoverRows } from '../../../utils/artistCovers'
 import { useLibraryStore } from '../../../stores/libraryStore'
 import { groupSongsByArtist } from '../../../utils/artists'
+import {
+  clearAlbumCoverPathRegistry,
+  resolveAlbumCoverPath,
+  syncAlbumCoverPaths,
+} from '../../../utils/albumCoverCache'
+import { albumKeyOfSong } from '../../../utils/albums'
 import type { Song } from '../../../types'
 
-const { toastMock } = vi.hoisted(() => ({
+const { toastMock, useSongCoverMock } = vi.hoisted(() => ({
   toastMock: Object.assign(vi.fn(), { success: vi.fn() }),
+  useSongCoverMock: vi.fn((_path: string) => ({ cover: 'cover-b64', isLoading: false })),
 }))
 
 vi.mock('sonner', () => ({ toast: toastMock }))
 
 vi.mock('../../../hooks/useSongCover', () => ({
-  useSongCover: () => ({ cover: 'cover-b64', isLoading: false }),
+  useSongCover: useSongCoverMock,
 }))
 
 vi.mock('../../../hooks/useInView', () => ({
@@ -58,7 +65,24 @@ describe('ArtistCoverPicker', () => {
     setArtistCover.mockResolvedValue(undefined)
     toastMock.mockReset()
     toastMock.success.mockReset()
+    useSongCoverMock.mockClear()
+    clearAlbumCoverPathRegistry()
     useLibraryStore.setState({ artistCovers: {}, setArtistCover })
+  })
+
+  it('缩略图按专辑代表路径请求封面，而不是每首歌各自请求', () => {
+    const representative = { ...SONGS[2], path: '/music/album-rep.mp3' }
+    syncAlbumCoverPaths([representative, ...SONGS])
+    const artist = groupSongsByArtist(SONGS).find((item) => item.name === '周杰伦')!
+    const mjSong = SONGS[2]
+    const expectedPath = resolveAlbumCoverPath(albumKeyOfSong(mjSong), mjSong.path)
+    expect(expectedPath).toBe('/music/album-rep.mp3')
+
+    render(<ArtistCoverPicker artist={artist} onClose={vi.fn()} />)
+
+    const requestedPaths = useSongCoverMock.mock.calls.map((call) => call[0])
+    expect(requestedPaths).toContain(expectedPath)
+    expect(requestedPaths).not.toContain(mjSong.path)
   })
 
   it('同一专辑多首歌只生成一个封面候选项', () => {

@@ -2,12 +2,17 @@ import type { ViewType } from '../types'
 import type { ViewEnterDirection } from '../utils/viewEnterMotion'
 import { createPreloadableView } from './preloadableView'
 import { isViewDetailOpen } from './viewDetailState'
+import type { AlbumsViewProps } from '../views/AlbumsView'
 
 // 顶层视图仍然按需拆 chunk，但通过预加载包装器共享模块快照：
 // 启动预热 / 侧栏预取完成后，首次进入直接同步渲染真实组件，不再触发 React.lazy 首次 suspend。
 // 首屏默认渲染的 LikedView 保持静态引入，避免组件懒加载反而增加首屏开销。
 const localView = createPreloadableView(() => import('../views/LocalView'), 'LocalView')
-const albumsView = createPreloadableView(() => import('../views/AlbumsView'), 'AlbumsView')
+const albumsView = createPreloadableView<AlbumsViewProps>(
+  () => import('../views/AlbumsView'),
+  'AlbumsView'
+)
+const artistsView = createPreloadableView(() => import('../views/ArtistsView'), 'ArtistsView')
 const playlistsView = createPreloadableView(() => import('../views/PlaylistsView'), 'PlaylistsView')
 const hiddenView = createPreloadableView(() => import('../views/HiddenView'), 'HiddenView')
 const historyView = createPreloadableView(() => import('../views/HistoryView'), 'HistoryView')
@@ -18,6 +23,7 @@ const settingsView = createPreloadableView<{ onShowShortcuts?: () => void }>(
 
 export const LocalView = localView.Component
 export const AlbumsView = albumsView.Component
+export const ArtistsView = artistsView.Component
 export const PlaylistsView = playlistsView.Component
 export const HiddenView = hiddenView.Component
 export const HistoryView = historyView.Component
@@ -25,6 +31,7 @@ export const SettingsView = settingsView.Component
 
 export const loadLocalView = localView.preload
 export const loadAlbumsView = albumsView.preload
+export const loadArtistsView = artistsView.preload
 export const loadPlaylistsView = playlistsView.preload
 export const loadHiddenView = hiddenView.preload
 export const loadHistoryView = historyView.preload
@@ -48,6 +55,7 @@ export const VIEW_ENTER_ORDER: ViewType[] = [
   'history',
   'local',
   'albums',
+  'artists',
   'playlists',
   'hidden',
   'settings',
@@ -108,6 +116,7 @@ export function resolveExitEnterDirection(to: ViewType): ViewEnterDirection {
 export const VIEW_LOADERS: Partial<Record<ViewType, () => Promise<unknown>>> = {
   local: loadLocalView,
   albums: loadAlbumsView,
+  artists: loadArtistsView,
   playlists: loadPlaylistsView,
   hidden: loadHiddenView,
   history: loadHistoryView,
@@ -124,6 +133,7 @@ export const IDLE_PRIORITY_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
 export const IDLE_COMMON_PREFETCH_LOADERS: Array<() => Promise<unknown>> = [
   loadLocalView,
   loadAlbumsView,
+  loadArtistsView,
   loadPlaylistsView,
 ]
 

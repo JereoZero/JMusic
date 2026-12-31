@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { renderHook, act, render, screen, fireEvent } from '@testing-library/react'
+import { renderHook, act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { toast } from 'sonner'
 import { useArtistCoverDialogStore } from '../../stores/artistCoverDialogStore'
 import { usePlayQueueStore } from '../../stores/playQueueStore'
@@ -79,7 +79,7 @@ describe('useAlbumsMenus 开合', () => {
     expect(useArtistCoverDialogStore.getState().artist?.key).toBe(ARTIST.key)
   })
 
-  it('专辑 / 歌手加入播放队列与歌单时带来源名称提示', () => {
+  it('专辑 / 歌手加入播放队列与歌单时带来源名称提示', async () => {
     const queueSpy = vi
       .spyOn(usePlayQueueStore.getState(), 'addBatchToQueue')
       .mockImplementation(() => {})
@@ -100,11 +100,13 @@ describe('useAlbumsMenus 开合', () => {
     albumView.unmount()
     act(() => result.current.openAlbumMenu(ALBUM, event))
     const albumView2 = render(<>{result.current.albumContextMenuNode}</>)
-    fireEvent.click(screen.getByRole('menuitem', { name: '加入歌单…' }))
-    expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
-      kind: 'add',
-      paths: ['/music/1.mp3'],
-      sourceLabel: '专辑《叶惠美》',
+    fireEvent.click(screen.getAllByRole('menuitem', { name: '加入歌单…' })[0])
+    await waitFor(() => {
+      expect(usePlaylistDialogStore.getState().dialog).toMatchObject({
+        kind: 'add',
+        paths: ['/music/1.mp3'],
+        sourceLabel: '专辑《叶惠美》',
+      })
     })
     albumView2.unmount()
 

@@ -19,22 +19,28 @@
 
 use serde::Serialize;
 
+#[cfg(not(feature = "aura-beta"))]
 mod batch;
 mod cache;
+#[cfg(not(feature = "aura-beta"))]
 mod gc;
 mod process;
 mod tool;
 
+#[cfg(not(feature = "aura-beta"))]
 pub use batch::run_conversion;
 pub use cache::{
     begin_playback_prefetch, cancel_active_playback_prefetch, is_playback_prefetch_cancelled,
     prepare_playback_path, prepare_playback_path_prefetch,
 };
-#[allow(unused_imports)] // 保持原单文件模块的 crate::converter::* 导出兼容
+#[allow(unused_imports)]
+#[cfg(not(feature = "aura-beta"))]
 pub use tool::{
     collect_unsupported_files, filter_encrypted_paths, get_status, output_folder,
-    output_parent_for, resolve_tool, resolve_tool_from_db, OUTPUT_DIR_NAME,
+    output_parent_for, OUTPUT_DIR_NAME,
 };
+#[allow(unused_imports)] // 保持原单文件模块的 crate::converter::* 导出兼容
+pub use tool::{resolve_tool, resolve_tool_from_db};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -43,6 +49,7 @@ pub enum ConvertKind {
     Unsupported,
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversionSummary {
@@ -56,6 +63,7 @@ pub struct ConversionSummary {
     pub scan_error: Option<String>,
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversionError {
@@ -63,6 +71,7 @@ pub struct ConversionError {
     pub error: String,
 }
 
+#[cfg(not(feature = "aura-beta"))]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConvertProgress {
@@ -87,5 +96,5 @@ pub struct ConverterStatus {
     pub output_folder: String,
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "aura-beta")))]
 mod tests;

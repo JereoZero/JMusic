@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ViewType } from '../types'
+import type { BrowseMode, ViewType } from '../types'
 
 /** 跨视图跳转目标：专辑详情 / 歌手详情 / 歌单详情 / 顶层视图 */
 export type EntityNavTarget =
@@ -7,14 +7,20 @@ export type EntityNavTarget =
   | { type: 'artist'; key: string; locateCurrent?: boolean }
   | { type: 'playlist'; id: string; locateCurrent?: boolean }
   | { type: 'view'; view: ViewType; locateCurrent?: boolean }
-  | { type: 'browse'; mode: 'albums' | 'artists' }
+  | { type: 'browse'; mode: BrowseMode; artistKey?: string }
 
 interface EntityNavState {
-  /** 待处理的跳转请求；被 AlbumsView 消费后清空 */
+  /** 待处理的跳转请求；被目标视图消费后清空 */
   request: EntityNavTarget | null
-  /** 请求跳转到某个专辑 / 歌手详情（由 App 切到专辑视图，AlbumsView 打开详情） */
+  /**
+   * 专辑 / 歌手互相进入详情时的来源视图，仅供目标视图在消费请求时认领：
+   * 认领后详情页返回沿视图历史退回来源详情，而不是直接落到当前网格。
+   */
+  browseDetailOrigin: Record<BrowseMode, BrowseMode | null>
+  /** 请求跳转到某个专辑 / 歌手详情（由 App 切到对应独立视图，目标视图打开详情） */
   navigate: (target: EntityNavTarget) => void
   consume: () => void
+  setBrowseDetailOrigin: (view: BrowseMode, origin: BrowseMode | null) => void
 }
 
 /**
@@ -25,6 +31,11 @@ interface EntityNavState {
  */
 export const useEntityNavStore = create<EntityNavState>((set) => ({
   request: null,
+  browseDetailOrigin: { albums: null, artists: null },
   navigate: (request) => set({ request }),
   consume: () => set({ request: null }),
+  setBrowseDetailOrigin: (view, origin) =>
+    set((state) => ({
+      browseDetailOrigin: { ...state.browseDetailOrigin, [view]: origin },
+    })),
 }))

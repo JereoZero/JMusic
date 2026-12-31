@@ -2,6 +2,59 @@ import type { VersionEntry } from './types'
 
 export const VERSION_HISTORY_V1_15: VersionEntry[] = [
   {
+    version: 'v1.15.8',
+    date: '2026-12-30',
+    changes: [
+      '设置页改版：左侧目录分为通用 / 界面 / 播放，调试与关于与帮助固定在底部且按钮等宽；语言、快捷键等说明改为鼠标悬停提示，文案整体精简；高级维护收进通用页底部，AutoMix 置顶播放页，响度对齐收进播放页「高级」，无缝播放默认开启',
+      '界面与主题：背景主题恢复长条卡片布局；液态玻璃质感标记为 Pre-Alpha，其余四个主题标记为 Beta；AutoMix 标记为 Pre-Alpha',
+      'Pro AutoMix：升级节拍锁调、结构分析与过渡评分，过渡结束自动恢复原速；档位改用时长与频率直白命名；歌词右键菜单新增制作人模式（Beta）开关',
+      '提示外形：标准版 / Pro 右下角提示改为更细长外形，内容与位置不变',
+    ],
+  },
+  {
+    version: 'v1.15.7',
+    date: '2026-12-30',
+    changes: [
+      '歌词一 P4：优化光场版左侧歌曲信息与主控布局，长标题左栏省略并保留顶部完整歌名，长歌词与多歌手信息不再溢出；上一首/下一首恢复旧版双三角样式',
+      '歌词 6：修复专辑封面悬停与播放/暂停缩放冲突，按压时不再缩小，暂停收束与恢复回弹更顺；背景改用预模糊 PNG 与轻噪点层，减轻暗部色带',
+    ],
+  },
+  {
+    version: 'v1.15.6',
+    date: '2026-12-30',
+    changes: [
+      '设置「软件更新」：关于页下方新增独立的软件更新区，醒目标注当前版本，提供「复制给 AI 更新」主按钮与「检查更新」次要入口；检查更新失败时改为可操作提示，不再显示技术错误',
+      '关于页：GitHub 项目地址改为显示网址并提供「复制项目地址」按钮，复制后自行粘贴到浏览器打开',
+    ],
+  },
+  {
+    version: 'v1.15.5',
+    date: '2026-12-30',
+    changes: [
+      '列表与队列：歌曲列表、封面网格删除与队列清空加入退场残影、剩余项重排和空态淡入，移除过程更连贯',
+      '遮罩与浮层：文件拖入导入遮罩加入出入场过渡；歌词字号菜单、队列更多菜单、主题色取色浮层与 Aura 兜底右键菜单统一退场过渡',
+    ],
+  },
+  {
+    version: 'v1.15.4',
+    date: '2026-12-30',
+    changes: [
+      '综合性能：从 v1.12/v1.13 基线到本版本，多数加载与浏览路径约快 1.5～2.5 倍，首屏封面约快 3～7 倍，切页掉帧减少约七成；141 首曲库首次扫描由约 12.2 秒降至 8.2 秒，旧库空缓存首屏由约 10 秒降至 4 秒左右、首次拖动由约 7.5～8.2 秒降至 2.6～2.7 秒。提升主要来自减少重复扫描与探测、封面合并解码与有界并行，内存峰值未上升',
+      '曲库与封面：增量扫描复用目录枚举信息，减少未变文件的重复处理；冷启动与专辑、歌手、歌单页首屏优先预热并等待封面就绪，并行批量读取缩略图，减少封面缺图、低清和加载等待；侧边歌词探测改用目录索引，降低曲库加载开销',
+      'Aura (Beta)：进一步收敛主界面专用后台能力，精简独立包体，macOS 不再携带未使用的原生 Swift 组件；修复 Mini 紧凑窗口下新建歌单浮层底部被裁切的问题',
+      '播放与退出：修复退出应用时音乐末尾可能出现“呲”声或卡碟爆音的问题，退出前平滑淡出当前及待播放音轨并等待缓冲完成',
+    ],
+  },
+  {
+    version: 'v1.15.3',
+    date: '2026-12-30',
+    changes: [
+      '歌词：全屏歌词一 P4 背景改为随封面专辑色衍生的暖色/强调色双色光场，切歌时背景与文字过渡双层交叉淡入同步衔接',
+      '界面动效：加载骨架屏到内容加入短交叉淡入；清空搜索、队列筛选清空、界面缩放与播放模式图标补齐微状态反馈',
+      'Mini：保留 Windows 仅右下角缩放热区，恢复 macOS 原生 Mini 专属悬停遮罩与歌词暗幕质感',
+    ],
+  },
+  {
     version: 'v1.15.2',
     date: '2026-12-29',
     changes: [
@@ -33,6 +86,59 @@ export const VERSION_HISTORY_V1_15: VersionEntry[] = [
 ]
 
 export const VERSION_HISTORY_EN_V1_15: VersionEntry[] = [
+  {
+    version: 'v1.15.8',
+    date: '2026-12-30',
+    changes: [
+      'Settings redesign: the sidebar now splits into General / Interface / Playback, with Debug and About & Help pinned at the bottom and all items sharing the same width; explanations for language, shortcuts and more move to hover tooltips with tighter copy; Advanced maintenance sits at the bottom of General, AutoMix is pinned to the top of Playback, ReplayGain moves under Advanced, and gapless playback is always on',
+      'Interface & themes: background themes return to the long-card layout; Liquid Glass Texture is marked Pre-Alpha while the other four themes are Beta; AutoMix is marked Pre-Alpha',
+      'Pro AutoMix: upgraded beat/key-locked transitions with structure analysis and candidate scoring, restoring original speed when a transition ends; presets now use plain duration and frequency names; a Producer Mode (Beta) switch is added to the lyrics context menu',
+      'Toast shape: standard / Pro bottom-right toasts are slimmer, with the same content and position',
+    ],
+  },
+  {
+    version: 'v1.15.7',
+    date: '2026-12-30',
+    changes: [
+      'Lyrics Style 1 P4: refined the light-field left info and controls layout; long titles truncate in the side column while the top pill keeps the full title, and long lyric lines and multi-artist metadata no longer overflow; previous/next restore the classic double-triangle icon',
+      'Lyrics Style 6: resolved the conflict between album-cover hover and play/pause scaling so pressing no longer shrinks it, with smoother pause settle and resume bounce; the blurred background now uses a pre-blurred PNG with a subtle grain layer to reduce banding in dark areas',
+    ],
+  },
+  {
+    version: 'v1.15.6',
+    date: '2026-12-30',
+    changes: [
+      'Settings "Software update": a dedicated software update card now sits below About, showing the current version, a primary "Copy for AI to update" button and a secondary "Check for updates" action; failed checks show an actionable hint instead of a technical error',
+      'About: the GitHub repository URL is shown with a "Copy repository URL" button so you can paste it into your browser yourself',
+    ],
+  },
+  {
+    version: 'v1.15.5',
+    date: '2026-12-30',
+    changes: [
+      'Lists & queue: removing songs from lists, deleting cover-grid cards and clearing the queue now keep a departing ghost with remaining items shifting into place and an empty-state fade-in, so removals no longer snap',
+      'Overlays: the drag-and-drop import overlay gains enter/exit transitions; the lyrics font menu, queue more menu, theme color picker overlay and Aura fallback context menu share unified exit transitions',
+    ],
+  },
+  {
+    version: 'v1.15.4',
+    date: '2026-12-30',
+    changes: [
+      'Overall performance: from the v1.12/v1.13 baseline to this release, most loading and browsing paths are roughly 1.5–2.5× faster, first-screen covers roughly 3–7× faster, and view-switch dropped frames down by about 70%; on a 141-track library the initial scan drops from about 12.2 s to 8.2 s, and with an existing library and empty cache the first screen drops from about 10 s to around 4 s while first drag drops from about 7.5–8.2 s to 2.6–2.7 s. The gains come from less repeated scanning and lookup, shared cover decoding and bounded parallelism, without raising peak memory',
+      'Library & covers: incremental scans reuse directory enumeration metadata to avoid extra work on unchanged files; cold start and the first screens of albums, artists and playlists prewarm and wait for covers to be ready, reading thumbnails in parallel batches for fewer missing or low-resolution covers and shorter waits; sidecar lyric lookup now uses a directory index to reduce library loading overhead',
+      'Aura (Beta): further trimmed main-window-only backend capabilities for a leaner standalone footprint, with unused native Swift components removed from the macOS bundle; fixed the New Playlist popover being clipped at the bottom in compact Mini windows',
+      'Playback & exit: fixed a click/pop or stutter at the end of music when quitting; active and queued tracks now fade out smoothly with the audio buffer flushed before exit',
+    ],
+  },
+  {
+    version: 'v1.15.3',
+    date: '2026-12-30',
+    changes: [
+      "Lyrics: full-screen Style 1's P4 background now builds a warm/accent two-color light field from album cover colors, with background and text crossfading in sync when switching tracks",
+      'Interface motion: loading skeletons crossfade briefly into content; clear-search, queue-filter clear, UI-scale and play-mode icons gain micro-state feedback',
+      "Mini: keeps the Windows bottom-right-only resize hot zone and restores macOS native Mini's dedicated hover scrim and lyrics shading",
+    ],
+  },
   {
     version: 'v1.15.2',
     date: '2026-12-29',

@@ -302,7 +302,7 @@ function BlurArtLayer({
         className="absolute inset-0"
         style={{
           backgroundImage:
-            buildGradientBackground(accent, baseColor, 'gradient-2') ??
+            buildGradientBackground(accent, baseColor, 'gradient') ??
             `linear-gradient(135deg, ${baseColor}, var(--surface-2))`,
         }}
       />
@@ -365,7 +365,7 @@ function BlurArtLayer({
 }
 
 /**
- * 「Mac 液态玻璃（开发中）」的 CSS 透光背景层：
+ * 「Mac 液态玻璃（Pre-Alpha，仅 Pro）」的 CSS 透光背景层：
  * - macOS 仅在关闭「macOS 原生材质」子开关或原生材质安装失败时作为兜底；
  * - Windows 始终走这一层，以 Win11 风格（柔和透光、模糊专辑色、细颗粒高光）呈现。
  */
@@ -419,11 +419,11 @@ function GlassBackgroundLayer({
 }
 
 /**
- * 主界面内容区背景（7 档主题）：
- * - plane-1 / plane-2：专辑色调纯色底，平面 2 混入少量强调色并整体提亮
- * - gradient-1 / gradient-2：专辑色左上暗 → 右下亮的对角渐变
- * - blur-1 / blur-2：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
- * - liquid-glass：Mac 液态玻璃（macOS 原生材质兜底 / Windows Win11 风格 CSS 透光背景）
+ * 主界面内容区背景：
+ * - plane-1 / plane-2（默认隐藏）：专辑色调纯色底，平面 2 混入少量强调色并整体提亮
+ * - gradient：专辑色左上暗 → 右下亮的对角渐变
+ * - blur：放大 + 模糊当前专辑封面（xlarge），叠深色遮罩保证文字可读
+ * - liquid-glass（仅 Pro）：Mac 液态玻璃（macOS 原生材质兜底 / Windows Win11 风格 CSS 透光背景）
  */
 function MainBackground({ baseColor }: MainBackgroundProps) {
   const mode = useBackgroundStore((s) => s.mode)
