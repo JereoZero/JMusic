@@ -160,6 +160,20 @@ describe('Apple 6/7 号歌词共用控件样式契约', () => {
     )
   })
 
+  it('6 号扫光层为英文下伸笔画预留底部余量，g/j/p/q/y 字脚不被行盒遮罩裁切', async () => {
+    const css = await readProjectFile('src/styles/lyrics/apple-css.css')
+    expect(css).toContain('--apple-sweep-descender: 0.2em;')
+    expect(css).toMatch(
+      /\.lyrics-apple-line-text-sweep \{[\s\S]*?bottom: calc\(-1 \* var\(--apple-sweep-descender\)\);[\s\S]*?padding-bottom: var\(--apple-sweep-descender\);/
+    )
+    expect(css).toMatch(
+      /-webkit-mask-size:\s*calc\(100%\)\s+calc\(var\(--apple-mask-h0, 100%\) \+ var\(--apple-sweep-headroom\) \+ var\(--apple-sweep-descender\)\),\s*100% calc\(var\(--apple-mask-h1, 0px\) \+ var\(--apple-sweep-descender\)\),/
+    )
+    expect(css).toMatch(
+      /mask-size:\s*100%\s+calc\(var\(--apple-mask-h0, 100%\) \+ var\(--apple-sweep-headroom\) \+ var\(--apple-sweep-descender\)\),\s*100% calc\(var\(--apple-mask-h1, 0px\) \+ var\(--apple-sweep-descender\)\),/
+    )
+  })
+
   it('功能文案同步：样式 6 双版可用，样式 7 仍为 Pro 专属', async () => {
     const prompts = await readProjectFile('src/config/libraryPrompts.ts')
     expect(prompts).toContain('Apple 原生歌词样式 7')

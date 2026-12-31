@@ -1075,15 +1075,17 @@
 }
 
 .lyrics-apple-line-text-sweep {
-  /* 遮罩会按 mask 绘制区域硬裁切：给扫光层顶部留出与字形抬升/光晕同量级的余量，
-     避免被拉伸的字顶或光晕在行盒顶部被切成一条硬边（背景板框）。 */
+  /* 遮罩会按 mask 绘制区域硬裁切：顶部给字形抬升/光晕留余量，底部给英文 g/j/p/q/y
+     等下伸笔画留余量，避免字顶或字脚在行盒边缘被切成一条硬边。 */
   --apple-sweep-headroom: 0.4em;
+  --apple-sweep-descender: 0.2em;
   position: absolute;
   top: calc(-1 * var(--apple-sweep-headroom));
   right: 0;
-  bottom: 0;
+  bottom: calc(-1 * var(--apple-sweep-descender));
   left: 0;
   padding-top: var(--apple-sweep-headroom);
+  padding-bottom: var(--apple-sweep-descender);
   color: #fff;
   pointer-events: none;
   /* 扫光角度与羽化宽度：默认 90° 直扫 / 0.44em；样式 6 定稿覆盖为 114° 斜扫 / 0.34em */
@@ -1142,10 +1144,11 @@
       transparent calc(var(--apple-sweep-3, -4.5%) + var(--apple-mask-feather))
     );
   -webkit-mask-size:
-    calc(100%) calc(var(--apple-mask-h0, 100%) + var(--apple-sweep-headroom)),
-    100% var(--apple-mask-h1, 0px),
-    100% var(--apple-mask-h2, 0px),
-    100% var(--apple-mask-h3, 0px);
+    calc(100%)
+      calc(var(--apple-mask-h0, 100%) + var(--apple-sweep-headroom) + var(--apple-sweep-descender)),
+    100% calc(var(--apple-mask-h1, 0px) + var(--apple-sweep-descender)),
+    100% calc(var(--apple-mask-h2, 0px) + var(--apple-sweep-descender)),
+    100% calc(var(--apple-mask-h3, 0px) + var(--apple-sweep-descender));
   -webkit-mask-position:
     0 0,
     0 calc(var(--apple-mask-y1, 0px) + var(--apple-sweep-headroom)),
@@ -1203,10 +1206,11 @@
       transparent calc(var(--apple-sweep-3, -4.5%) + var(--apple-mask-feather))
     );
   mask-size:
-    100% calc(var(--apple-mask-h0, 100%) + var(--apple-sweep-headroom)),
-    100% var(--apple-mask-h1, 0px),
-    100% var(--apple-mask-h2, 0px),
-    100% var(--apple-mask-h3, 0px);
+    100%
+      calc(var(--apple-mask-h0, 100%) + var(--apple-sweep-headroom) + var(--apple-sweep-descender)),
+    100% calc(var(--apple-mask-h1, 0px) + var(--apple-sweep-descender)),
+    100% calc(var(--apple-mask-h2, 0px) + var(--apple-sweep-descender)),
+    100% calc(var(--apple-mask-h3, 0px) + var(--apple-sweep-descender));
   mask-position:
     0 0,
     0 calc(var(--apple-mask-y1, 0px) + var(--apple-sweep-headroom)),
