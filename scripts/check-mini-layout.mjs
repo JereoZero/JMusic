@@ -22,6 +22,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -47,6 +48,7 @@ const POPUP_EDGE = 8
 const POPUP_SHADOW_PAD = 24
 const DEFAULT_REGULAR_SIDE = 320
 const TOLERANCE = 1
+const SUPPORTED_EDITIONS = ['standard', 'pro', 'aura']
 
 const SAMPLE_SONGS = Array.from({ length: 12 }, (_, i) => {
   const n = i + 1
@@ -85,8 +87,9 @@ const WORK_AREA = {
 
 function usage() {
   return (
-    'usage: node scripts/check-mini-layout.mjs [--dist <dir>] [--chrome <path>] [--timeout-ms <ms>] ' +
-    '[--viewport <side>x<side>] [--screenshot <png-prefix|dir>] [--json-out <json>] [--quiet]\n' +
+    'usage: node scripts/check-mini-layout.mjs [--edition standard|pro|aura] [--dist <dir>] [--chrome <path>] ' +
+    '[--timeout-ms <ms>] [--viewport <side>x<side>] [--screenshot <png-prefix|dir>] [--json-out <json>] [--quiet]\n' +
+    '  --edition 版本选择，默认 standard；须传入该版本实际构建的 dist（脚本会做编译特征校验）\n' +
     '  --viewport 为常规尺寸对照边长（正方形，240-800，默认 320x320）\n' +
     '  --screenshot 传入目录路径时保存为 <dir>/mini-<场景>.png；传入 .png 时保存为 <前缀>-<场景>.png'
   )
@@ -94,6 +97,7 @@ function usage() {
 
 function parseArgs(argv) {
   const args = {
+    edition: 'standard',
     dist: path.join(REPO_ROOT, 'dist'),
     chrome: '',
     timeoutMs: 20000,
@@ -104,7 +108,14 @@ function parseArgs(argv) {
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--dist') args.dist = path.resolve(argv[++i] || '')
+    if (a === '--edition') {
+      const raw = String(argv[++i] || '').trim().toLowerCase()
+      if (!SUPPORTED_EDITIONS.includes(raw)) {
+        console.error('--edition 只支持 standard|pro|aura')
+        process.exit(2)
+      }
+      args.edition = raw
+    } else if (a === '--dist') args.dist = path.resolve(argv[++i] || '')
     else if (a === '--chrome') args.chrome = argv[++i] || ''
     else if (a === '--timeout-ms') args.timeoutMs = Number(argv[++i]) || 0
     else if (a === '--viewport') {
@@ -137,6 +148,75 @@ function parseArgs(argv) {
     process.exit(2)
   }
   return args
+}
+
+/**
+ * 校验传入 dist 是否确实是对应版本的构建产物，避免用标准版 dist 冒充 Pro/Aura。
+ * Pro 版设置调试页独有 data-pro-format-switches；Aura 版独立入口/弹窗独有
+ * data-aura-view 与 AuraMiniPopupView；标准版构建两者都不含。
+ */
+export function verifyEditionDist(distDir, edition) {
+  const assetsDir = path.join(distDir, 'assets')
+  if (!existsSync(assetsDir)) {
+    return `dist 缺少 assets 目录：${assetsDir}`
+  }
+  const bundleText = readdirSync(assetsDir)
+    .filter((name) => name.endsWith('.js'))
+    .map((name) => readFileSync(path.join(assetsDir, name), 'utf8'))
+    .join('\n')
+  const hasProMarker = bundleText.includes('data-pro-format-switches')
+  const hasAuraMarker =
+    bundleText.includes('data-aura-view') && bundleText.includes('AuraMiniPopupView')
+  if (edition === 'pro' && !hasProMarker) {
+    return '传入的 dist 缺少 Pro 版编译特征（data-pro-format-switches），不能用标准版/Aura 构建冒充 Pro'
+  }
+  if (edition === 'aura' && !hasAuraMarker) {
+    return '传入的 dist 缺少 Aura 编译特征（data-aura-view / AuraMiniPopupView），不能用标准版/Pro 构建冒充 Aura'
+  }
+  if (edition === 'standard' && (hasProMarker || hasAuraMarker)) {
+    return '传入的 dist 带有 Pro/Aura 编译特征，不是标准版构建；请使用 --edition 指定对应版本或改用标准版 dist'
+  }
+  return null
+}
+
+/**
+ * Aura 启动直达 Mini 时不会走主界面的 restoreLastSong 队列兜底；空 profile 下只有
+ * 后端 last_played 歌曲被恢复，播放队列为空，列表布局没有数据可测。这里在页面脚本
+ * 执行前向 localStorage 写入与真实持久化格式一致的 12 首队列快照（固定 fixture 状态，
+ * 不调用应用 store、不修改 DOM、不触发音频解码），让 Aura 覆盖与标准版/Pro 对等的
+ * 「已有播放队列」列表布局；空白 profile 的启动行为另由反馈记录。
+ */
+function buildAuraQueueSeedSource() {
+  const session = {
+    version: 1,
+    currentIndex: 0,
+    lastSongPath: SAMPLE_SONGS[0].path,
+    queueSource: 'local',
+    queueSourceKey: null,
+    lastSong: SAMPLE_SONGS[0],
+  }
+  const queueEntries = SAMPLE_SONGS.map((_, index) => [`probe-queue-${index + 1}`, index])
+  const structure = {
+    version: 2,
+    songs: SAMPLE_SONGS.map((song) => [
+      song.path,
+      song.id,
+      song.title,
+      song.artist,
+      song.album,
+      song.duration,
+    ]),
+    queue: queueEntries,
+    original: queueEntries,
+  }
+  return `(() => {
+    try {
+      localStorage.setItem('play-queue-session', ${JSON.stringify(JSON.stringify(session))});
+      localStorage.setItem('play-queue-structure', ${JSON.stringify(JSON.stringify(structure))});
+    } catch (error) {
+      console.error('[probe] Aura 队列 fixture 注入失败', error);
+    }
+  })();`
 }
 
 /**
@@ -956,28 +1036,48 @@ function checkPopupFrameAndPanel(snapshot, label) {
   return { failures }
 }
 
-export function evaluatePopupMenu(snapshot, windowCalls, workArea) {
+function normalizeMenuLabel(text) {
+  return String(text || '')
+    .replace(/\s+/g, ' ')
+    .replace(/(?:\.{3}|…)+\s*$/, '')
+    .trim()
+}
+
+function assertExpectedMenuItems(items, expectedItems, label, failures) {
+  if (!expectedItems || expectedItems.length === 0) return
+  const names = new Set((items || []).map((item) => normalizeMenuLabel(item.text)))
+  for (const expected of expectedItems) {
+    const normalized = normalizeMenuLabel(expected)
+    if (!names.has(normalized)) {
+      failures.push(`${label}缺少预期菜单项：${expected}（实际：${JSON.stringify([...names])}）`)
+    }
+  }
+}
+
+export function evaluatePopupMenu(snapshot, windowCalls, workArea, options = {}) {
+  const label = options.label || '右键主菜单'
   const failures = []
-  if (!snapshot) return { ok: false, failures: ['未取得右键主菜单布局快照'] }
-  failures.push(...checkPopupFrameAndPanel(snapshot, '右键主菜单').failures)
+  if (!snapshot) return { ok: false, failures: [`未取得${label}布局快照`] }
+  failures.push(...checkPopupFrameAndPanel(snapshot, label).failures)
   failures.push(...evaluatePopupPlacement(windowCalls, workArea, snapshot.frame).failures)
-  if (!snapshot.menu) failures.push('缺少右键主菜单 [role="menu"]')
+  if (!snapshot.menu) failures.push(`缺少${label} [role="menu"]`)
   if (!snapshot.items || snapshot.items.length === 0) {
-    failures.push('右键主菜单没有任何 [role="menuitem"]')
+    failures.push(`${label}没有任何 [role="menuitem"]`)
   } else {
     if (snapshot.items.length < 4) {
-      failures.push(`右键主菜单项过少：${snapshot.items.length} 项（至少应有显示歌词/播放列表/加入歌单/返回主界面）`)
+      failures.push(`${label}项过少：${snapshot.items.length} 项（至少应有显示歌词/播放列表/加入歌单/返回主界面）`)
     }
     const panelRect = snapshot.panel?.rect
     for (const [index, item] of snapshot.items.entries()) {
       if (!item.visible || !isPositiveRect(item.rect)) {
-        failures.push(`右键主菜单第 ${index + 1} 项不可见/无尺寸：${JSON.stringify(item.text)} ${fmtRect(item.rect)}`)
+        failures.push(`${label}第 ${index + 1} 项不可见/无尺寸：${JSON.stringify(item.text)} ${fmtRect(item.rect)}`)
         continue
       }
       if (panelRect && !isRectInside(item.rect, panelRect)) {
-        failures.push(`右键主菜单第 ${index + 1} 项越出/裁切于面板：${JSON.stringify(item.text)} ${fmtRect(item.rect)}，面板 ${fmtRect(panelRect)}`)
+        failures.push(`${label}第 ${index + 1} 项越出/裁切于面板：${JSON.stringify(item.text)} ${fmtRect(item.rect)}，面板 ${fmtRect(panelRect)}`)
       }
     }
+    assertExpectedMenuItems(snapshot.items, options.expectedItems, label, failures)
   }
   return { ok: failures.length === 0, failures }
 }
@@ -1022,6 +1122,165 @@ export function evaluatePopupPlaylist(snapshot, windowCalls, workArea) {
   const footerLabels = ['新建歌单', '取消']
   for (const label of footerLabels) {
     if (!buttons.some((b) => b.text.includes(label))) failures.push(`二级歌单面板缺少底部操作按钮：${label}`)
+  }
+  return { ok: failures.length === 0, failures }
+}
+
+/**
+ * Aura 弹窗：主菜单与二级菜单是两个并列的 .mini-popup-panel（标准版 / Pro 是用
+ * 一个面板在菜单与歌单 dialog 之间切换）。这里按面板数组检查每块面板的越界、
+ * 滚动溢出与行项裁切。
+ */
+async function inspectAuraPopup(cdp, sessionId) {
+  return evaluate(
+    cdp,
+    sessionId,
+    `(() => {
+      const round = (n) => Math.round(n * 10) / 10;
+      const rect = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: round(r.x), y: round(r.y), width: round(r.width), height: round(r.height), right: round(r.right), bottom: round(r.bottom) };
+      };
+      const overflow = (el) => {
+        if (!el) return null;
+        return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+      };
+      const visible = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05;
+      };
+      const frame = document.querySelector('.mini-popup-frame');
+      const panels = [...document.querySelectorAll('.mini-popup-panel')].map((panel, index) => {
+        const menus = [...panel.querySelectorAll('[role="menu"]')].map((el) => ({
+          aria: el.getAttribute('aria-label'),
+          rect: rect(el),
+        }));
+        const items = [...panel.querySelectorAll('[role="menuitem"]')].map((el) => ({
+          text: (el.innerText || '').replace(/\\s+/g, ' ').trim(),
+          aria: el.getAttribute('aria-label'),
+          disabled: el.getAttribute('aria-disabled') === 'true' || el.disabled === true,
+          rect: rect(el),
+          visible: visible(el),
+          overflow: overflow(el),
+        }));
+        return {
+          index,
+          rect: rect(panel),
+          overflow: overflow(panel),
+          menus,
+          items,
+          text: (panel.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 260),
+        };
+      });
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        frame: rect(frame),
+        frameOverflow: overflow(frame),
+        panels,
+        text: (frame?.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 300),
+      };
+    })()`
+  )
+}
+
+function checkAuraPopupPanels(snapshot, label) {
+  const failures = []
+  if (!snapshot) return { failures: [`未取得${label}布局快照`] }
+  const vw = snapshot.viewport.width
+  const vh = snapshot.viewport.height
+  const viewportRect = { x: 0, y: 0, right: vw, bottom: vh, width: vw, height: vh }
+  if (!snapshot.frame) {
+    failures.push(`${label}缺少 .mini-popup-frame`)
+  } else {
+    if (snapshot.frame.x < -TOLERANCE || snapshot.frame.y < -TOLERANCE ||
+        snapshot.frame.right > vw + TOLERANCE || snapshot.frame.bottom > vh + TOLERANCE) {
+      failures.push(`${label}透明窗口 frame 越出视口：${fmtRect(snapshot.frame)}，视口 ${vw}x${vh}`)
+    }
+    if (Math.abs(snapshot.frame.width - vw) > TOLERANCE || Math.abs(snapshot.frame.height - vh) > TOLERANCE) {
+      failures.push(`${label}frame 未铺满同步后的弹窗视口：${fmtRect(snapshot.frame)}，视口 ${vw}x${vh}`)
+    }
+  }
+  const panels = snapshot.panels || []
+  if (!panels.length) failures.push(`${label}缺少 .mini-popup-panel`)
+  for (const panel of panels) {
+    const panelName = `${label}第 ${panel.index + 1} 块面板`
+    if (!isPositiveRect(panel.rect)) {
+      failures.push(`${panelName}无可见尺寸：${fmtRect(panel.rect)}`)
+      continue
+    }
+    if (!isRectInside(panel.rect, viewportRect)) {
+      failures.push(`${panelName}越出视口：${fmtRect(panel.rect)}，视口 ${vw}x${vh}`)
+    }
+    if (panel.overflow) {
+      const { scrollWidth, clientWidth, scrollHeight, clientHeight } = panel.overflow
+      if (scrollWidth > clientWidth + TOLERANCE) {
+        failures.push(`${panelName}横向溢出：scrollWidth=${scrollWidth} > clientWidth=${clientWidth}`)
+      }
+      if (scrollHeight > clientHeight + TOLERANCE) {
+        failures.push(`${panelName}纵向溢出（内容被滚动裁切）：scrollHeight=${scrollHeight} > clientHeight=${clientHeight}`)
+      }
+    }
+    for (const [index, item] of (panel.items || []).entries()) {
+      if (!item.visible || !isPositiveRect(item.rect)) {
+        failures.push(`${panelName}第 ${index + 1} 项不可见/无尺寸：${JSON.stringify(item.text)} ${fmtRect(item.rect)}`)
+        continue
+      }
+      if (!isRectInside(item.rect, panel.rect)) {
+        failures.push(`${panelName}第 ${index + 1} 项越出/裁切于面板：${JSON.stringify(item.text)} ${fmtRect(item.rect)}，面板 ${fmtRect(panel.rect)}`)
+      }
+      if (!isRectInside(item.rect, viewportRect)) {
+        failures.push(`${panelName}第 ${index + 1} 项越出视口：${JSON.stringify(item.text)} ${fmtRect(item.rect)}，视口 ${vw}x${vh}`)
+      }
+    }
+  }
+  return { failures }
+}
+
+export function evaluateAuraPopupMenu(snapshot, windowCalls, workArea, options = {}) {
+  const label = options.label || 'Aura 右键主菜单'
+  const failures = []
+  if (!snapshot) return { ok: false, failures: [`未取得${label}布局快照`] }
+  const panels = snapshot.panels || []
+  if (panels.length !== 1) {
+    failures.push(`${label}应只渲染 1 块主面板，实际 ${panels.length} 块`)
+  }
+  failures.push(...checkAuraPopupPanels(snapshot, label).failures)
+  failures.push(...evaluatePopupPlacement(windowCalls, workArea, snapshot.frame).failures)
+  const main = panels[0]
+  if (main) {
+    if (!main.menus?.some((menu) => menu.aria === 'mini 播放器操作')) {
+      failures.push(`${label}缺少 aria-label="mini 播放器操作" 的主菜单 [role="menu"]`)
+    }
+    assertExpectedMenuItems(main.items, options.expectedItems, label, failures)
+  }
+  return { ok: failures.length === 0, failures }
+}
+
+export function evaluateAuraPopupSubmenu(snapshot, windowCalls, workArea, options = {}) {
+  const label = options.label || 'Aura 右键二级面板'
+  const failures = []
+  if (!snapshot) return { ok: false, failures: [`未取得${label}布局快照`] }
+  const panels = snapshot.panels || []
+  if (panels.length !== 2) {
+    failures.push(`${label}应有主面板 + 二级面板共 2 块，实际 ${panels.length} 块`)
+  }
+  failures.push(...checkAuraPopupPanels(snapshot, label).failures)
+  failures.push(...evaluatePopupPlacement(windowCalls, workArea, snapshot.frame).failures)
+  const [main, submenu] = panels
+  if (main) {
+    if (!main.menus?.some((menu) => menu.aria === 'mini 播放器操作')) {
+      failures.push(`${label}缺少 aria-label="mini 播放器操作" 的主菜单 [role="menu"]`)
+    }
+    assertExpectedMenuItems(main.items, options.expectedMainItems, `${label}主菜单`, failures)
+  }
+  if (submenu) {
+    if (!submenu.menus?.some((menu) => menu.aria === options.submenuAria)) {
+      failures.push(`${label}缺少 aria-label="${options.submenuAria}" 的二级菜单 [role="menu"]`)
+    }
+    assertExpectedMenuItems(submenu.items, options.expectedSubmenuItems, `${label}二级菜单`, failures)
   }
   return { ok: failures.length === 0, failures }
 }
@@ -1079,7 +1338,8 @@ async function attachPage(cdp, stubSource, url, initialViewport, timeoutMs) {
   return { targetId, sessionId }
 }
 
-async function runProbe({ distDir, chromePath, timeoutMs, regularSide, screenshotArg, log }) {
+async function runProbe({ edition, distDir, chromePath, timeoutMs, regularSide, screenshotArg, log }) {
+  const isAura = edition === 'aura'
   const tmpRoot = mkdtempSync(path.join(tmpdir(), 'jlocal-mini-layout-'))
   const profileDir = path.join(tmpRoot, 'chrome-profile')
   mkdirSync(profileDir, { recursive: true })
@@ -1118,52 +1378,79 @@ async function runProbe({ distDir, chromePath, timeoutMs, regularSide, screensho
     chrome = launched.chrome
     cdp = launched.cdp
     const stubSource = buildMiniStubSource()
-
-    const main = await attachPage(cdp, stubSource, baseUrl, { width: 240, height: 240 }, timeoutMs)
-    mainSession = main.sessionId
-
-    const shellReady = await waitForCondition(
-      cdp,
-      mainSession,
-      `!!document.querySelector('.sidebar-shell') && !!document.querySelector('button[aria-label="进入 mini 模式"]')`,
-      timeoutMs
-    )
-    if (!shellReady) {
-      addScenario('enter-mini', '进入 Windows Mini（240×240）', false, [
-        '主界面启动后未在超时时间内找到 .sidebar-shell / 进入 mini 模式按钮',
-      ])
-      mainExceptions = collectExceptions(cdp, mainSession)
-      return {
-        ok: false,
-        failures: scenarios.flatMap((s) => s.failures),
-        scenarios,
-        screenshots,
-        exceptions: { main: mainExceptions, popup: popupExceptions },
-      }
+    const mainStubSource = isAura ? `${stubSource}\n${buildAuraQueueSeedSource()}` : stubSource
+    if (isAura) {
+      log('ℹ️ Aura 队列夹具：localStorage 注入 12 首持久化播放队列快照（不调用 store / 不改 DOM / 不触发音频）')
     }
 
-    await evaluate(
-      cdp,
-      mainSession,
-      `(() => { const b = document.querySelector('button[aria-label="进入 mini 模式"]'); if (b) b.click(); return !!b })()`
-    )
-    const entered = await waitForCondition(
-      cdp,
-      mainSession,
-      `!!document.querySelector('[data-mini-player-root]') && document.documentElement.classList.contains('mini-mode')`,
-      timeoutMs
-    )
-    if (!entered) {
-      addScenario('enter-mini', '进入 Windows Mini（240×240）', false, [
-        '点击主界面「进入 mini 模式」后超时未出现 [data-mini-player-root] / html.mini-mode',
-      ])
-      mainExceptions = collectExceptions(cdp, mainSession)
-      return {
-        ok: false,
-        failures: scenarios.flatMap((s) => s.failures),
-        scenarios,
-        screenshots,
-        exceptions: { main: mainExceptions, popup: popupExceptions },
+    const main = await attachPage(cdp, mainStubSource, baseUrl, { width: 240, height: 240 }, timeoutMs)
+    mainSession = main.sessionId
+
+    if (isAura) {
+      // Aura 是纯听歌端：启动后直接是 Mini，不经过主界面侧栏，也没有「进入 mini 模式」按钮
+      const auraMiniReady = await waitForCondition(
+        cdp,
+        mainSession,
+        `!!document.querySelector('[data-aura-view="mini"] [data-mini-player-root]') && document.documentElement.classList.contains('mini-mode') && !document.querySelector('.sidebar-shell')`,
+        timeoutMs
+      )
+      if (!auraMiniReady) {
+        addScenario('enter-mini', 'Aura 启动直接进入 Windows Mini（240×240）', false, [
+          'Aura 启动后未在超时时间内出现 [data-aura-view="mini"] [data-mini-player-root] / html.mini-mode（或错误地出现主界面侧栏）',
+        ])
+        mainExceptions = collectExceptions(cdp, mainSession)
+        return {
+          ok: false,
+          failures: scenarios.flatMap((s) => s.failures),
+          scenarios,
+          screenshots,
+          exceptions: { main: mainExceptions, popup: popupExceptions },
+        }
+      }
+    } else {
+      const shellReady = await waitForCondition(
+        cdp,
+        mainSession,
+        `!!document.querySelector('.sidebar-shell') && !!document.querySelector('button[aria-label="进入 mini 模式"]')`,
+        timeoutMs
+      )
+      if (!shellReady) {
+        addScenario('enter-mini', `${edition} 进入 Windows Mini（240×240）`, false, [
+          `${edition} 主界面启动后未在超时时间内找到 .sidebar-shell / 进入 mini 模式按钮`,
+        ])
+        mainExceptions = collectExceptions(cdp, mainSession)
+        return {
+          ok: false,
+          failures: scenarios.flatMap((s) => s.failures),
+          scenarios,
+          screenshots,
+          exceptions: { main: mainExceptions, popup: popupExceptions },
+        }
+      }
+
+      await evaluate(
+        cdp,
+        mainSession,
+        `(() => { const b = document.querySelector('button[aria-label="进入 mini 模式"]'); if (b) b.click(); return !!b })()`
+      )
+      const entered = await waitForCondition(
+        cdp,
+        mainSession,
+        `!!document.querySelector('[data-mini-player-root]') && document.documentElement.classList.contains('mini-mode')`,
+        timeoutMs
+      )
+      if (!entered) {
+        addScenario('enter-mini', `${edition} 进入 Windows Mini（240×240）`, false, [
+          `点击主界面「进入 mini 模式」后超时未出现 [data-mini-player-root] / html.mini-mode`,
+        ])
+        mainExceptions = collectExceptions(cdp, mainSession)
+        return {
+          ok: false,
+          failures: scenarios.flatMap((s) => s.failures),
+          scenarios,
+          screenshots,
+          exceptions: { main: mainExceptions, popup: popupExceptions },
+        }
       }
     }
     await sleep(650)
@@ -1220,6 +1507,14 @@ async function runProbe({ distDir, chromePath, timeoutMs, regularSide, screensho
     await hoverMini(cdp, mainSession, 120, 120)
     await sleep(200)
     {
+      const editionLabel = edition === 'standard' ? '' : `${edition === 'pro' ? 'Pro' : 'Aura'} `
+      const mainMenuTitle = `${editionLabel}右键主菜单（240×240 屏幕右下角）`
+      const submenuScenarioId = isAura ? 'popup-add-playlist' : 'popup-playlist-panel'
+      const submenuTitle = isAura
+        ? 'Aura 右键「加入歌单」二级面板（240×240 屏幕右下角）'
+        : `${editionLabel}右键二级歌单面板（240×240 屏幕右下角）`
+      const standardMenuItems = ['显示歌词', '显示播放列表', '加入歌单', '最小化', '返回主界面']
+      const auraMenuItems = ['显示小窗歌词', '显示播放列表', '切换歌单', '加入歌单', '设置']
       const beforeEvents = await readEmittedEvents(cdp, mainSession)
       const beforeUpdateCount = beforeEvents.filter((e) => e.event === 'mini-popup-update').length
       await rightClick(cdp, mainSession, 232, 232)
@@ -1235,11 +1530,11 @@ async function runProbe({ distDir, chromePath, timeoutMs, regularSide, screensho
       payload = updates.length ? updates[updates.length - 1].payload : null
       popupWorkArea = payload?.workArea || null
       if (!emitted || !payload) {
-        addScenario('popup-main-menu', '右键主菜单（240×240 屏幕右下角）', false, [
-          '在 240×240 Mini 上右键后超时未捕获 mini-popup-update 事件（右键弹窗未完成 show）',
+        addScenario('popup-main-menu', mainMenuTitle, false, [
+          `在 240×240 Mini 上右键后超时未捕获 mini-popup-update 事件（${edition} 右键弹窗未完成 show）`,
         ])
-        addScenario('popup-playlist-panel', '右键二级歌单面板（240×240 屏幕右下角）', false, [
-          '因右键主菜单未打开，无法继续检查二级歌单面板',
+        addScenario(submenuScenarioId, submenuTitle, false, [
+          '因右键主菜单未打开，无法继续检查二级面板',
         ])
       } else {
         // 打开真实弹窗页面 ?miniPopup=1，把主窗口发出的真实 payload 交给它渲染
@@ -1266,19 +1561,33 @@ async function runProbe({ distDir, chromePath, timeoutMs, regularSide, screensho
           timeoutMs
         )
         if (!handledUpdate || !menuShown) {
-          addScenario('popup-main-menu', '右键主菜单（240×240 屏幕右下角）', false, [
+          addScenario('popup-main-menu', mainMenuTitle, false, [
             `弹窗页面未渲染主菜单（mini-popup-update 监听命中数=${handledUpdate}）`,
           ])
-          addScenario('popup-playlist-panel', '右键二级歌单面板（240×240 屏幕右下角）', false, [
-            '因弹窗主菜单未渲染，无法继续检查二级歌单面板',
+          addScenario(submenuScenarioId, submenuTitle, false, [
+            '因弹窗主菜单未渲染，无法继续检查二级面板',
           ])
         } else {
           await syncViewportUntilStable(cdp, popupSession, 'mini-popup')
           const menuCalls = await readWindowCalls(cdp, popupSession)
-          const menuSnapshot = await inspectPopup(cdp, popupSession)
-          const menuFailures = evaluatePopupMenu(menuSnapshot, menuCalls, popupWorkArea).failures
+          const menuSnapshot = isAura
+            ? await inspectAuraPopup(cdp, popupSession)
+            : await inspectPopup(cdp, popupSession)
+          const menuFailures = isAura
+            ? evaluateAuraPopupMenu(menuSnapshot, menuCalls, popupWorkArea, {
+                label: 'Aura 右键主菜单',
+                expectedItems: auraMenuItems,
+              }).failures
+            : evaluatePopupMenu(
+                menuSnapshot,
+                menuCalls,
+                popupWorkArea,
+                edition === 'pro'
+                  ? { label: 'Pro 右键主菜单', expectedItems: standardMenuItems }
+                  : {}
+              ).failures
           const menuShot = await screenshotScenario(popupSession, 'popup-main-menu')
-          addScenario('popup-main-menu', '右键主菜单（240×240 屏幕右下角）', menuFailures.length === 0, menuFailures, {
+          addScenario('popup-main-menu', mainMenuTitle, menuFailures.length === 0, menuFailures, {
             viewport: menuSnapshot?.viewport,
             anchor: { x: payload.anchorX, y: payload.anchorY },
             workArea: popupWorkArea,
@@ -1287,7 +1596,7 @@ async function runProbe({ distDir, chromePath, timeoutMs, regularSide, screensho
             snapshot: menuSnapshot,
           })
 
-          // 点击「加入歌单…」进入二级歌单面板
+          // 点击「加入歌单」进入二级面板（标准版/Pro 为单面板内 dialog，Aura 为并列的二级面板）
           await evaluate(
             cdp,
             popupSession,
@@ -1301,33 +1610,44 @@ async function runProbe({ distDir, chromePath, timeoutMs, regularSide, screensho
           const dialogShown = await waitForCondition(
             cdp,
             popupSession,
-            `!!document.querySelector('.mini-popup-panel [role="dialog"]')`,
+            isAura
+              ? `document.querySelectorAll('.mini-popup-panel').length >= 2 && !!document.querySelector('.mini-popup-panel [role="menu"][aria-label="加入歌单"]')`
+              : `!!document.querySelector('.mini-popup-panel [role="dialog"]')`,
             timeoutMs
           )
           if (!dialogShown) {
-            addScenario('popup-playlist-panel', '右键二级歌单面板（240×240 屏幕右下角）', false, [
-              '点击「加入歌单…」后未出现 [role="dialog"] 二级歌单面板',
+            addScenario(submenuScenarioId, submenuTitle, false, [
+              isAura
+                ? '点击「加入歌单」后未出现第二块 .mini-popup-panel / aria-label="加入歌单" 的二级菜单'
+                : '点击「加入歌单…」后未出现 [role="dialog"] 二级歌单面板',
             ])
           } else {
             await syncViewportUntilStable(cdp, popupSession, 'mini-popup')
             const playlistCalls = await readWindowCalls(cdp, popupSession)
-            const playlistSnapshot = await inspectPopup(cdp, popupSession)
-            const playlistFailures = evaluatePopupPlaylist(playlistSnapshot, playlistCalls, popupWorkArea).failures
-            const playlistShot = await screenshotScenario(popupSession, 'popup-playlist-panel')
-            addScenario(
-              'popup-playlist-panel',
-              '右键二级歌单面板（240×240 屏幕右下角）',
-              playlistFailures.length === 0,
-              playlistFailures,
-              {
-                viewport: playlistSnapshot?.viewport,
-                anchor: { x: payload.anchorX, y: payload.anchorY },
-                workArea: popupWorkArea,
-                windowCalls: playlistCalls,
-                screenshot: playlistShot || null,
-                snapshot: playlistSnapshot,
-              }
-            )
+            const playlistSnapshot = isAura
+              ? await inspectAuraPopup(cdp, popupSession)
+              : await inspectPopup(cdp, popupSession)
+            const playlistFailures = isAura
+              ? evaluateAuraPopupSubmenu(playlistSnapshot, playlistCalls, popupWorkArea, {
+                  label: 'Aura 右键「加入歌单」二级面板',
+                  submenuAria: '加入歌单',
+                  expectedMainItems: auraMenuItems,
+                  expectedSubmenuItems: [
+                    '我喜欢',
+                    ...SAMPLE_PLAYLISTS.map((playlist) => playlist.name),
+                    '新建歌单',
+                  ],
+                }).failures
+              : evaluatePopupPlaylist(playlistSnapshot, playlistCalls, popupWorkArea).failures
+            const playlistShot = await screenshotScenario(popupSession, submenuScenarioId)
+            addScenario(submenuScenarioId, submenuTitle, playlistFailures.length === 0, playlistFailures, {
+              viewport: playlistSnapshot?.viewport,
+              anchor: { x: payload.anchorX, y: payload.anchorY },
+              workArea: popupWorkArea,
+              windowCalls: playlistCalls,
+              screenshot: playlistShot || null,
+              snapshot: playlistSnapshot,
+            })
           }
         }
         popupExceptions = collectExceptions(cdp, popupSession)
@@ -1505,6 +1825,11 @@ async function main() {
     console.error(`❌ 未找到生产构建 ${indexPath}；请先执行 npm run build`)
     process.exit(2)
   }
+  const editionError = verifyEditionDist(args.dist, args.edition)
+  if (editionError) {
+    console.error(`❌ 版本校验失败：${editionError}`)
+    process.exit(2)
+  }
 
   const started = Date.now()
   const lines = []
@@ -1515,6 +1840,7 @@ async function main() {
   let result
   try {
     const probe = await runProbe({
+      edition: args.edition,
       distDir: args.dist,
       chromePath,
       timeoutMs: args.timeoutMs,
@@ -1526,9 +1852,11 @@ async function main() {
       ...probe,
       generatedAt: new Date().toISOString(),
       durationMs: Date.now() - started,
+      edition: args.edition,
       dist: args.dist,
       chrome: chromePath,
       regularSide: args.regularSide,
+      queueFixture: args.edition === 'aura' ? 'localStorage-play-queue-session-structure-12' : 'backend-last-played-12',
       screenshots: probe.screenshots,
     }
   } catch (error) {
@@ -1539,6 +1867,7 @@ async function main() {
       screenshots: [],
       generatedAt: new Date().toISOString(),
       durationMs: Date.now() - started,
+      edition: args.edition,
       dist: args.dist,
       chrome: chromePath,
       regularSide: args.regularSide,
@@ -1560,11 +1889,11 @@ async function main() {
   }
   if (result.ok) {
     if (!args.quiet) {
-      console.log(`✅ Mini 布局探针通过：${result.scenarios.length} 个检查场景（${result.durationMs}ms）`)
+      console.log(`✅ ${args.edition} Mini 布局探针通过：${result.scenarios.length} 个检查场景（${result.durationMs}ms）`)
     }
   } else {
     if (!args.quiet) {
-      console.error(`❌ Mini 布局探针失败：${result.failures.length} 项失败（${result.durationMs}ms）`)
+      console.error(`❌ ${args.edition} Mini 布局探针失败：${result.failures.length} 项失败（${result.durationMs}ms）`)
       for (const failure of result.failures) console.error(`- ${failure}`)
     }
   }
