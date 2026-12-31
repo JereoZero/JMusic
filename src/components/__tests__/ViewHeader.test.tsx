@@ -43,7 +43,7 @@ describe('ViewHeader', () => {
   it('渐变 / 模糊主题下不再写死平面内联色，由主题壳层 CSS 变量接管', () => {
     const prevColors = useCoverStore.getState().colors
     act(() => {
-      useBackgroundStore.setState({ mode: 'blur-2', glass: false })
+      useBackgroundStore.setState({ mode: 'blur', glass: false })
       useCoverStore.setState({ colors: { ...prevColors, playerBar: '#18120f' } })
     })
     try {

@@ -6,9 +6,7 @@ import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
 import { isMacOS } from '../../utils/platform'
 import Tooltip from '../Tooltip'
-import StandardHiddenFeatureSwitches, {
-  HiddenFeatureSwitchRow,
-} from './StandardHiddenFeatureSwitches'
+import { HiddenFeatureSwitchRow } from './StandardHiddenFeatureSwitches'
 import ProFormatSwitches from './ProFormatSwitches'
 import { SettingsCardHeader, SettingsInfoRow, SettingsPanel, SettingsRows } from './SettingsContent'
 import { s1ButtonDangerClass, s1ButtonSecondaryClass } from './settingsContentClasses'
@@ -152,12 +150,6 @@ export default function SettingsDebugTab({
                     />
                   )
                 })}
-                {!IS_PRO_EDITION && (
-                  <StandardHiddenFeatureSwitches
-                    advancedSwitch={advancedSwitch}
-                    primaryColor={primaryColor}
-                  />
-                )}
               </div>
               {IS_PRO_EDITION && (
                 <ProFormatSwitches advancedSwitch={advancedSwitch} primaryColor={primaryColor} />

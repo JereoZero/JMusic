@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
+import { IS_PRO_EDITION } from '../../config/edition'
 import { act, render } from '../../test/utils'
 import { createPortal } from 'react-dom'
 import ThemeShellSync from '../ThemeShellSync'
@@ -31,36 +32,39 @@ afterEach(() => {
 })
 
 describe('ThemeShellSync', () => {
-  it('把渐变 / 模糊与玻璃状态同步到 html，portal 也能继承同一套主题表面', () => {
+  it('把保留后的渐变 / 模糊与 Pro 玻璃状态同步到 html，portal 也能继承同一套主题表面', () => {
     const { unmount } = render(<ThemeShellSync />)
     const root = document.documentElement
     expect(root).toHaveClass('main-bg-theme-shell')
     expect(root.dataset.mainBackgroundKind).toBe('gradient')
-    expect(root.dataset.mainBackgroundMode).toBe('gradient-1')
+    expect(root.dataset.mainBackgroundMode).toBe('gradient')
     expect(root.dataset.mainBgTone).toBeTruthy()
 
     act(() => {
-      useBackgroundStore.setState({ mode: 'blur-2', glass: true })
-    })
-    expect(root).toHaveClass('main-bg-theme-shell', 'main-bg-glass-shell')
-    expect(root.dataset.mainBackgroundKind).toBe('blur')
-    expect(root.dataset.mainBackgroundMode).toBe('blur-2')
-
-    act(() => {
-      useBackgroundStore.setState({ mode: 'liquid-glass', glass: false })
+      useBackgroundStore.setState({ mode: 'blur', glass: true })
     })
     expect(root).toHaveClass('main-bg-theme-shell')
-    expect(root).not.toHaveClass('main-bg-glass-shell')
-    expect(root.dataset.mainBackgroundKind).toBe('glass')
-    expect(root.dataset.mainBackgroundMode).toBe('liquid-glass')
-    expect(root.dataset.mainBgTone).toBeTruthy()
+    expect(root.classList.contains('main-bg-glass-shell')).toBe(IS_PRO_EDITION)
+    expect(root.dataset.mainBackgroundKind).toBe('blur')
+    expect(root.dataset.mainBackgroundMode).toBe('blur')
 
-    act(() => {
-      useBackgroundStore.setState({ mode: 'plane-1', glass: true })
-    })
-    expect(root).not.toHaveClass('main-bg-theme-shell')
-    expect(root).toHaveClass('main-bg-glass-shell')
-    expect(root.dataset.mainBackgroundKind).toBe('plane')
+    if (IS_PRO_EDITION) {
+      act(() => {
+        useBackgroundStore.setState({ mode: 'liquid-glass', glass: false })
+      })
+      expect(root).toHaveClass('main-bg-theme-shell')
+      expect(root).not.toHaveClass('main-bg-glass-shell')
+      expect(root.dataset.mainBackgroundKind).toBe('glass')
+      expect(root.dataset.mainBackgroundMode).toBe('liquid-glass')
+      expect(root.dataset.mainBgTone).toBeTruthy()
+
+      act(() => {
+        useBackgroundStore.setState({ mode: 'plane-1', glass: true })
+      })
+      expect(root).not.toHaveClass('main-bg-theme-shell')
+      expect(root).toHaveClass('main-bg-glass-shell')
+      expect(root.dataset.mainBackgroundKind).toBe('plane')
+    }
 
     unmount()
     expect(root).not.toHaveClass('main-bg-theme-shell', 'main-bg-glass-shell')
@@ -91,20 +95,20 @@ describe('ThemeShellSync', () => {
     portalHost.remove()
   })
 
-  it('文字提亮档位随背景档位与封面平均亮度更新（bright 可达）', () => {
+  it('文字提亮档位随保留后的背景与封面平均亮度更新', () => {
     render(<ThemeShellSync />)
     const root = document.documentElement
     const baseColors = { ...NULL_COLORS, main: '#1a1512', accent: '#ffd400' }
 
     act(() => {
-      useBackgroundStore.setState({ mode: 'blur-1' })
+      useBackgroundStore.setState({ mode: 'blur' })
       useCoverStore.setState({
         path: '/music/a.flac',
         colorsPath: '/music/a.flac',
         colors: { ...baseColors, coverLuma: 100 },
       })
     })
-    expect(root.dataset.mainBgTone).toBe('bright')
+    expect(root.dataset.mainBgTone).toBe('mid')
 
     act(() => {
       useCoverStore.setState({ colors: { ...baseColors, coverLuma: 5 } })
@@ -116,14 +120,14 @@ describe('ThemeShellSync', () => {
     render(<ThemeShellSync />)
     const root = document.documentElement
     act(() => {
-      useBackgroundStore.setState({ mode: 'blur-1' })
+      useBackgroundStore.setState({ mode: 'blur' })
       useCoverStore.setState({
         path: '/music/a.flac',
         colorsPath: '/music/a.flac',
         colors: { ...NULL_COLORS, main: '#1a1512', accent: '#ffd400', coverLuma: 100 },
       })
     })
-    expect(root.dataset.mainBgTone).toBe('bright')
+    expect(root.dataset.mainBgTone).toBe('mid')
 
     act(() => {
       useCoverStore.setState({
@@ -133,6 +137,6 @@ describe('ThemeShellSync', () => {
         isLoading: true,
       })
     })
-    expect(root.dataset.mainBgTone).toBe('bright')
+    expect(root.dataset.mainBgTone).toBe('mid')
   })
 })

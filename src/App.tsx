@@ -38,6 +38,7 @@ import { useUiStore } from './stores/uiStore'
 import { useBackgroundStore } from './stores/backgroundStore'
 import { getMainBackgroundKind } from './utils/mainBackground'
 import { APP_TOAST_STYLE } from './utils/appToastStyle'
+import { IS_PRO_EDITION } from './config/edition'
 import { NATIVE_MATERIAL_ROOT_SCRIM, shouldUseNativeMaterial } from './utils/nativeMaterial'
 import { isMacOS } from './utils/platform'
 import { useTheme } from './hooks/useTheme'
@@ -152,10 +153,12 @@ function AppContent() {
   const { mainBgColor, sidebarBgColor, playerBarBgColor } = useShellBackgroundColors()
   // 边缘（侧栏 / 底栏）也跟着专辑变色，但亮度比内容区更低一档，避免和内容抢视线
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
-  // 主题设置是整屏主题：渐变 / 模糊 / 液态玻璃档位下侧栏、底栏、歌词界面一起透出整屏背景；玻璃质感由独立开关控制
+  // 主题设置是整屏主题：渐变 / 模糊（Pro 另有 Mac 液态玻璃）下侧栏、底栏、歌词界面一起透出整屏背景；
+  // 玻璃质感仅 Pro 独立开关控制，标准版 / Aura 的旧存档在 store 归一化时强制关闭
   const backgroundMode = useBackgroundStore((s) => s.mode)
   const backgroundKind = getMainBackgroundKind(backgroundMode)
-  const glassEnabled = useBackgroundStore((s) => s.glass)
+  const glass = useBackgroundStore((s) => s.glass)
+  const glassEnabled = IS_PRO_EDITION && glass
   const nativeMaterialEnabled = useBackgroundStore((s) => s.hiddenFeatures['native-material'])
   // 平面主题（平面 1 / 平面 2）使用不透明专辑表面色；渐变 / 模糊 / 液态玻璃主题让整屏背景穿透
   const isThemeBackground = backgroundKind !== 'plane'
@@ -269,11 +272,16 @@ function AppContent() {
     <>
       <AlbumSurfaceThemeSync />
       <ThemeShellSync />
-      <NativeMaterialSync
-        enabled={nativeMaterialActive && (!showMiniLayer || nativeMiniModeActive)}
-        onFailure={handleNativeMaterialFailure}
-      />
-      <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell && !isMiniActive} />
+      {/* 标准版 / Aura 彻底移除液态玻璃主题与旧版质感开关，也不请求 macOS 原生材质 / 玻璃覆盖层 */}
+      {IS_PRO_EDITION && (
+        <>
+          <NativeMaterialSync
+            enabled={nativeMaterialActive && (!showMiniLayer || nativeMiniModeActive)}
+            onFailure={handleNativeMaterialFailure}
+          />
+          <NativeGlassOverlaySync enabled={glassEnabled && showNormalShell && !isMiniActive} />
+        </>
+      )}
       <MacFullscreenExitHint />
       <ContextMenuHoverHint />
       <div

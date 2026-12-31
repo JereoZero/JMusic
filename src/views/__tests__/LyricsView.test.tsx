@@ -136,7 +136,7 @@ describe('LyricsView', () => {
 
   it('渐变 / 模糊背景主题下普通歌词页只叠半透明专辑色，让整屏背景穿透', async () => {
     act(() => {
-      useBackgroundStore.setState({ mode: 'gradient-2' })
+      useBackgroundStore.setState({ mode: 'gradient' })
     })
     try {
       render(<LyricsView onClose={vi.fn()} />)
