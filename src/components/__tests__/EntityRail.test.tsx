@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../test/utils'
+import { render, screen, fireEvent, waitFor } from '../../test/utils'
 import EntityRail from '../EntityRail'
 
 const ITEMS = Array.from({ length: 30 }, (_, i) => ({ key: `k${i}`, label: `条目 ${i}` }))
@@ -99,10 +99,10 @@ describe('EntityRail 二级菜单', () => {
     fireEvent.scroll(scroll)
 
     expect(nav).toHaveAttribute('data-rail-scrolling', 'true')
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(thumb.style.transform).not.toBe('translateY(0px)')
     })
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(nav).toHaveAttribute('data-rail-scrolling', 'false')
       },

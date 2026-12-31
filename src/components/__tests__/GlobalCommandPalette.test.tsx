@@ -8,6 +8,13 @@ import { useEntityNavStore } from '../../stores/entityNavStore'
 import { hasBlockingOverlay } from '../../stores/overlayStore'
 import type { Song } from '../../types'
 
+// 拼音词典异步加载完成会触发外部 store 更新；本文件用例不验证拼音引擎加载时序，
+// 避免词典 Promise 在用例结束后落地造成 act 警告。
+vi.mock('../../utils/pinyinMatch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/pinyinMatch')>()
+  return { ...actual, loadPinyinEngine: vi.fn().mockResolvedValue(undefined) }
+})
+
 const SONGS: Song[] = [
   {
     id: '1',
@@ -212,7 +219,7 @@ describe('GlobalCommandPalette 歌单加载门控（S1-15）', () => {
     expect(fetchPlaylists).toHaveBeenCalledTimes(2)
   })
 
-  it('缓存清理（hasLoaded 置回 false）后当前面板自动重新拉取歌单', () => {
+  it('缓存清理（hasLoaded 置回 false）后当前面板自动重新拉取歌单', async () => {
     usePlaylistStore.setState({ hasLoaded: true })
     render(<GlobalCommandPalette open onClose={vi.fn()} />)
     expect(fetchPlaylists).not.toHaveBeenCalled()
@@ -221,6 +228,9 @@ describe('GlobalCommandPalette 歌单加载门控（S1-15）', () => {
       usePlaylistStore.setState({ hasLoaded: false })
     })
     expect(fetchPlaylists).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(screen.getByText('歌单加载失败，搜索结果可能缺少歌单')).toBeInTheDocument()
+    })
   })
 
   it('首次加载歌单失败显示提示和重试，重试成功后消失（S1-16）', async () => {

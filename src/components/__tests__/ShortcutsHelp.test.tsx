@@ -1,7 +1,13 @@
 import { describe, it, expect, vi } from 'vitest'
+import type { ReactNode } from 'react'
 import { render, screen, fireEvent, waitFor } from '../../test/utils'
 import ShortcutsHelp from '../ShortcutsHelp'
 import { hasBlockingOverlay, useOverlayStore } from '../../stores/overlayStore'
+
+// 本用例只验证焦点约束/热键阻塞；Tooltip 的悬停计时器由 Tooltip 自身测试覆盖。
+vi.mock('../Tooltip', () => ({
+  default: ({ children }: { children: ReactNode }) => children,
+}))
 
 describe('ShortcutsHelp 焦点约束与热键阻塞（S1-04 / S1-05）', () => {
   it('打开后聚焦关闭按钮、外部焦点拉回，关闭后恢复触发元素并注销阻塞', async () => {

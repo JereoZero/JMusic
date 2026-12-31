@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '../../test/utils'
+import { act, render, screen, fireEvent } from '../../test/utils'
 import LikedView from '../LikedView'
 import { useLibraryStore } from '../../stores/libraryStore'
 import { usePlayerStore } from '../../stores/playerStore'
@@ -124,6 +124,8 @@ describe('LikedView 播放全部', () => {
       zh: '「我喜欢」',
       en: 'Liked Songs',
     })
-    useLibraryStore.setState({ refreshSongPaths: original })
+    act(() => {
+      useLibraryStore.setState({ refreshSongPaths: original })
+    })
   })
 })

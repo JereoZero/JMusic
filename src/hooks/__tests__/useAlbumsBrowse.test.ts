@@ -6,6 +6,13 @@ import { useEntityNavStore } from '../../stores/entityNavStore'
 import type { BrowseMode, Song } from '../../types'
 import { useAlbumsBrowse } from '../useAlbumsBrowse'
 
+// 本文件验证浏览/导航派生，不验证拼音词典加载时序；词典后台加载完成会触发
+// usePinyinEngine 订阅更新，在后续用例里形成 act 警告，这里隔离加载入口。
+vi.mock('../../utils/pinyinMatch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/pinyinMatch')>()
+  return { ...actual, loadPinyinEngine: vi.fn().mockResolvedValue(undefined) }
+})
+
 function makeSong(
   id: string,
   title: string,

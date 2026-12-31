@@ -137,6 +137,9 @@ describe('加入歌单浮层', () => {
       expect(popover.style.top).toBe('220px')
       expect(popover.style.maxHeight).toBe('192px')
       expect(screen.queryByRole('dialog', { name: '添加到歌单' })).toBeInTheDocument()
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
+      })
     } finally {
       Object.defineProperty(window, 'innerHeight', {
         configurable: true,
@@ -162,6 +165,9 @@ describe('加入歌单浮层', () => {
       // 浮层估算高度 260px：上方空间充足 → 顶边 = 620 - 8 - 260 = 352（旧逻辑会被 maxHeight 推到 88）
       expect(popover.style.top).toBe('352px')
       expect(popover.style.maxHeight).toBe('604px')
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
+      })
     } finally {
       Object.defineProperty(window, 'innerHeight', {
         configurable: true,
@@ -170,7 +176,7 @@ describe('加入歌单浮层', () => {
     }
   })
 
-  it('平面主题下浮层表面色参考底边栏深度（--surface-2 / --surface-3 来自底栏专辑色）', () => {
+  it('平面主题下浮层表面色参考底边栏深度（--surface-2 / --surface-3 来自底栏专辑色）', async () => {
     const prevColors = useCoverStore.getState().colors
     const prevMode = useBackgroundStore.getState().mode
     const prevGlass = useBackgroundStore.getState().glass
@@ -190,6 +196,9 @@ describe('加入歌单浮层', () => {
       expect(base).toMatch(/^#1a0f0c$/i)
       expect(raised).not.toBe('')
       expect(raised).not.toBe(base)
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
+      })
     } finally {
       act(() => {
         useBackgroundStore.setState({ mode: prevMode, glass: prevGlass })
@@ -198,7 +207,7 @@ describe('加入歌单浮层', () => {
     }
   })
 
-  it('没有锚点时仍渲染无遮罩小面板，不出现铺满屏幕的居中提示', () => {
+  it('没有锚点时仍渲染无遮罩小面板，不出现铺满屏幕的居中提示', async () => {
     usePlaylistDialogStore.setState({ dialog: { kind: 'add', paths: ['/music/a.mp3'] } })
 
     render(<PlaylistPickerPopover />)
@@ -207,6 +216,9 @@ describe('加入歌单浮层', () => {
     expect(dialogs).toHaveLength(1)
     expect(document.querySelector('.fixed.inset-0')).toBeNull()
     expect(dialogs[0].style.position).toBe('fixed')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
+    })
   })
 
   it('往指定歌单添加歌曲使用同样的无遮罩浮层', async () => {
@@ -249,6 +261,9 @@ describe('加入歌单浮层', () => {
     const list = songsPopover.querySelector('[data-playlist-options]')
     expect(list?.className).toContain('min-h-0')
     expect(list?.className).toContain('overflow-y-auto')
+    await waitFor(() => {
+      expect(screen.getByText('七里香')).toBeInTheDocument()
+    })
     first.unmount()
 
     usePlaylistDialogStore.setState({
@@ -260,6 +275,9 @@ describe('加入歌单浮层', () => {
     const panel = addPopover.querySelector('[data-playlist-options]')?.parentElement
     expect(panel?.className).toContain('flex-col')
     expect(panel?.className).toContain('min-h-0')
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /通勤/ })).toBeInTheDocument()
+    })
   })
 
   it('新建歌单表单在浮层高度受限时可滚动，底部操作按钮不会被裁切', async () => {

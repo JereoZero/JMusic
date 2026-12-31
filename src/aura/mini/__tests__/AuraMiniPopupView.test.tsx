@@ -105,8 +105,10 @@ async function renderAndOpen(payload: AuraMiniPopupPayload = PAYLOAD) {
   await waitFor(() => {
     expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-ready')
   })
-  act(() => {
+  await act(async () => {
     tauriMocks.emitUpdate(payload)
+    // 打开弹窗后会异步刷新歌单并串行执行窗口 fit，等这些 Promise 在 act 内落定
+    await new Promise((resolve) => setTimeout(resolve, 0))
   })
   return view
 }
@@ -153,17 +155,16 @@ describe('AuraMiniPopupView（Aura Windows mini 右键弹窗）', () => {
       ...[...PLAYLISTS].map((playlist) => playlist.name),
     ])
 
-    fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
-    await waitFor(() => {
-      expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
-        type: 'switch-playlist',
-        kind: 'liked',
-      })
-      expect(tauriMocks.win.hide).toHaveBeenCalled()
-    })
     await act(async () => {
-      await Promise.resolve()
+      fireEvent.click(screen.getByRole('menuitem', { name: '我喜欢' }))
+      // 动作发出后会隐藏弹窗并重置二级菜单，等这条跨 Promise 链在 act 内落定
+      await new Promise((resolve) => setTimeout(resolve, 0))
     })
+    expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
+      type: 'switch-playlist',
+      kind: 'liked',
+    })
+    expect(tauriMocks.win.hide).toHaveBeenCalled()
     expect(tauriMocks.win.show).toHaveBeenCalledTimes(1)
     expect(tauriMocks.win.setSize).toHaveBeenCalled()
     expect(tauriMocks.win.setPosition).toHaveBeenCalled()
@@ -174,11 +175,13 @@ describe('AuraMiniPopupView（Aura Windows mini 右键弹窗）', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }))
     expect(await screen.findByRole('menu', { name: '设置' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: '选择文件夹' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
-    await waitFor(() => {
-      expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
-        type: 'select-folder',
-      })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: '选择文件夹' }))
+      // 动作发出后会隐藏弹窗并重置二级菜单，等这条跨 Promise 链在 act 内落定
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(tauriMocks.emitTo).toHaveBeenCalledWith('main', 'mini-popup-action', {
+      type: 'select-folder',
     })
   })
 })

@@ -323,15 +323,15 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
       render(<PlaylistsView />)
       expect(mockApi.getPlaylists).not.toHaveBeenCalled()
 
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: '刷新' }))
-      })
+      fireEvent.click(screen.getByRole('button', { name: '刷新' }))
 
       await waitFor(() => expect(mockApi.getPlaylists).toHaveBeenCalledTimes(1))
       await waitFor(() => expect(screen.getByRole('button', { name: '刷新' })).not.toBeDisabled())
       expect(refreshSongPaths).toHaveBeenCalledTimes(1)
     } finally {
-      useLibraryStore.setState({ refreshSongPaths: prevRefreshSongPaths })
+      act(() => {
+        useLibraryStore.setState({ refreshSongPaths: prevRefreshSongPaths })
+      })
     }
   })
 
@@ -587,7 +587,9 @@ describe('PlaylistsView 与 PlaylistDialogs', () => {
     const detailEscapeLayers = getEscapeLayerCount()
 
     // 打开模态框（新建歌单对话框）后按 Esc：只关对话框，仍停留在详情
-    usePlaylistDialogStore.setState({ dialog: { kind: 'create' } })
+    act(() => {
+      usePlaylistDialogStore.setState({ dialog: { kind: 'create' } })
+    })
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
       expect(getEscapeLayerCount()).toBeGreaterThan(detailEscapeLayers)

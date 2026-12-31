@@ -175,7 +175,7 @@ describe('AddToPlaylistPanel 歌单加载门控（S1-15）', () => {
     expect(fetchPlaylists).toHaveBeenCalledTimes(2)
   })
 
-  it('缓存清理（hasLoaded 置回 false）后当前面板自动重新拉取歌单', () => {
+  it('缓存清理（hasLoaded 置回 false）后当前面板自动重新拉取歌单', async () => {
     usePlaylistStore.setState({ hasLoaded: true })
     render(<AddToPlaylistPanel paths={['/a.mp3']} onClose={vi.fn()} />)
     expect(fetchPlaylists).not.toHaveBeenCalled()
@@ -184,6 +184,11 @@ describe('AddToPlaylistPanel 歌单加载门控（S1-15）', () => {
       usePlaylistStore.setState({ hasLoaded: false })
     })
     expect(fetchPlaylists).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    // 拉取未把 hasLoaded 置回时，面板应记为加载失败以允许重试
+    expect(usePlaylistStore.getState().hasLoaded).toBe(false)
   })
 
   it('首次加载歌单失败显示失败态和重试，不显示误导性空态（S1-16）', async () => {

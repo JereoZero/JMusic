@@ -49,6 +49,7 @@ interface SetupResult {
   result: { current: ReturnType<typeof usePlaylistsCurrentLocate> }
   gridRef: { current: ReturnType<typeof makeGridHandle> | null }
   onOpenPlaylist: ReturnType<typeof vi.fn>
+  unmount: () => void
 }
 
 function setup(options?: {
@@ -64,7 +65,7 @@ function setup(options?: {
   const currentSong = options?.currentSong ?? null
   const selectedPlaylistId = options?.selectedPlaylistId ?? null
 
-  const { result } = renderHook(() =>
+  const { result, unmount } = renderHook(() =>
     usePlaylistsCurrentLocate({
       currentSong,
       filteredPlaylists: filtered,
@@ -75,7 +76,7 @@ function setup(options?: {
     })
   )
 
-  return { result, gridRef, onOpenPlaylist }
+  return { result, gridRef, onOpenPlaylist, unmount }
 }
 
 describe('usePlaylistsCurrentLocate', () => {
@@ -171,16 +172,22 @@ describe('usePlaylistsCurrentLocate', () => {
 
   it('列表模式响应 LOCATE_CURRENT_EVENT；详情模式不响应', async () => {
     mockApi.getPlaylistsForSong.mockResolvedValue(['p1'])
-    const { gridRef } = setup({ currentSong: S1 })
-
-    act(() => {
-      window.dispatchEvent(new Event(LOCATE_CURRENT_EVENT))
-    })
+    const { result, gridRef, unmount } = setup({ currentSong: S1 })
     await waitFor(() => {
-      expect(gridRef.current?.scrollToKey).toHaveBeenCalledWith('p1', expect.objectContaining({}))
+      expect(result.current.playingPlaylistKeys.has('p1')).toBe(true)
     })
+
+    await act(async () => {
+      window.dispatchEvent(new Event(LOCATE_CURRENT_EVENT))
+      await Promise.resolve()
+    })
+    expect(gridRef.current?.scrollToKey).toHaveBeenCalledWith('p1', expect.objectContaining({}))
+    unmount()
 
     const detail = setup({ currentSong: S1, selectedPlaylistId: 'p1' })
+    await waitFor(() => {
+      expect(detail.result.current.playingPlaylistKeys.has('p1')).toBe(true)
+    })
     detail.gridRef.current?.scrollToKey.mockClear()
     act(() => {
       window.dispatchEvent(new Event(LOCATE_CURRENT_EVENT))
