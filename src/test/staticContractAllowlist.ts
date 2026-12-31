@@ -140,6 +140,23 @@ export const STATIC_CONTRACT_ALLOWLIST: readonly StaticContractAllowlistEntry[] 
     rationale:
       '第二阶段动效测试治理：将 hover/click/sidebar 三份静态源码断言收敛为 node 集中契约，保留 CSS 动效、Dock 倍率与组件接线锚点；全仓扫描改为显式清单；2027-03-31 前逐项转行为或向 9号申请续期。',
   },
+  {
+    testFile: 'src/styles/__tests__/playbackFeedbackContracts.test.ts',
+    sources: [
+      'src/components/albums/EntityDetail.tsx',
+      'src/components/playlist/PlaylistDetail.tsx',
+      'src/components/player/CoverPlayButton.tsx',
+      'src/styles/base/utilities.css',
+      'src/components/PlayerBar.tsx',
+      'src/components/player/PlaybackControls.tsx',
+      'src/components/player/VolumeControl.tsx',
+      'src/components/PlayAllButton.tsx',
+    ],
+    owner: '2号（视觉2 / 动效）',
+    reviewBy: '2027-03-31',
+    rationale:
+      '第二阶段 b 组动效反馈小包：将 PlaybackFeedbackMotion 与 usePressFlash 中的 CSS/调用点源码断言收敛为 node 集中契约，保留 S4-12 封面播放降级与 S4-13 脉冲环清理锚点；hook 计时/变量隔离行为仍由 usePressFlash.test.tsx 覆盖；2027-03-31 前逐项转行为或向 9号申请续期。',
+  },
 ]
 
 const REPO_PATH_PATTERN = /^(?:src|scripts|src-tauri)\//
