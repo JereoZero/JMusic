@@ -70,7 +70,7 @@ jobs:
       - name: Architecture boundary check
         run: npm run check:arch
 
-      - name: Rust checks (PR: standard + Pro/Aura compile check)
+      - name: 'Rust checks (PR: standard + Pro/Aura compile check)'
         if: github.event_name == 'pull_request'
         env:
           # check-rust.mjs 默认离线运行以便本地/预检；CI 首次拉依赖需允许联网

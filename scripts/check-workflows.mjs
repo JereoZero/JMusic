@@ -81,6 +81,19 @@ function splitKeyValue(text, lineNo) {
   throw new YamlSyntaxError(`无法解析映射项：${text}`, lineNo)
 }
 
+function assertPlainScalarSafe(raw, lineNo) {
+  const text = raw.trim()
+  const isQuoted =
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith("'") && text.endsWith("'"))
+  if (isQuoted || text.startsWith('[') || text.startsWith('{')) return
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === ':' && (i + 1 === text.length || /\s/.test(text[i + 1]))) {
+      throw new YamlSyntaxError(`未加引号的标量中包含 ": "，请用引号包裹：${text}`, lineNo)
+    }
+  }
+}
+
 function parseScalar(raw) {
   const text = raw.trim()
   if (text === '' || text === '~' || /^(?:null|Null|NULL)$/.test(text)) return null
@@ -230,6 +243,7 @@ function parseWorkflowYaml(source) {
     if (isBlockScalarHeader(value)) {
       return consumeBlockScalar(parentIndent)
     }
+    assertPlainScalarSafe(value, lineNo)
     return parseScalar(value)
   }
 
