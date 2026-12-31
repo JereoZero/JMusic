@@ -407,7 +407,7 @@ describe('MiniPlayerView', () => {
       expect(screen.getByRole('button', { name: '顺序播放' })).toBeInTheDocument()
     })
 
-    it('随机播放 / 单曲循环开启时按钮显示对应模式与纯白图标（不再用主题色），使用玻璃圆并挂统一缩放节奏', async () => {
+    it('随机播放 / 单曲循环开启时按钮显示对应模式与纯白图标（不再用主题色），使用玻璃圆并挂统一缩放节奏', () => {
       usePlayerSettingsStore.setState({ settings: { volume: 0.8, playMode: 'shuffle' } })
       const { unmount } = render(<MiniPlayerView />)
       const shuffleBtn = screen.getByRole('button', { name: '随机播放' })
@@ -430,29 +430,6 @@ describe('MiniPlayerView', () => {
       expect(loopBtn.style.color).toBe('')
       expect(loopBtn.querySelector('[data-mini-hover-glass]')).toBeNull()
       expect(loopBtn.querySelector('[data-mode-icon="loop"]')).not.toBeNull()
-
-      // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
-      const fs = await import(/* @vite-ignore */ 'node:fs')
-      const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-      const utilities = fs.readFileSync(`${cwd}/src/styles/base/utilities.css`, 'utf8') as string
-      expect(utilities).not.toContain('.play-mode-btn.pb-btn::before')
-      expect(utilities).not.toContain('.mini-mode-btn.m3-state::before')
-
-      const base = fs.readFileSync(`${cwd}/src/styles/base/base.css`, 'utf8') as string
-      expect(base).toContain('.mini-glass-btn')
-      expect(base).toContain('--jlocal-glass-surface-bg: rgba(255, 255, 255, 0.14)')
-      expect(base).toContain('--jlocal-glass-surface-filter: blur(18px) saturate(150%)')
-      expect(base).toContain('background: var(--jlocal-glass-surface-bg)')
-      expect(base).not.toContain('.mini-aux-btn')
-      expect(base).toContain(
-        'mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px)'
-      )
-      expect(base).toContain('@keyframes mini-skip-next-out-a')
-      expect(base).toContain('@keyframes mini-play-bounce')
-      expect(base).toContain('transition: transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1);')
-      expect(base).toContain(
-        'html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:not(:disabled):active {'
-      )
     })
 
     it('底部控制与顶部按钮统一使用 Tooltip，不再出现原生 title，且同区域提示方向一致', () => {

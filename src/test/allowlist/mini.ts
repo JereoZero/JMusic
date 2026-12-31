@@ -28,6 +28,6 @@ export const MINI_ALLOWLIST: readonly StaticContractAllowlistEntry[] = [
     owner: '5号（小窗/Aura）',
     reviewBy: '2027-03-31',
     rationale:
-      '5号第二批小窗/Aura 玻璃与转场集中契约：保留 CSS 玻璃/降级/动效阈值与 Rust/Swift 跨文件时长、接线锚点；2027-03-31 前由 5号逐项转行为或向 9号申请续期。',
+      '5号第二批/第三批小窗/Aura 玻璃、转场、队列卡片、Mac 交通灯胶囊与 Mini 控制键 CSS 集中契约：保留 CSS 玻璃/降级/动效阈值与 Rust/Swift 跨文件时长、接线锚点；2027-03-31 前由 5号逐项转行为或向 9号申请续期。',
   },
 ]

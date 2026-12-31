@@ -15,6 +15,15 @@ async function readWindowsGlassBlock(): Promise<string> {
   return css.slice(start, end)
 }
 
+async function readWindowsMiniQueueCssBlock(): Promise<string> {
+  const css = await readSource('src/styles/base/base.css')
+  const start = css.indexOf('html.platform-windows [data-mini-queue-panel]')
+  expect(start).toBeGreaterThanOrEqual(0)
+  const end = css.indexOf('/* mini 播放列表使用组件内自绘滚动条', start)
+  expect(end).toBeGreaterThan(start)
+  return css.slice(start, end)
+}
+
 describe('5号 小窗/Aura 液态玻璃与转场集中契约（node）', () => {
   beforeAll(() => {
     expect(validateStaticContractAllowlist(STATIC_CONTRACT_ALLOWLIST)).toEqual([])
@@ -614,6 +623,82 @@ describe('5号 小窗/Aura 液态玻璃与转场集中契约（node）', () => {
       expect(css).toContain('@keyframes mini-hint-fade-in')
       expect(css).toContain('animation: mini-queue-panel-in 200ms ease-out')
       expect(css).toContain('animation: mini-hint-fade-in 160ms ease-out')
+    })
+  })
+
+  describe('Windows Mini 队列卡片视觉契约', () => {
+    it('使用自包含近实色深色卡片，不再用整窗 DWM 亚克力或无效的 backdrop-filter', async () => {
+      const block = await readWindowsMiniQueueCssBlock()
+      // 卡片表面是干净的中性近实色深底 + 轻微顶部高光；透明 WebView2 中半透明底会透出桌面文字
+      expect(block).toContain('rgb(17, 17, 21) !important')
+      expect(block).not.toMatch(/rgba\(14,\s*14,\s*17,\s*0\.86\)/)
+      expect(block).toContain('rgba(255, 255, 255, 0.055)')
+      expect(block).toContain('inset 0 1px 0 rgba(255, 255, 255, 0.08)')
+      expect(block).not.toContain('radial-gradient')
+      expect(block).not.toContain('color-mix(in srgb, var(--primary-color) 14%, transparent)')
+      // 透明 WebView2 中 backdrop-filter 采样不到桌面，且整窗亚克力会把两卡片粘成一块
+      expect(block).toContain('backdrop-filter: none !important;')
+      expect(block).not.toMatch(/backdrop-filter:\s*blur\(/)
+    })
+
+    it('Windows 原生侧不再注册或开启队列整窗亚克力命令', async () => {
+      const [mainRs, windowHealthRs] = await Promise.all([
+        readSource('src-tauri/src/main.rs'),
+        readSource('src-tauri/src/window_health.rs'),
+      ])
+      expect(mainRs).not.toContain('set_windows_mini_queue_blur')
+      expect(windowHealthRs).not.toContain('set_windows_mini_queue_blur')
+      expect(windowHealthRs).not.toContain('DWMSBT_TRANSIENTWINDOW')
+      expect(windowHealthRs).toContain('ensure_windows_mini_system_backdrop_disabled')
+    })
+  })
+
+  describe('macOS 交通灯胶囊表面主题对齐', () => {
+    it('渐变 / 模糊主题下与侧栏共用半透明主题表面和模糊', async () => {
+      const css = await readSource('src/styles/background-theme.css')
+      const match = css.match(/\.main-bg-theme-shell\s+\[data-mac-traffic-pill\]\s*\{[\s\S]*?\}/)
+      const block = match?.[0]
+      expect(block).toContain(
+        'background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 52%, transparent) !important;'
+      )
+      expect(block).toContain('backdrop-filter: blur(24px) saturate(130%);')
+    })
+
+    it('液态玻璃质感开启时与侧栏共用染色层和更深的模糊', async () => {
+      const css = await readSource('src/styles/background-theme.css')
+      const block = css.match(
+        /\.main-bg-glass-shell\s+\[data-mac-traffic-pill\]\s*\{[\s\S]*?\}/
+      )?.[0]
+      expect(block).toContain(
+        'background-color: color-mix(in srgb, var(--theme-surface-1, #111114) 50%, transparent) !important;'
+      )
+      expect(block).toContain('backdrop-filter: blur(22px) saturate(136%) brightness(0.98);')
+      expect(block).toContain('var(--primary-color) 8%')
+    })
+  })
+
+  describe('Windows Mini 控制键 CSS 配方', () => {
+    it('模式键玻璃圆 CSS 保留，旧伪元素选择器与辅助按钮样式已清理', async () => {
+      const [utilities, base] = await Promise.all([
+        readSource('src/styles/base/utilities.css'),
+        readSource('src/styles/base/base.css'),
+      ])
+      expect(utilities).not.toContain('.play-mode-btn.pb-btn::before')
+      expect(utilities).not.toContain('.mini-mode-btn.m3-state::before')
+      expect(base).toContain('.mini-glass-btn')
+      expect(base).toContain('--jlocal-glass-surface-bg: rgba(255, 255, 255, 0.14)')
+      expect(base).toContain('--jlocal-glass-surface-filter: blur(18px) saturate(150%)')
+      expect(base).toContain('background: var(--jlocal-glass-surface-bg)')
+      expect(base).not.toContain('.mini-aux-btn')
+      expect(base).toContain(
+        'mask-image: linear-gradient(90deg, transparent 0, #000 4px, #000 26px, transparent 30px)'
+      )
+      expect(base).toContain('@keyframes mini-skip-next-out-a')
+      expect(base).toContain('@keyframes mini-play-bounce')
+      expect(base).toContain('transition: transform 280ms cubic-bezier(0.34, 1.32, 0.64, 1);')
+      expect(base).toContain(
+        'html.platform-windows [data-mini-player-root] .mini-glass-btn-refract:not(:disabled):active {'
+      )
     })
   })
 })
