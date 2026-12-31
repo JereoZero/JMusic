@@ -138,7 +138,7 @@ describe('NowPlayingButton', () => {
     const prevMode = useBackgroundStore.getState().mode
     const prevGlass = useBackgroundStore.getState().glass
     act(() => {
-      useBackgroundStore.setState({ mode: 'blur-2', glass: false })
+      useBackgroundStore.setState({ mode: 'blur', glass: false })
       useCoverStore.setState({ colors: { ...prevColors, playerBar: '#1a2b3c' } })
     })
     try {

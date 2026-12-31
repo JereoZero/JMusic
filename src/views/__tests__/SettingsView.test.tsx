@@ -14,7 +14,6 @@ import {
   getSettingsViewCache,
   updateSettingsViewCache,
 } from '../settingsViewCache'
-import StandardHiddenFeatureSwitches from '../../components/settings/StandardHiddenFeatureSwitches'
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
     success: vi.fn(),
@@ -221,7 +220,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       adaptiveColor: null,
     })
     useBackgroundStore.setState({
-      mode: 'gradient-1',
+      mode: 'gradient',
       glass: false,
       logoFollowTheme: true,
       hiddenFeatures: { ...DEFAULT_HIDDEN_FEATURES },
@@ -1017,7 +1016,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(onShowShortcuts).toHaveBeenCalledTimes(1)
   })
 
-  it('界面页主题卡片按版本区分：标准版 4 个基础主题，Pro 版额外含 Mac 液态玻璃与独立液态玻璃开关', async () => {
+  it('界面页主题卡片按版本区分：标准版与 Aura 仅 2 个基础主题「渐变」「模糊」，Pro 额外含 Mac 液态玻璃与独立液态玻璃开关', async () => {
     render(<SettingsView />)
     await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
     await goInterfaceTab()
@@ -1026,12 +1025,15 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(screen.queryByRole('heading', { name: '背景设置' })).toBeNull()
     const group = screen.getByRole('group', { name: '界面主题设置' })
     const themeButtons = group.querySelectorAll('button[aria-label^="主题："]')
-    expect(themeButtons).toHaveLength(IS_PRO_EDITION ? 5 : 4)
-    // 分组小标题（平面 / 渐变 / 模糊）已去掉，但每个卡片内的选项名称仍保留
+    expect(themeButtons).toHaveLength(IS_PRO_EDITION ? 3 : 2)
+    // 分组小标题（平面 / 渐变 / 模糊）已去掉；卡片名称去掉编号，不再有第二档
     expect(screen.queryByText('渐变')).toBeNull()
     expect(screen.queryByText('模糊')).toBeNull()
-    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveTextContent(
-      '渐变 1（Beta）'
+    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变' })).toHaveTextContent(
+      '渐变（Beta）'
+    )
+    expect(screen.getByRole('button', { name: '主题：模糊 · 模糊' })).toHaveTextContent(
+      '模糊（Beta）'
     )
     if (IS_PRO_EDITION) {
       const macGlassTheme = screen.getByRole('button', { name: '主题：液态玻璃 · Mac 液态玻璃' })
@@ -1043,30 +1045,29 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     }
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 1' })).toBeNull()
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 2' })).toBeNull()
-    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 1' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变' })).toHaveAttribute(
       'aria-pressed',
       'true'
     )
-    expect(screen.getByRole('button', { name: '主题：模糊 · 模糊 1' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '主题：渐变 · 渐变 2' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '主题：模糊 · 模糊 2' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '主题：渐变 · 渐变 1' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '主题：渐变 · 渐变 2' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '主题：模糊 · 模糊 1' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '主题：模糊 · 模糊 2' })).toBeNull()
 
     // 渐变 / 模糊卡片与液态玻璃开关不再展示说明介绍文字
     expect(screen.queryByText('左上近黑，右下极淡专辑色')).toBeNull()
-    expect(screen.queryByText('左上暗，右下透出专辑色')).toBeNull()
     expect(screen.queryByText('重模糊封面，暗调偏深')).toBeNull()
-    expect(screen.queryByText('深模糊封面，暗调柔和')).toBeNull()
     expect(screen.queryByText(/开启后按钮、侧栏、底栏与设置卡片使用半透明玻璃高光/)).toBeNull()
 
-    const gradient2 = screen.getByRole('button', { name: '主题：渐变 · 渐变 2' })
-    fireEvent.click(gradient2)
-    expect(useBackgroundStore.getState().mode).toBe('gradient-2')
-    await waitFor(() => expect(gradient2).toHaveAttribute('aria-pressed', 'true'))
+    const blur = screen.getByRole('button', { name: '主题：模糊 · 模糊' })
+    fireEvent.click(blur)
+    expect(useBackgroundStore.getState().mode).toBe('blur')
+    await waitFor(() => expect(blur).toHaveAttribute('aria-pressed', 'true'))
 
-    const blur1 = screen.getByRole('button', { name: '主题：模糊 · 模糊 1' })
-    fireEvent.click(blur1)
-    expect(useBackgroundStore.getState().mode).toBe('blur-2')
-    await waitFor(() => expect(blur1).toHaveAttribute('aria-pressed', 'true'))
+    const gradient = screen.getByRole('button', { name: '主题：渐变 · 渐变' })
+    fireEvent.click(gradient)
+    expect(useBackgroundStore.getState().mode).toBe('gradient')
+    await waitFor(() => expect(gradient).toHaveAttribute('aria-pressed', 'true'))
 
     if (IS_PRO_EDITION) {
       const macGlassTheme = screen.getByRole('button', {
@@ -1097,7 +1098,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(tip).toBeTruthy()
     expect(tip!).toHaveTextContent('开发者推荐')
     expect(tip!.className).toContain('opacity-0')
-    fireEvent.mouseOver(blur1)
+    fireEvent.mouseOver(blur)
     await waitFor(() => expect(tip!.className).toContain('opacity-100'))
   })
 
@@ -1123,28 +1124,21 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(mockApi.getDiagnosticsReport).not.toHaveBeenCalled()
   })
 
-  it('标准版保留旧状态过渡开关，可在无调试页入口时关闭已隐藏的液态玻璃状态', async () => {
+  it('标准版 / Aura 彻底移除旧液态玻璃主题与质感开关，即使旧状态仍为开启界面也不再出现入口', async () => {
     if (IS_PRO_EDITION) return
     useBackgroundStore.setState({ mode: 'liquid-glass', glass: true })
-    const view = render(<StandardHiddenFeatureSwitches advancedSwitch primaryColor="#3b82f6" />)
-    expect(screen.queryByRole('switch', { name: 'Agent 控制' })).toBeNull()
+    render(<SettingsView />)
+    await waitFor(() => expect(screen.getByText('/music/main')).toBeInTheDocument())
+    await goInterfaceTab()
 
-    const glassThemeSwitch = screen.getByRole('switch', { name: 'Mac 液态玻璃主题' })
-    expect(glassThemeSwitch).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(glassThemeSwitch)
-    expect(useBackgroundStore.getState().mode).toBe('gradient-1')
-    await waitFor(() => expect(glassThemeSwitch).toHaveAttribute('aria-checked', 'false'))
-
-    const glassControlSwitch = screen.getByRole('switch', { name: '液态玻璃质感' })
-    expect(glassControlSwitch).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(glassControlSwitch)
-    expect(useBackgroundStore.getState().glass).toBe(false)
-    await waitFor(() => expect(glassControlSwitch).toHaveAttribute('aria-checked', 'false'))
-
-    // 高级开关锁定时，过渡开关与已有隐藏开关一样只读
-    view.rerender(<StandardHiddenFeatureSwitches advancedSwitch={false} primaryColor="#3b82f6" />)
-    expect(screen.getByRole('switch', { name: 'Mac 液态玻璃主题' })).toBeDisabled()
-    expect(screen.getByRole('switch', { name: '液态玻璃质感' })).toBeDisabled()
+    const group = screen.getByRole('group', { name: '界面主题设置' })
+    expect(within(group).queryByText(/液态玻璃/)).toBeNull()
+    expect(within(group).queryByRole('button', { name: /液态玻璃/ })).toBeNull()
+    expect(within(group).queryByRole('switch', { name: /液态玻璃/ })).toBeNull()
+    expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(2)
+    expect(screen.queryByRole('switch', { name: 'Mac 液态玻璃主题' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: '液态玻璃质感' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '调试' })).toBeNull()
   })
 
   it('开发者模式只作为显示门，高级开关锁定子开关且不改状态与生效', async () => {
@@ -1176,13 +1170,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     expect(plane2Switch).toHaveAttribute('aria-checked', 'false')
     expect(plane1Switch).not.toBeDisabled()
 
-    // 打开两个隐藏功能子开关：界面页在默认主题外追加平面 1 / 2（标准版 4+2，Pro 版 5+2）
+    // 打开两个隐藏功能子开关：界面页在默认主题外追加平面 1 / 2（标准版 2+2，Pro 版 3+2）
     fireEvent.click(plane1Switch)
     fireEvent.click(plane2Switch)
     await goInterfaceTab()
     let group = screen.getByRole('group', { name: '界面主题设置' })
     expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(
-      IS_PRO_EDITION ? 7 : 6
+      IS_PRO_EDITION ? 5 : 4
     )
     const plane2 = screen.getByRole('button', { name: '主题：平面 · 平面 2' })
     fireEvent.click(plane2)
@@ -1202,7 +1196,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     await goInterfaceTab()
     group = screen.getByRole('group', { name: '界面主题设置' })
     expect(group.querySelectorAll('button[aria-label^="主题："]')).toHaveLength(
-      IS_PRO_EDITION ? 7 : 6
+      IS_PRO_EDITION ? 5 : 4
     )
     expect(screen.getByRole('button', { name: '主题：平面 · 平面 2' })).toHaveAttribute(
       'aria-pressed',
@@ -1237,13 +1231,13 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
     )
     expect(screen.getByRole('switch', { name: '平面 2 主题' })).toBeDisabled()
 
-    // 重新解锁高级开关后可正常调节；关闭当前平面 2 子开关：主题立即隐藏并回退渐变 1
+    // 重新解锁高级开关后可正常调节；关闭当前平面 2 子开关：主题立即隐藏并回退「渐变」
     fireEvent.click(screen.getByRole('switch', { name: '高级开关' }))
     const unlockedPlane2 = screen.getByRole('switch', { name: '平面 2 主题' })
     expect(unlockedPlane2).not.toBeDisabled()
     fireEvent.click(unlockedPlane2)
     expect(useBackgroundStore.getState().hiddenFeatures['plane-2']).toBe(false)
-    expect(useBackgroundStore.getState().mode).toBe('gradient-1')
+    expect(useBackgroundStore.getState().mode).toBe('gradient')
     await goInterfaceTab()
     expect(screen.queryByRole('button', { name: '主题：平面 · 平面 2' })).toBeNull()
     expect(screen.getByRole('button', { name: '主题：平面 · 平面 1' })).toBeInTheDocument()
@@ -1251,7 +1245,7 @@ describe('SettingsView · 音乐文件夹与主题色', () => {
       screen
         .getByRole('group', { name: '界面主题设置' })
         .querySelectorAll('button[aria-label^="主题："]')
-    ).toHaveLength(IS_PRO_EDITION ? 6 : 5)
+    ).toHaveLength(IS_PRO_EDITION ? 4 : 3)
   }, 15_000)
 
   it('macOS 原生 Mini 开关双端可见：非 macOS 默认开启但禁用并标注 Windows 端不可用', async () => {

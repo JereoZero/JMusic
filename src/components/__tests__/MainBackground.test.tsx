@@ -62,9 +62,9 @@ describe('MainBackground', () => {
   })
 
   it('渐变模式渲染专辑色渐变层', () => {
-    act(() => useBackgroundStore.setState({ mode: 'gradient-2' }))
+    act(() => useBackgroundStore.setState({ mode: 'gradient' }))
     const { container } = render(<MainBackground baseColor="#121212" />)
-    const layer = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
+    const layer = container.querySelector('[data-background-mode="gradient"]') as HTMLElement
     expect(layer).not.toBeNull()
     expect(layer.style.backgroundImage).toContain('linear-gradient(135deg')
     expect(layer.style.backgroundImage).toContain('color-mix')
@@ -90,9 +90,9 @@ describe('MainBackground', () => {
   })
 
   it('切歌取色未完成时保留上一首封面色，不闪回无封面默认背景', () => {
-    act(() => useBackgroundStore.setState({ mode: 'gradient-2' }))
+    act(() => useBackgroundStore.setState({ mode: 'gradient' }))
     const { container } = render(<MainBackground baseColor="#0b1c2c" />)
-    const layer = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
+    const layer = container.querySelector('[data-background-mode="gradient"]') as HTMLElement
     const baseLayer = container.querySelector('.main-background > div') as HTMLElement
     const before = layer.style.backgroundImage
     expect(baseLayer.style.backgroundColor).not.toBe('')
@@ -112,10 +112,10 @@ describe('MainBackground', () => {
     expect(baseLayer.style.backgroundColor).not.toBe('rgb(11, 28, 44)')
   })
 
-  it('模糊模式放大并模糊专辑图，模糊 2 使用 92px / 1.66', () => {
-    act(() => useBackgroundStore.setState({ mode: 'blur-2' }))
+  it('模糊模式放大并模糊专辑图，保留原界面「模糊 1」的 92px / 1.66 预设', () => {
+    act(() => useBackgroundStore.setState({ mode: 'blur' }))
     const { container } = render(<MainBackground baseColor="#121212" />)
-    const layer = container.querySelector('[data-background-mode="blur-2"]') as HTMLElement
+    const layer = container.querySelector('[data-background-mode="blur"]') as HTMLElement
     expect(layer).not.toBeNull()
     const blurred = layer.querySelector('.bg-cover') as HTMLElement
     expect(blurred.style.backgroundImage).toContain('data:image/jpeg;base64,QUJD')
@@ -167,9 +167,9 @@ describe('MainBackground', () => {
 
   it('渐变模式取色完成后保留旧渐变，新渐变层淡入', () => {
     vi.useFakeTimers()
-    act(() => useBackgroundStore.setState({ mode: 'gradient-2' }))
+    act(() => useBackgroundStore.setState({ mode: 'gradient' }))
     const { container } = render(<MainBackground baseColor="#121212" />)
-    const initial = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
+    const initial = container.querySelector('[data-background-mode="gradient"]') as HTMLElement
     const before = initial.style.backgroundImage
 
     act(() => {
@@ -189,9 +189,9 @@ describe('MainBackground', () => {
     })
 
     const previous = container.querySelector(
-      '[data-background-mode-previous="gradient-2"]'
+      '[data-background-mode-previous="gradient"]'
     ) as HTMLElement
-    const active = container.querySelector('[data-background-mode="gradient-2"]') as HTMLElement
+    const active = container.querySelector('[data-background-mode="gradient"]') as HTMLElement
     expect(previous.style.backgroundImage).toBe(before)
     expect(active.style.backgroundImage).not.toBe(before)
     expect(active).toHaveClass('main-bg-color-layer-enter')
@@ -199,7 +199,7 @@ describe('MainBackground', () => {
     act(() => {
       vi.advanceTimersByTime(400)
     })
-    expect(container.querySelector('[data-background-mode-previous="gradient-2"]')).toBeNull()
+    expect(container.querySelector('[data-background-mode-previous="gradient"]')).toBeNull()
   })
 
   it('液态玻璃取色完成后染色层与新封面都交叉淡入', () => {

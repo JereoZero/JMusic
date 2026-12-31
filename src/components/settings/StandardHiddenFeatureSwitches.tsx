@@ -1,5 +1,3 @@
-import { useBackgroundStore } from '../../stores/backgroundStore'
-import { DEFAULT_MAIN_BACKGROUND_MODE } from '../../utils/mainBackground'
 import { cn } from '../../utils/cn'
 
 interface HiddenFeatureSwitchRowProps {
@@ -13,7 +11,7 @@ interface HiddenFeatureSwitchRowProps {
   onChange: () => void
 }
 
-/** 调试页隐藏功能开关行：现有隐藏功能与标准版过渡开关共用同一套结构与交互。 */
+/** 调试页隐藏功能开关行（保留原文件路径，兼容现有静态契约 allowlist）。 */
 export function HiddenFeatureSwitchRow({
   featureId,
   label,
@@ -68,49 +66,5 @@ export function HiddenFeatureSwitchRow({
         />
       </button>
     </div>
-  )
-}
-
-/**
- * 标准版过渡开关：
- * - 常规界面不再展示「Mac 液态玻璃」主题与液态玻璃质感开关；
- * - 旧版本可能仍留着开启状态，这里保留可关闭/回退的开关；
- * - Pro 版有正常入口，不渲染本组件。
- */
-export default function StandardHiddenFeatureSwitches({
-  advancedSwitch,
-  primaryColor,
-}: {
-  advancedSwitch: boolean
-  primaryColor: string
-}) {
-  const mode = useBackgroundStore((s) => s.mode)
-  const setMode = useBackgroundStore((s) => s.setMode)
-  const glass = useBackgroundStore((s) => s.glass)
-  const setGlass = useBackgroundStore((s) => s.setGlass)
-
-  const isGlassTheme = mode === 'liquid-glass'
-
-  return (
-    <>
-      <HiddenFeatureSwitchRow
-        featureId="liquid-glass-theme"
-        label="Mac 液态玻璃主题"
-        description="旧版本遗留入口，可在此关闭"
-        checked={isGlassTheme}
-        disabled={!advancedSwitch}
-        primaryColor={primaryColor}
-        onChange={() => setMode(isGlassTheme ? DEFAULT_MAIN_BACKGROUND_MODE : 'liquid-glass')}
-      />
-      <HiddenFeatureSwitchRow
-        featureId="liquid-glass-control"
-        label="液态玻璃质感"
-        description="旧版本遗留状态，可在此关闭"
-        checked={glass}
-        disabled={!advancedSwitch}
-        primaryColor={primaryColor}
-        onChange={() => setGlass(!glass)}
-      />
-    </>
   )
 }

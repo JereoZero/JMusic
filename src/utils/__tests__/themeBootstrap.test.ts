@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { IS_PRO_EDITION } from '../../config/edition'
 import { useThemeStore } from '../../stores/themeStore'
 import { useBackgroundStore } from '../../stores/backgroundStore'
 import {
@@ -118,27 +119,30 @@ describe('主题持久化裁决（与 themeStore persist merge 同源）', () =>
 })
 
 describe('背景壳层持久化裁决（与 backgroundStore persist migrate/merge 同源）', () => {
-  it('档位校验：有效档位保留，未知值回退默认渐变 1', () => {
-    expect(resolveValidatedBackgroundMode('gradient-2')).toBe('gradient-2')
-    expect(resolveValidatedBackgroundMode('plane-1')).toBe('plane-1')
+  it('档位校验：新 id 与平面保留；旧 id 迁移到保留后的「渐变」或「模糊」；标准/Aura 的 liquid-glass 回退「渐变」', () => {
+    for (const mode of ['plane-1', 'plane-2', 'gradient', 'blur']) {
+      expect(resolveValidatedBackgroundMode(mode)).toBe(mode)
+    }
+    expect(resolveValidatedBackgroundMode('gradient-1')).toBe('gradient')
+    expect(resolveValidatedBackgroundMode('gradient-2')).toBe('gradient')
+    expect(resolveValidatedBackgroundMode('blur-1')).toBe('blur')
+    expect(resolveValidatedBackgroundMode('blur-2')).toBe('blur')
+    expect(resolveValidatedBackgroundMode('liquid-glass')).toBe(
+      IS_PRO_EDITION ? 'liquid-glass' : DEFAULT_MAIN_BACKGROUND_MODE
+    )
     expect(resolveValidatedBackgroundMode('unknown')).toBe(DEFAULT_MAIN_BACKGROUND_MODE)
+    expect(resolveValidatedBackgroundMode('default')).toBe(DEFAULT_MAIN_BACKGROUND_MODE)
   })
 
-  it('玻璃开关：显式布尔优先，缺失走 fallback', () => {
-    expect(resolvePersistedBackgroundGlass({ glass: true }, false)).toBe(true)
+  it('玻璃开关：仅 Pro 版保留，标准版 / Aura 无论旧值如何均强制关闭', () => {
+    expect(resolvePersistedBackgroundGlass({ glass: true }, false)).toBe(IS_PRO_EDITION)
     expect(resolvePersistedBackgroundGlass({ glass: false }, true)).toBe(false)
     expect(resolvePersistedBackgroundGlass({ mode: 'unknown' }, false)).toBe(false)
-    expect(resolvePersistedBackgroundGlass({ mode: 'plane-1' }, true)).toBe(true)
+    expect(resolvePersistedBackgroundGlass({ mode: 'plane-1' }, true)).toBe(IS_PRO_EDITION)
   })
 
-  it('readStoredBackgroundShell：只接受当前存储版本，坏 JSON / 旧版本 / 未知值回退默认', () => {
+  it('readStoredBackgroundShell：支持 v5 新值与 v4 旧值迁移，坏 JSON / 更早版本 / 未知值回退默认', () => {
     persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'gradient-2' }, 2)
-    expect(readStoredBackgroundShell()).toEqual({
-      mode: DEFAULT_MAIN_BACKGROUND_MODE,
-      glass: false,
-    })
-
-    persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'default' }, 2)
     expect(readStoredBackgroundShell()).toEqual({
       mode: DEFAULT_MAIN_BACKGROUND_MODE,
       glass: false,
@@ -147,10 +151,32 @@ describe('背景壳层持久化裁决（与 backgroundStore persist migrate/merg
     persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'plane-1', glass: false }, 4)
     expect(readStoredBackgroundShell()).toEqual({ mode: 'plane-1', glass: false })
 
+    for (const [legacy, expected] of [
+      ['gradient-1', 'gradient'],
+      ['gradient-2', 'gradient'],
+      ['blur-1', 'blur'],
+      ['blur-2', 'blur'],
+    ] as const) {
+      persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: legacy, glass: true }, 4)
+      expect(readStoredBackgroundShell()).toEqual({
+        mode: expected,
+        glass: IS_PRO_EDITION,
+      })
+    }
+
+    persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'liquid-glass', glass: true }, 4)
+    expect(readStoredBackgroundShell()).toEqual({
+      mode: IS_PRO_EDITION ? 'liquid-glass' : 'gradient',
+      glass: IS_PRO_EDITION,
+    })
+
+    persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'blur', glass: true }, 5)
+    expect(readStoredBackgroundShell()).toEqual({ mode: 'blur', glass: IS_PRO_EDITION })
+
     persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'nope', glass: true }, 4)
     expect(readStoredBackgroundShell()).toEqual({
       mode: DEFAULT_MAIN_BACKGROUND_MODE,
-      glass: true,
+      glass: IS_PRO_EDITION,
     })
 
     localStorage.setItem(MAIN_BACKGROUND_STORAGE_KEY, '{bad')
@@ -160,36 +186,60 @@ describe('背景壳层持久化裁决（与 backgroundStore persist migrate/merg
     })
   })
 
-  it('与 backgroundStore persist merge 结果一致：未知档位回退默认，玻璃保留当前值', () => {
+  it('与 backgroundStore persist merge 结果一致：旧档位迁移、标准/Aura 不激活液态玻璃，玻璃保留当前值', () => {
     const merge = useBackgroundStore.persist.getOptions().merge
     expect(merge).toBeTruthy()
     const current = useBackgroundStore.getState()
-    const merged = merge!({ mode: 'nope', glass: undefined }, current)
-    expect(merged.mode).toBe(DEFAULT_MAIN_BACKGROUND_MODE)
-    expect(merged.glass).toBe(current.glass)
-    expect(merged.logoFollowTheme).toBe(current.logoFollowTheme)
+
+    for (const [legacy, expected] of [
+      ['gradient-1', 'gradient'],
+      ['gradient-2', 'gradient'],
+      ['blur-1', 'blur'],
+      ['blur-2', 'blur'],
+    ] as const) {
+      const merged = merge!({ mode: legacy, glass: true }, current)
+      expect(merged.mode).toBe(expected)
+      expect(merged.glass).toBe(IS_PRO_EDITION)
+    }
+
+    const glass = merge!({ mode: 'liquid-glass', glass: true }, current)
+    expect(glass.mode).toBe(IS_PRO_EDITION ? 'liquid-glass' : 'gradient')
+    expect(glass.glass).toBe(IS_PRO_EDITION)
+
+    const unknown = merge!({ mode: 'nope', glass: undefined }, current)
+    expect(unknown.mode).toBe(DEFAULT_MAIN_BACKGROUND_MODE)
+    expect(unknown.glass).toBe(current.glass)
+    expect(unknown.logoFollowTheme).toBe(current.logoFollowTheme)
   })
 })
 
 describe('渲染前引导 applyInitialThemeAndShell', () => {
-  it('主界面：React 挂载前写入 --primary-color 与背景壳层 class/dataset', () => {
+  it('主界面（v4 旧值）：React 挂载前迁移到保留后的「渐变」，标准/Aura 不挂玻璃壳层 class', () => {
     persistRaw(THEME_STORAGE_KEY, { currentThemeId: 'orange', customColor: '#123456' })
-    persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'gradient-1', glass: true }, 4)
+    persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'gradient-2', glass: true }, 4)
 
     applyInitialThemeAndShell(root)
 
     expect(root.style.getPropertyValue('--primary-color')).toBe(THEMES.orange.primary)
     expect(root.classList.contains('main-bg-theme-shell')).toBe(true)
-    expect(root.classList.contains('main-bg-glass-shell')).toBe(true)
+    expect(root.classList.contains('main-bg-glass-shell')).toBe(IS_PRO_EDITION)
     expect(root.dataset.mainBackgroundKind).toBe('gradient')
-    expect(root.dataset.mainBackgroundMode).toBe('gradient-1')
+    expect(root.dataset.mainBackgroundMode).toBe('gradient')
     expect(root.dataset.mainBgTone).toBe(
       getBackgroundTone({
-        mode: 'gradient-1',
+        mode: 'gradient',
         base: NO_COVER_BACKGROUND_BASE,
         accent: NO_COVER_BACKGROUND_ACCENT,
       })
     )
+  })
+
+  it('旧 v4 liquid-glass：Pro 保留主题与玻璃壳，标准/Aura 渲染前回退「渐变」且不激活玻璃壳', () => {
+    persistRaw(MAIN_BACKGROUND_STORAGE_KEY, { mode: 'liquid-glass', glass: true }, 4)
+    applyInitialThemeAndShell(root)
+    expect(root.dataset.mainBackgroundMode).toBe(IS_PRO_EDITION ? 'liquid-glass' : 'gradient')
+    expect(root.dataset.mainBackgroundKind).toBe(IS_PRO_EDITION ? 'glass' : 'gradient')
+    expect(root.classList.contains('main-bg-glass-shell')).toBe(IS_PRO_EDITION)
   })
 
   it('平面主题不挂主题壳层类，也不写 mainBgTone', () => {

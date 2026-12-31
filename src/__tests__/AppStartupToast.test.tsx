@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen, waitFor } from '../test/utils'
 import { createTauriCoreMock } from '../test/tauriMocks'
+import { IS_PRO_EDITION } from '../config/edition'
 import App from '../App'
 
 // 完整 App 首屏在 jsdom 下冷启动可达 4 秒以上；单独放宽等待上限，避免与断言无关的超时抖动
@@ -28,7 +29,7 @@ const { uiState, backgroundState, coreInvokeMock } = vi.hoisted(() => ({
     setQueuePanelOpen: vi.fn(),
   },
   backgroundState: {
-    mode: 'gradient-1',
+    mode: 'gradient',
     setMode: vi.fn(),
     hiddenFeatures: { 'native-material': true } as Record<string, boolean>,
     glass: true,
@@ -165,7 +166,7 @@ vi.mock('@tauri-apps/api/webview', () => ({
 vi.mock('@tauri-apps/api/core', () =>
   createTauriCoreMock({ invoke: (...args) => coreInvokeMock(...args) })
 )
-// 原生材质仅在 macOS + Mac 液态玻璃主题下触发：本文件其余用例默认 gradient-1，不影响启动测试
+// 原生材质仅在 Pro 版 macOS + Mac 液态玻璃主题下触发：本文件其余用例默认 gradient，不影响启动测试
 vi.mock('../utils/platform', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../utils/platform')>()
   return { ...actual, isMacOS: true }
@@ -177,7 +178,7 @@ beforeEach(() => {
   toastWarningMock.mockClear()
   trackInitialLibraryLoadMock.mockClear()
   uiState.developerMode = false
-  backgroundState.mode = 'gradient-1'
+  backgroundState.mode = 'gradient'
   backgroundState.hiddenFeatures = { 'native-material': true }
   coreInvokeMock.mockReset()
   coreInvokeMock.mockImplementation(() => Promise.resolve({ success: true, data: null }))
@@ -259,7 +260,7 @@ describe('App 启动加载通知', () => {
     await waitFor(() => expect(restoredDependencyReady).toBe(true), APP_STARTUP_WAIT)
   }, 15_000)
 
-  it('macOS 原生材质安装失败时 App 完整回退 CSS 背景并重新渲染 MainBackground（S2-13）', async () => {
+  it('Pro 版 macOS 原生材质安装失败时完整回退 CSS 背景；标准版 / Aura 不请求原生材质与液态玻璃覆盖层', async () => {
     backgroundState.mode = 'liquid-glass'
     coreInvokeMock.mockImplementation((...args: unknown[]) => {
       const [cmd, payload] = args
@@ -281,6 +282,21 @@ describe('App 启动加载通知', () => {
       expect(document.documentElement.hasAttribute('data-native-material')).toBe(false)
       const root = document.querySelector('[data-mini-phase]') as HTMLElement
       expect(root.style.backgroundColor).not.toContain('8, 10, 14')
+      const nativeCalls = coreInvokeMock.mock.calls.filter(([cmd]) => {
+        const name = String(cmd)
+        return name === 'set_native_material' || name.startsWith('native_glass')
+      })
+      if (IS_PRO_EDITION) {
+        expect(
+          nativeCalls.some(
+            ([cmd, payload]) =>
+              cmd === 'set_native_material' && (payload as { enabled?: boolean }).enabled === true
+          )
+        ).toBe(true)
+      } else {
+        // 标准版 / Aura 不挂载原生材质与玻璃覆盖层同步组件，不向 Rust 发任何相关命令
+        expect(nativeCalls).toEqual([])
+      }
     } finally {
       warnSpy.mockRestore()
     }

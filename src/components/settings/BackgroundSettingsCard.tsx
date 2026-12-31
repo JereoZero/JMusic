@@ -48,10 +48,7 @@ function ThemePreview({
       <div
         className="h-full w-full"
         style={{
-          backgroundImage:
-            mode === 'gradient-1'
-              ? `linear-gradient(135deg, color-mix(in srgb, ${base} 72%, #04060a) 0%, color-mix(in srgb, ${accent} 5%, ${base}) 58%, color-mix(in srgb, ${accent} 18%, ${base}) 100%)`
-              : `radial-gradient(110% 100% at 100% 100%, color-mix(in srgb, ${accent} 34%, transparent) 0%, transparent 68%), linear-gradient(135deg, color-mix(in srgb, ${base} 82%, #04060a) 0%, color-mix(in srgb, ${accent} 18%, ${base}) 48%, color-mix(in srgb, ${accent} 52%, ${base}) 100%)`,
+          backgroundImage: `linear-gradient(135deg, color-mix(in srgb, ${base} 72%, #04060a) 0%, color-mix(in srgb, ${accent} 5%, ${base}) 58%, color-mix(in srgb, ${accent} 18%, ${base}) 100%)`,
         }}
       />
     )
@@ -79,7 +76,6 @@ function ThemePreview({
     )
   }
   if (kind === 'blur') {
-    const deep = mode === 'blur-2'
     const art = `radial-gradient(circle at 22% 28%, ${accent} 0%, transparent 48%), radial-gradient(circle at 78% 24%, #f3e7d0 0%, transparent 36%), radial-gradient(circle at 62% 78%, #2aa8ff 0%, transparent 50%), linear-gradient(135deg, color-mix(in srgb, ${accent} 58%, #09121d), ${base})`
     return (
       <div className="relative h-full w-full overflow-hidden">
@@ -87,16 +83,14 @@ function ThemePreview({
           className="absolute inset-0"
           style={{
             backgroundImage: art,
-            filter: `blur(${deep ? 5.5 : 5.2}px) saturate(${deep ? 1.5 : 1.3}) brightness(${deep ? 0.78 : 0.86})`,
+            filter: 'blur(5.5px) saturate(1.5) brightness(0.78)',
             transform: 'scale(1.14)',
           }}
         />
         <div
           className="absolute inset-0"
           style={{
-            backgroundImage: deep
-              ? 'linear-gradient(160deg, rgba(4,7,12,0.46), rgba(4,7,12,0.68))'
-              : 'linear-gradient(160deg, rgba(4,7,12,0.40), rgba(4,7,12,0.60))',
+            backgroundImage: 'linear-gradient(160deg, rgba(4,7,12,0.46), rgba(4,7,12,0.68))',
           }}
         />
       </div>
@@ -105,7 +99,7 @@ function ThemePreview({
   return null
 }
 
-/** 设置 → 界面 → 背景主题：平面 / 渐变 / 模糊；Pro 版额外显示 Mac 液态玻璃主题与独立液态玻璃开关 */
+/** 设置 → 界面 → 背景主题：标准版 / Aura 仅「渐变」「模糊」；Pro 版另有 Mac 液态玻璃主题与独立液态玻璃开关 */
 export default function BackgroundSettingsCard() {
   const mode = useBackgroundStore((s) => s.mode)
   const setMode = useBackgroundStore((s) => s.setMode)
@@ -126,9 +120,8 @@ export default function BackgroundSettingsCard() {
   )
   const gradientOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'gradient')
   const blurOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'blur')
-  const glassOptions = IS_PRO_EDITION
-    ? MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'glass')
-    : []
+  // 标准版 / Aura 的 MAIN_BACKGROUND_OPTIONS 不含液态玻璃；Pro 版额外保留该主题与独立玻璃质感开关
+  const glassOptions = MAIN_BACKGROUND_OPTIONS.filter((option) => option.group === 'glass')
   // 去掉「平面 / 渐变 / 模糊」分组小标题后，所有可见主题按原布局排成两列长条；
   // 每个选项自己的名称仍保留在卡片内。Pro 版「Mac 液态玻璃」作为最后一个可见主题排在最后。
   const visibleOptions = [...planeOptions, ...gradientOptions, ...blurOptions, ...glassOptions]
@@ -168,7 +161,7 @@ export default function BackgroundSettingsCard() {
         </div>
       </button>
     )
-    if (option.id === 'blur-2') {
+    if (option.id === 'blur') {
       return (
         <Tooltip key={option.id} label="开发者推荐" side="top" className="!flex h-full w-full">
           {card}
