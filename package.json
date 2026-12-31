@@ -48,6 +48,7 @@
     "check:startup:self-test": "node scripts/check-startup-smoke.mjs --self-test",
     "check:ui-layout": "node scripts/check-lyrics-layout.mjs",
     "check:mini-layout": "node scripts/check-mini-layout.mjs",
+    "check:aura-flows": "node scripts/check-aura-flows.mjs",
     "check:core-flows": "node scripts/check-core-flows.mjs",
     "check:probes": "npm run check:startup:self-test && npm run check:startup && npm run check:core-flows && npm run check:mini-layout",
     "check:perf-gate": "bash scripts/check-perf-gate.sh",
