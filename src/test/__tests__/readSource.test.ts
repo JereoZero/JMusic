@@ -34,6 +34,17 @@ describe('readSource 共享源码读取 helper', () => {
     expect(validateStaticContractAllowlist([valid], new Date('2026-12-31T00:00:00Z'))).toEqual([])
     expect(
       validateStaticContractAllowlist(
+        [
+          {
+            ...valid,
+            sources: ['package.json', 'tsconfig.json', 'vite.config.ts'],
+          },
+        ],
+        new Date('2026-12-31T00:00:00Z')
+      )
+    ).toEqual([])
+    expect(
+      validateStaticContractAllowlist(
         [{ ...valid, owner: '', reviewBy: '2026-01-01' }],
         new Date('2026-12-31T00:00:00Z')
       )

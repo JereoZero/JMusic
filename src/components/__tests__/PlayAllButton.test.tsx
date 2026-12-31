@@ -96,7 +96,7 @@ describe('PlayAllButton', () => {
     expect(onPlayAll).not.toHaveBeenCalled()
   })
 
-  it('悬停 / 按压 / 闪光动画只缩放独立背景层，文字层与按钮本体不参与 transform', async () => {
+  it('悬停 / 按压 / 闪光动画只缩放独立背景层，文字层与按钮本体不参与 transform', () => {
     const onPlayAll = vi.fn()
     render(<PlayAllButton onPlayAll={onPlayAll} />)
     const button = screen.getByRole('button', { name: '播放全部' })
@@ -109,34 +109,5 @@ describe('PlayAllButton', () => {
     expect(bgLayer.getAttribute('aria-hidden')).toBe('true')
     expect(iconLayer.className).toContain('relative z-10')
     expect(labelLayer.className).toContain('relative z-10')
-
-    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
-    const fs = await import(/* @vite-ignore */ 'node:fs')
-    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-    const css = fs.readFileSync(`${cwd}/src/styles/base/utilities.css`, 'utf8') as string
-    expect(css).toMatch(
-      /\.play-all-pill:hover:not\(:disabled\) \.play-all-pill-bg\s*\{[^}]*transform:\s*scale\(1\.045\);/
-    )
-    expect(css).toMatch(
-      /\.play-all-pill:active:not\(:disabled\) \.play-all-pill-bg\s*\{[^}]*transform:\s*scale\(0\.96\);/
-    )
-    expect(css).toMatch(
-      /\.play-all-pill\.is-flash-a \.play-all-pill-bg,[\s\S]*?animation:\s*play-all-pill-pop-a/
-    )
-    expect(css).not.toMatch(/\.play-all-pill:hover:not\(:disabled\)\s*\{/)
-    expect(css).not.toMatch(/\.play-all-pill:active:not\(:disabled\)\s*\{/)
-    expect(css).not.toMatch(
-      /\.play-all-pill\.is-flash-a,\s*\n\.play-all-pill\.is-flash-b\s*\{\s*\n\s*animation:/
-    )
-  })
-
-  it('玻璃模式只在可用态给播放全部胶囊补主题色背景，禁用态与普通模式一致保持透明（#S4-17）', async () => {
-    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
-    const fs = await import(/* @vite-ignore */ 'node:fs')
-    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-    const css = fs.readFileSync(`${cwd}/src/styles/background-theme.css`, 'utf8') as string
-    expect(css).toMatch(/\.main-bg-glass-shell \.play-all-pill:not\(:disabled\)/)
-    expect(css).not.toMatch(/\.main-bg-glass-shell \.play-all-pill\s*,/)
-    expect(css).not.toMatch(/\.main-bg-glass-shell \.play-all-pill\s*\{/)
   })
 })

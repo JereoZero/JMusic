@@ -1,10 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { readSource } from '../../test/readSource'
 
 async function readStyle(relativePath: string): Promise<string> {
-  // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取 CSS 做静态契约断言
-  const fs = await import(/* @vite-ignore */ 'node:fs')
-  const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-  return fs.readFileSync(`${cwd}/src/styles/${relativePath}`, 'utf8') as string
+  return readSource(`src/styles/${relativePath}`)
 }
 
 describe('Tailwind CSS v4 迁移视觉兼容', () => {

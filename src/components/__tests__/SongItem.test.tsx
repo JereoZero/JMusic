@@ -128,6 +128,26 @@ describe('SongItem 行内跳转', () => {
       key: '未知歌手',
     })
   })
+
+  it('「正在播放」定位目标行使用主色底呼吸高亮，不再叠加常驻描边外框', () => {
+    const { container } = render(
+      <SongItem
+        song={makeSong()}
+        index={0}
+        isCurrent
+        isLiked={false}
+        isHidden={false}
+        isLocateTarget
+        columnConfig={{ showLike: false, showHide: false, showAddToPlaylist: false }}
+        onToggleLike={vi.fn()}
+        onToggleHidden={vi.fn()}
+        onItemClick={vi.fn()}
+      />
+    )
+    const row = container.querySelector('[data-song-item]') as HTMLElement
+    expect(row).toHaveClass('song-locate-pulse')
+    expect(row.className).not.toContain('ring-1 ring-inset ring-white/15')
+  })
 })
 
 describe('SongItem 格式支持状态', () => {
