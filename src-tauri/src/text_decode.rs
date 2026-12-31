@@ -11,11 +11,11 @@ use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 
 /// 按 UTF-16（LE/BE）解码字节流；末尾残缺的半个码元丢弃，非法代理对替换为 U+FFFD。
 fn decode_utf16(bytes: &[u8], little_endian: bool) -> String {
-    let units = bytes.chunks_exact(2).map(|pair| {
+    let units = bytes.as_chunks::<2>().0.iter().map(|pair| {
         if little_endian {
-            u16::from_le_bytes([pair[0], pair[1]])
+            u16::from_le_bytes(*pair)
         } else {
-            u16::from_be_bytes([pair[0], pair[1]])
+            u16::from_be_bytes(*pair)
         }
     });
     char::decode_utf16(units)

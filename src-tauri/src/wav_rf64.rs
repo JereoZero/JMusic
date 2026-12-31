@@ -113,7 +113,7 @@ pub(crate) fn inspect_rf64(path: &Path) -> Option<Rf64Info> {
     if table_entries > 0 && table_entries <= RF64_MAX_DS64_TABLE_ENTRIES {
         let mut table = vec![0u8; table_entries as usize * 12];
         if file.read_exact(&mut table).is_ok() {
-            for entry in table.chunks_exact(12) {
+            for entry in table.as_chunks::<12>().0 {
                 ds64_table.push((
                     [entry[0], entry[1], entry[2], entry[3]],
                     le_u64(&entry[4..12]),
