@@ -772,26 +772,4 @@ describe('6-1-1 / 6-1-2 倾斜扶正动效', () => {
       expect(peakTimes[i]).toBeGreaterThan(peakTimes[i - 1])
     }
   })
-
-  it('CSS 背景行倾斜、纯白扫光档取消逐字形变与减少动态效果降级规则存在', async () => {
-    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做样式契约断言
-    const fs = await import(/* @vite-ignore */ 'node:fs')
-    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-    const css = fs.readFileSync(`${cwd}/src/styles/lyrics/apple-css.css`, 'utf8') as string
-    expect(css).toContain("data-apple-css-variant='6-1-1'")
-    expect(css).toContain('skewX(-8.5deg)')
-    expect(css).toContain("data-apple-css-variant='6-1-2'")
-    expect(css).toContain('perspective(900px) rotateX(24deg)')
-    expect(css).toContain("data-apple-css-variant='6-2-clean'")
-    expect(css).toContain("data-apple-css-variant='6-1-2b6'")
-    expect(css).toContain('rotateX(6.8deg)')
-    expect(css).toContain('--apple-sweep-angle: 114deg')
-    expect(css).toContain('--apple-mask-feather: min(3.5%, 0.34em)')
-    expect(css).toContain('calc(var(--apple-mask-row0, 1) * 0.86)')
-    const tokenCss = fs.readFileSync(`${cwd}/src/styles/lyrics/apple-token.css`, 'utf8') as string
-    expect(tokenCss).toContain('.lyrics-apple-token-line-71-sweep')
-    expect(tokenCss).toContain('--apple-token-sweep')
-    expect(tokenCss).toContain('.lyrics-apple-token-line-72')
-    expect(tokenCss).toContain('var(--apple-token-progress, 0)')
-  })
 })

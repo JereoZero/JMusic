@@ -83,6 +83,22 @@ describe.each([
 
     const modeBtn = screen.getByRole('button', { name: '顺序播放' })
     const likeBtn = screen.getByRole('button', { name: '添加到喜欢' })
+    const playBtn = transport.querySelector('.lyrics-apple-play') as HTMLElement
+    // 播控键统一挂 Dock 缩放过渡，不被组件自身的 transition 覆盖 scale
+    expect(modeBtn).toHaveClass(
+      'lyrics-apple-transport-aux',
+      'lyrics-apple-mode',
+      'dock-hover-scale'
+    )
+    expect(likeBtn).toHaveClass(
+      'lyrics-apple-transport-aux',
+      'lyrics-apple-like',
+      'dock-hover-scale'
+    )
+    expect(playBtn).toHaveClass('lyrics-apple-play', 'dock-hover-scale')
+    for (const skip of Array.from(transport.querySelectorAll('.lyrics-apple-skip'))) {
+      expect(skip).toHaveClass('dock-hover-scale')
+    }
     fireEvent.click(modeBtn)
     expect(onCyclePlayMode).toHaveBeenCalledTimes(1)
     expect(modeBtn).toHaveAttribute('data-apple-pop', '1')
