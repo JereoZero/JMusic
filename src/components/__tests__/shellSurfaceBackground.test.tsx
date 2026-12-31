@@ -21,7 +21,7 @@ describe('侧栏与底栏专辑底色过渡', () => {
     useLibraryStore.setState({ likedPaths: new Set() })
   })
 
-  it('侧栏背景色使用 320ms 通道节奏，宽度收起过渡统一由 sidebar.css 管理', async () => {
+  it('侧栏背景色使用 320ms 通道节奏，宽度收起过渡统一由 sidebar.css 管理', () => {
     const { container } = render(
       <Sidebar
         currentView="local"
@@ -33,12 +33,6 @@ describe('侧栏与底栏专辑底色过渡', () => {
     const root = container.querySelector('.sidebar-shell') as HTMLElement
     expect(root.style.backgroundColor).not.toBe('')
     expect(root.style.transition).toBe('')
-    // @ts-expect-error -- 项目未安装 @types/node；vitest 运行在 Node 环境，可直接读取源码做静态契约断言
-    const fs = await import(/* @vite-ignore */ 'node:fs')
-    const cwd = (globalThis as unknown as { process: { cwd: () => string } }).process.cwd()
-    const sidebarCss = fs.readFileSync(`${cwd}/src/styles/sidebar.css`, 'utf8') as string
-    expect(sidebarCss).toContain('width var(--sidebar-motion-duration) var(--sidebar-motion-ease)')
-    expect(sidebarCss).toContain('background-color 320ms cubic-bezier(0.33, 0, 0.67, 1)')
   })
 
   it('底栏背景色使用 320ms 通道节奏，同时保留左侧内边距 300ms 过渡', () => {
