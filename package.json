@@ -52,6 +52,7 @@
     "check:core-flows": "node scripts/check-core-flows.mjs",
     "check:probes": "npm run check:startup:self-test && npm run check:startup && npm run check:core-flows && npm run check:mini-layout",
     "check:probes:matrix": "node scripts/check-probe-matrix.mjs",
+    "check:probes:matrix:self-test": "node scripts/check-probe-matrix.mjs --self-test",
     "check:perf-gate": "bash scripts/check-perf-gate.sh",
     "check:perf-gate:self-test": "node scripts/perf-gate.mjs self-test",
     "gen:types": "node scripts/generate-types.mjs",

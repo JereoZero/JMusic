@@ -223,7 +223,11 @@ async function runProbe({ distDir, chromePath, timeoutMs, style, viewport, scree
       { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false },
       sessionId
     )
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: buildLyricsStubSource() }, sessionId)
+    await cdp.send(
+      'Page.addScriptToEvaluateOnNewDocument',
+      { source: buildLyricsStubSource() },
+      sessionId
+    )
     await cdp.send(
       'Page.addScriptToEvaluateOnNewDocument',
       {
@@ -231,9 +235,24 @@ async function runProbe({ distDir, chromePath, timeoutMs, style, viewport, scree
       },
       sessionId
     )
+    // Page.navigate 的 CDP 响应受共享 CdpClient 的 10s 命令超时限制；启动慢时以 timeoutMs 内的 load event 为准，
+    // 不让命令响应超时先误杀导航，超时后再汇总实际原因。
     const loadWaiter = cdp.waitForEvent('Page.loadEventFired', sessionId, timeoutMs)
-    await cdp.send('Page.navigate', { url }, sessionId)
-    await loadWaiter
+    const navigationPromise = cdp.send('Page.navigate', { url }, sessionId).then(
+      (result) => ({ result }),
+      (error) => ({ error })
+    )
+    const loadEvent = await loadWaiter
+    if (!loadEvent) {
+      const navigation = await navigationPromise
+      const detail = navigation.error
+        ? `；Page.navigate: ${navigation.error.message}`
+        : navigation.result?.errorText
+          ? `；Page.navigate: ${navigation.result.errorText}`
+          : ''
+      throw new Error(`页面加载未在 ${timeoutMs}ms 内完成${detail}`)
+    }
+    void navigationPromise
 
     await waitForExpr(
       cdp,
@@ -508,7 +527,9 @@ export function evaluateLyricsOverflow(layout, requestedStyle = 'classic') {
 
   // apple-css（歌词 6）
   if (style !== 'apple-css') {
-    failures.push(`未进入预期的歌词 6 apple-css 样式（实际 data-lyrics-style="${style || '缺失'}"）`)
+    failures.push(
+      `未进入预期的歌词 6 apple-css 样式（实际 data-lyrics-style="${style || '缺失'}"）`
+    )
   }
   if (!layout?.appleLineCount) failures.push('未找到任何歌词 6 歌词行 .lyrics-apple-line')
   const active = (layout?.appleLines || []).find((line) => line.isActive)
@@ -544,7 +565,9 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   const chromePath = findChrome(args.chrome)
   if (!chromePath) {
-    console.error('❌ 未找到 Chrome/Chromium/Edge 可执行文件；可用 --chrome <path> 或 CHROME_BIN 指定')
+    console.error(
+      '❌ 未找到 Chrome/Chromium/Edge 可执行文件；可用 --chrome <path> 或 CHROME_BIN 指定'
+    )
     process.exit(2)
   }
   const indexPath = path.join(args.dist, 'index.html')
@@ -598,7 +621,9 @@ async function main() {
   }
   if (!args.quiet) {
     if (result.ok) {
-      const current = result.layout?.lines?.find((l) => l.isCurrent) || result.layout?.appleLines?.find((l) => l.isActive)
+      const current =
+        result.layout?.lines?.find((l) => l.isCurrent) ||
+        result.layout?.appleLines?.find((l) => l.isActive)
       const extra =
         result.style === 'apple-css'
           ? current?.maskBottomVsGlyphBottom != null
@@ -620,8 +645,7 @@ async function main() {
 }
 
 const isDirectRun =
-  !!process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
 if (isDirectRun) {
   main().catch((error) => {

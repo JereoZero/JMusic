@@ -122,8 +122,8 @@ jobs:
         run: npm test
 
       # 统一探针矩阵：脚本内部直接调 vite build 构建标准/Pro/Aura 临时 dist（不触发 gen:types 的 Rust 依赖），
-      # 再跑启动冒烟、标准核心流程、三版小窗布局与 Aura Mini↔歌词流程。
-      - name: Browser probes (standard / Pro / Aura)
+      # 再跑启动冒烟、标准核心流程、标准版歌词1（classic）/歌词6（style 6）布局、三版小窗布局与 Aura Mini↔歌词流程。
+      - name: Browser probes (lyrics layout + standard / Pro / Aura matrix)
         run: npm run check:probes:matrix
 
   # ===== 构建：仅 tag push 触发，依赖 CI 通过 =====
