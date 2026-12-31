@@ -9,7 +9,7 @@
 
 ## 静态契约测试 allowlist 规范
 
-1. 读取生产源码做字符串/结构断言的测试，必须登记在 `staticContractAllowlist.ts` 的 `STATIC_CONTRACT_ALLOWLIST`。
+1. 读取生产源码做字符串/结构断言的测试，必须登记到 `src/test/allowlist/` 下对应领域文件（`components.ts` 归 1号、`interaction.ts` 归 2号、`lyrics.ts` 归 3号、`mini.ts` 归 5号、`cover.ts` 归 8号），由 `staticContractAllowlist.ts` 汇总为 `STATIC_CONTRACT_ALLOWLIST`；不要直接修改聚合入口或其他领域的登记文件。
 2. 每条登记包含 `testFile`、`sources`、`owner`、`reviewBy`（YYYY-MM-DD）和 `rationale`。
 3. 新静态契约测试不得绕过登记；到期前由 owner 转成行为/运行时断言，或向 9号 申请续期。
 4. 1A 本批只提供 helper 与规范，不批量迁移存量静态契约测试；1B 映射表经 9号 确认后逐项登记并实施转换。
