@@ -157,6 +157,19 @@ export const STATIC_CONTRACT_ALLOWLIST: readonly StaticContractAllowlistEntry[] 
     rationale:
       '第二阶段 b 组动效反馈小包：将 PlaybackFeedbackMotion 与 usePressFlash 中的 CSS/调用点源码断言收敛为 node 集中契约，保留 S4-12 封面播放降级与 S4-13 脉冲环清理锚点；hook 计时/变量隔离行为仍由 usePressFlash.test.tsx 覆盖；2027-03-31 前逐项转行为或向 9号申请续期。',
   },
+  {
+    testFile: 'src/styles/__tests__/coverMotionContracts.test.ts',
+    sources: [
+      'src/styles/base/utilities.css',
+      'src/hooks/useCrispHoverCover.ts',
+      'src/components/PlayerBar.tsx',
+      'src/components/player/lyrics/LyricsDockControls.tsx',
+    ],
+    owner: '8号（封面媒体）',
+    reviewBy: '2027-03-31',
+    rationale:
+      '8号第二批封面动效测试收口：保留底栏/歌词退出封面清晰缩放、设备像素对齐与左下歌曲信息固定文字的 CSS/接线静态契约；行为动画由 useCrispHoverCover.test.ts 与 PlayerBar.test.tsx 覆盖；2027-03-31 前由 8号逐项转行为或向 9号申请续期。',
+  },
 ]
 
 const REPO_PATH_PATTERN = /^(?:src|scripts|src-tauri)\//
