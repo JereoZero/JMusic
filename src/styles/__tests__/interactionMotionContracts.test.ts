@@ -716,4 +716,31 @@ describe('2号动效交互集中契约（node）', () => {
       expect(source).not.toContain('sidebar-nav-primary space-y-1')
     })
   })
+
+  describe('EntityRail 选中弹跳动效降级（S2-14）', () => {
+    it('默认保留选中弹性反馈动画', async () => {
+      const css = await read('src/styles/base/m3.css')
+      expect(css).toMatch(
+        /\.entity-rail-item-selection-pop\s*\{\s*animation:\s*entity-rail-select-pop\s+420ms/
+      )
+    })
+
+    it('prefers-reduced-motion 下禁用选中弹跳动画', async () => {
+      const css = await read('src/styles/base/m3.css')
+      const reducedStart = css.indexOf('@media (prefers-reduced-motion: reduce)')
+      expect(reducedStart).toBeGreaterThan(-1)
+      const reduced = css.slice(reducedStart, css.indexOf('html.low-performance', reducedStart))
+      expect(reduced).toMatch(/\.entity-rail-item-selection-pop\s*\{\s*animation:\s*none;?\s*\}/)
+    })
+
+    it('低性能模式同样禁用选中弹跳动画', async () => {
+      const css = await read('src/styles/base/m3.css')
+      const lowStart = css.indexOf('html.low-performance')
+      expect(lowStart).toBeGreaterThan(-1)
+      const low = css.slice(lowStart)
+      expect(low).toMatch(
+        /html\.low-performance\s+\.entity-rail-item-selection-pop\s*\{\s*animation:\s*none;?\s*\}/
+      )
+    })
+  })
 })
