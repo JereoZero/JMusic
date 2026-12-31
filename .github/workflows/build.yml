@@ -121,6 +121,13 @@ jobs:
       - name: Standard tests
         run: npm test
 
+      # 浏览器探针基于真实生产 dist：直接 vite build，避免 npm run build 的 prebuild → gen:types 引入 Rust 依赖。
+      - name: Build standard frontend dist
+        run: npx vite build
+
+      - name: Standard browser probes
+        run: npm run check:probes
+
   # ===== 构建：仅 tag push 触发，依赖 CI 通过 =====
   build:
     needs: ci
