@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { fireEvent, render, waitFor } from '../../../test/utils'
+import { act, fireEvent, render } from '../../../test/utils'
 import LyricsClassicImmersive from '../LyricsClassicImmersive'
 
 const baseProps = {
@@ -64,28 +64,27 @@ describe('歌词 10 系测试档（11 光场版 / 12 黑胶舞台版）', () => 
     expect(container.querySelector('[data-lyrics-10-cover="lightfield"]')).toHaveClass('is-paused')
   })
 
-  it('11 光场版：切歌时保留旧光场层、新光场层淡入，封面走交叉淡入', async () => {
-    const { container, rerender } = render(
-      <LyricsClassicImmersive {...baseProps} variant="lightfield" />
-    )
-    await waitFor(() => {
+  it('11 光场版：切歌时保留旧光场层、新光场层淡入，封面走交叉淡入', () => {
+    vi.useFakeTimers()
+    try {
+      const { container, rerender } = render(
+        <LyricsClassicImmersive {...baseProps} variant="lightfield" />
+      )
       expect(container.querySelectorAll('.lyrics-classic-field')).toHaveLength(1)
-    })
-    const before = container.querySelector('[data-p4-field-layer="active"]') as HTMLElement
-    const oldAccent = before.style.getPropertyValue('--p4-accent')
+      const before = container.querySelector('[data-p4-field-layer="active"]') as HTMLElement
+      const oldAccent = before.style.getPropertyValue('--p4-accent')
 
-    rerender(
-      <LyricsClassicImmersive
-        {...baseProps}
-        variant="lightfield"
-        fieldAccent="#7ce8d0"
-        bgColor="#351f52"
-        title="Counting Stars"
-        coverSrc="COVER_B"
-      />
-    )
+      rerender(
+        <LyricsClassicImmersive
+          {...baseProps}
+          variant="lightfield"
+          fieldAccent="#7ce8d0"
+          bgColor="#351f52"
+          title="Counting Stars"
+          coverSrc="COVER_B"
+        />
+      )
 
-    await waitFor(() => {
       const layers = Array.from(
         container.querySelectorAll('.lyrics-classic-field')
       ) as HTMLElement[]
@@ -96,7 +95,25 @@ describe('歌词 10 系测试档（11 光场版 / 12 黑胶舞台版）', () => 
       expect(layers[1]).toHaveClass('lyrics-classic-field-enter')
       expect(container.querySelector('.lyrics-10-cover-button .crossfade-image-enter')).toBeTruthy()
       expect(container.querySelector('.lyrics-classic-title')).toHaveTextContent('Counting Stars')
-    })
+      const newAccent = layers[1].style.getPropertyValue('--p4-accent')
+
+      // 900ms 交叉淡入期间保留旧层；再加 80ms 收尾后只留当前层——用可控时钟推进，不真实等待
+      act(() => {
+        vi.advanceTimersByTime(900)
+      })
+      expect(container.querySelectorAll('.lyrics-classic-field')).toHaveLength(2)
+      act(() => {
+        vi.advanceTimersByTime(80)
+      })
+      const settled = Array.from(
+        container.querySelectorAll('.lyrics-classic-field')
+      ) as HTMLElement[]
+      expect(settled).toHaveLength(1)
+      expect(settled[0]).toHaveAttribute('data-p4-field-layer', 'active')
+      expect(settled[0].style.getPropertyValue('--p4-accent')).toBe(newAccent)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('12 黑胶舞台版：使用固定 L4 背景和整张黑胶，播放时旋转、暂停时停转', () => {
@@ -138,32 +155,35 @@ describe('歌词 10 系测试档（11 光场版 / 12 黑胶舞台版）', () => 
     expect(disc).toHaveClass('is-paused')
   })
 
-  it('12 黑胶舞台版：切歌时黑胶与固定背景不重挂载，唱片中心封面交叉淡入', async () => {
-    const { container, rerender } = render(
-      <LyricsClassicImmersive {...baseProps} variant="vinyl" />
-    )
-    const discBefore = container.querySelector('.lyrics-10-vinyl-disc')
-    const fieldBefore = container.querySelector('.lyrics-10-l4-field')
-    expect(discBefore).toBeTruthy()
+  it('12 黑胶舞台版：切歌时黑胶与固定背景不重挂载，唱片中心封面交叉淡入', () => {
+    vi.useFakeTimers()
+    try {
+      const { container, rerender } = render(
+        <LyricsClassicImmersive {...baseProps} variant="vinyl" />
+      )
+      const discBefore = container.querySelector('.lyrics-10-vinyl-disc')
+      const fieldBefore = container.querySelector('.lyrics-10-l4-field')
+      expect(discBefore).toBeTruthy()
 
-    rerender(
-      <LyricsClassicImmersive
-        {...baseProps}
-        variant="vinyl"
-        title="Counting Stars"
-        coverSrc="COVER_B"
-        isPlaying={false}
-        isPaused
-      />
-    )
+      rerender(
+        <LyricsClassicImmersive
+          {...baseProps}
+          variant="vinyl"
+          title="Counting Stars"
+          coverSrc="COVER_B"
+          isPlaying={false}
+          isPaused
+        />
+      )
 
-    await waitFor(() => {
       expect(container.querySelector('.lyrics-10-vinyl-disc')).toBe(discBefore)
       expect(container.querySelector('.lyrics-10-l4-field')).toBe(fieldBefore)
       const labelImages = container.querySelectorAll('.lyrics-10-vinyl-label img')
       expect(labelImages.length).toBe(2)
       expect(container.querySelector('.lyrics-classic-title')).toHaveTextContent('Counting Stars')
-    })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('10 系上一首 / 下一首：复用样式 6 双层图标，点击后写入左右滚动标记并调用切歌', () => {
