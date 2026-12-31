@@ -135,7 +135,9 @@ describe('LyricsView', () => {
   })
 
   it('渐变 / 模糊背景主题下普通歌词页只叠半透明专辑色，让整屏背景穿透', async () => {
-    useBackgroundStore.setState({ mode: 'gradient-2' })
+    act(() => {
+      useBackgroundStore.setState({ mode: 'gradient-2' })
+    })
     try {
       render(<LyricsView onClose={vi.fn()} />)
       await waitFor(() => expect(screen.getByText('这是第一句歌词')).toBeInTheDocument())
@@ -143,7 +145,9 @@ describe('LyricsView', () => {
       expect(bg).not.toBeNull()
       expect(bg.style.backgroundColor).toContain('color-mix')
     } finally {
-      useBackgroundStore.setState({ mode: 'plane-1' })
+      act(() => {
+        useBackgroundStore.setState({ mode: 'plane-1' })
+      })
     }
   })
 
@@ -305,6 +309,7 @@ describe('LyricsView', () => {
     })
     try {
       render(<LyricsView onClose={vi.fn()} />)
+      await waitFor(() => expect(screen.getByText('这是第一句歌词')).toBeInTheDocument())
       expect(screen.getByAltText('Test Song')).toBeInTheDocument()
 
       // 模拟切到未缓存歌曲：coverStore 同步把 cover 清空、进入 loading
