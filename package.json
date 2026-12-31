@@ -45,6 +45,7 @@
     "check:all": "npm run check:frontend && npm run check:arch && npm run check:workflows && npm run check:rust",
     "check:startup": "node scripts/check-startup-smoke.mjs",
     "check:startup:self-test": "node scripts/check-startup-smoke.mjs --self-test",
+    "check:ui-layout": "node scripts/check-lyrics-layout.mjs",
     "check:perf-gate": "bash scripts/check-perf-gate.sh",
     "check:perf-gate:self-test": "node scripts/perf-gate.mjs self-test",
     "gen:types": "node scripts/generate-types.mjs",
