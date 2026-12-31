@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest'
 import { playHistoryToSong } from '../adapters'
 import type { PlayHistory } from '../../api'
