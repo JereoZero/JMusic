@@ -44,6 +44,34 @@ export const STATIC_CONTRACT_ALLOWLIST: readonly StaticContractAllowlistEntry[] 
     rationale:
       '1B 非活跃样式测试集中契约：保留 CSS 动效/降级/性能规则与少量无 DOM 覆盖的接线锚点；2027-03-31 前由 1号逐项转行为或向 9号申请续期。',
   },
+  {
+    testFile: 'src/styles/__tests__/miniGlassContracts.test.ts',
+    sources: [
+      'src/styles/background-theme.css',
+      'src/styles/performance.css',
+      'src/styles/mini-popup.css',
+      'src/utils/miniPopup.ts',
+      'src-tauri/src/main.rs',
+      'src-tauri/src/window_health.rs',
+      'src/aura/AuraRoot.tsx',
+      'src/aura/AuraTransitionStage.tsx',
+      'src/utils/auraTransitionMotion.ts',
+      'src/views/LyricsView.tsx',
+      'src/styles/base/animations.css',
+      'src/styles/lyrics/style2.css',
+      'src/hooks/useNativeMini.ts',
+      'src/hooks/useMiniTransition.ts',
+      'src-tauri/src/native_mini.rs',
+      'src-tauri/native/macos/JlocalNativeMini.swift',
+      'src/styles/base/base.css',
+      'src/styles/lyrics/apple-css.css',
+      'src/styles/base/utilities.css',
+    ],
+    owner: '5号（小窗/Aura）',
+    reviewBy: '2027-03-31',
+    rationale:
+      '5号第二批小窗/Aura 玻璃与转场集中契约：保留 CSS 玻璃/降级/动效阈值与 Rust/Swift 跨文件时长、接线锚点；2027-03-31 前由 5号逐项转行为或向 9号申请续期。',
+  },
 ]
 
 const REPO_PATH_PATTERN = /^(?:src|scripts|src-tauri)\//
