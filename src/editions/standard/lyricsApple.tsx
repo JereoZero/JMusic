@@ -1,6 +1,6 @@
 import '../../styles/lyrics/apple-css.css'
 import type { LyricsAppleImmersiveProps } from '../lyricsAppleTypes'
-import AppleCssLyrics from '../pro/apple/AppleCssLyrics'
+import AppleCssLyrics from '../../components/player/lyrics/apple/AppleCssLyrics'
 
 /**
  * 标准版 Apple 原生歌词入口：样式 6（DOM + CSS Mask）已下沉到标准版。

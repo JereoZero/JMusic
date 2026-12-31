@@ -1,4 +1,4 @@
-import type { LyricLine } from '../../../utils/lyricsParser'
+import type { LyricLine } from '../../../../utils/lyricsParser'
 
 /** 当前句主行顶部相对歌词视口高度的锚点（对应 Apple Music 当前句偏上、上下文向上收束的构图） */
 export const APPLE_CSS_FOCUS_RATIO = 0.3

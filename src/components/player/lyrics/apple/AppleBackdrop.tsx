@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { colord } from 'colord'
-import { useReducedMotionPreference } from '../../../hooks/useAccessibilityPreferences'
-import { cn } from '../../../utils/cn'
+import { useReducedMotionPreference } from '../../../../hooks/useAccessibilityPreferences'
+import { cn } from '../../../../utils/cn'
 import {
   getCachedPreblurredCover,
   preblurCover,
   type PreblurOptions,
-} from '../../../utils/coverPreblur'
-import type { BlurBackgroundPreset } from '../../../utils/mainBackground'
+} from '../../../../utils/coverPreblur'
+import type { BlurBackgroundPreset } from '../../../../utils/mainBackground'
 import { APPLE_BACKDROP_GRAIN_DATA_URL } from './appleBackdropGrain'
 
 /** 背景场景交叉淡化时长；与 apple-css.css 中的 lyrics-apple-backdrop-scene-in 保持一致 */

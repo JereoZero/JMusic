@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
+  computeClassicP4Line,
   computeLyricTranslationFontSize,
   computeLyricsViewportAnchor,
   computeStyle3HeroFontSize,
@@ -248,5 +249,32 @@ describe('翻译行字号与截断策略（S3-06）', () => {
     expect(getLyricTranslationClampLines('一\n二\n三', 1200, 'idle')).toBe(2)
     // 空文本不截断
     expect(getLyricTranslationClampLines('   ', 360, 'hero')).toBe(0)
+  })
+})
+
+describe('歌词一 P4 长英文行字号', () => {
+  it('当前长英文行按画布实测字体宽度收敛字号，胶囊内左右留白不再溢出', () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () =>
+        ({
+          font: '',
+          measureText: () => ({ width: 1994.24 }),
+        }) as unknown as CanvasRenderingContext2D
+    )
+    const uaSpy = vi
+      .spyOn(window.navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 JLocalMusicTest')
+    try {
+      const text = "Don't ask why why why why why why why"
+      const measured = computeClassicP4Line(text, true, 846, 24, 'Test Sans Metric')
+      const fallback = computeClassicP4Line(text, true, 846, 24, '')
+      // 实测字宽 20.3124em（含 0.01em 字距），846px 面板当前句取 34px；估算路径旧值 37px 会横向冲出胶囊
+      expect(fallback.fontSize).toBe(37)
+      expect(measured).toEqual({ fontSize: 34, wrap: false })
+      expect(measured.fontSize * 20.3124 + 52).toBeLessThanOrEqual(846 * 0.888)
+    } finally {
+      getContextSpy.mockRestore()
+      uaSpy.mockRestore()
+    }
   })
 })

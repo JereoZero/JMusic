@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, render, waitFor } from '../../../../test/utils'
-import { REDUCED_MOTION_QUERY } from '../../../../utils/accessibilityPreferences'
-import { installMatchMediaMock } from '../../../../test/mediaQueryMock'
+import { act, render, waitFor } from '../../../../../test/utils'
+import { REDUCED_MOTION_QUERY } from '../../../../../utils/accessibilityPreferences'
+import { installMatchMediaMock } from '../../../../../test/mediaQueryMock'
 import AppleBackdrop from '../AppleBackdrop'
 
 // 预模糊生成依赖 Canvas / Image 解码；测试里直接用封面标识拼出稳定的预模糊图 URL
-vi.mock('../../../../utils/coverPreblur', () => ({
+vi.mock('../../../../../utils/coverPreblur', () => ({
   getCachedPreblurredCover: (cover: string | null) =>
     cover ? `data:image/jpeg;base64,${cover}` : null,
   preblurCover: async (cover: string) => `data:image/jpeg;base64,${cover}`,

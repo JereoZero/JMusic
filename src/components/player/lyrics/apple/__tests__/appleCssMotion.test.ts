@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LyricLine } from '../../../../utils/lyricsParser'
+import type { LyricLine } from '../../../../../utils/lyricsParser'
 import {
   APPLE_BROWSE_RESUME_MS,
   APPLE_CSS_FOCUS_RATIO,
